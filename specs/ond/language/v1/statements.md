@@ -43,35 +43,10 @@
 ### `defer`
 <!-- ond-spec-id: statements/defer -->
 
-`defer` は、文へ到達した関数 invocation の終了処理を block で登録する。
+`defer call`は、現在の関数呼出しの正常終了時に行うcallを登録する。operandは関数値、トップレベル関数、methodまたは関数literalをcalleeとするcall式である。`defer { ... }`は構文エラーとなる。
 
-```ond
-func process() -> i32 {
-    var phase: u32 = 1
-    defer {
-        report(phase)
-    }
-
-    if needExtra() {
-        phase = 2
-    }
-
-    return 0
-}
-```
-
-- 登録済みの defer block は、関数本体末尾への到達または `return` による正常終了時に、登録と逆の順序で各 1 回実行する
-- `asm noreturn`による外部移行は正常終了ではなく、登録済みdefer blockを実行しない
-- `return` の戻り値とその副作用は defer block より先に評価する
-  - 確定済みの戻り値はdefer完了後も保持する
-- defer block 内の式は登録時ではなく実行時に評価し、参照する local variable のその時点の値を使う
-  - local storage は defer block の実行完了まで有効とする
-- deferの登録集合は、そのinvocationで到達したdefer文によって定まる
-- defer block は宣言、代入、call、`if`、およびネストした `for` を含む通常の block とする
-  - block内の`return`と別の`defer`はcompile errorとなる
-- defer block 内の `break` と `continue` は、その block 内にネストした最内の `for` だけを対象にできる
-- deferの位置は`for` body外を成立条件とし、各deferサイトへの登録は関数invocationにつき最大1回となる
-- defer block が正常に完了する限り、残りの登録済みdefer blockを引き続き実行する
-  - faultはその場で実行を終了し、非終了のblockではその処理を継続する
-- defer block内で呼んだ関数の戻り値はblock内で処理または破棄できる
-  - 失敗を呼出元へ返す終了処理は通常処理として明示的に実行する
+- 文へ到達するたび、通常の[callの評価順](./runtime-behavior.md#式の評価)でcalleeまたは調整後のreceiverとargumentsを各一度評価し、その値を保持する。登録する外側のcallはこの段階では起動しない。operand評価が途中で停止した場合は、登録を完了しない。
+- 同じ文への到達ごとに個別に登録する。loop bodyを反復する場合もこの規則を適用する。
+- その関数本体の末尾への到達または`return`による正常終了時に、各登録を逆順で一度ずつ実行する。`return`では戻り値の評価とその副作用を先に完了し、確定した戻り値を全登録の正常完了後に呼出元へ返す。
+- 保存したcalleeまたはreceiverとargumentsで呼び出し、callの戻り値を破棄する。nil検査などcallの起動に伴う検査は実行時に行う。保持中の値と確定済みの戻り値には[メモリ生存規則](./execution.md#メモリ管理)を適用する。
+- faultで停止する経路および`asm noreturn`による外部移行では、残りの登録を起動しない。

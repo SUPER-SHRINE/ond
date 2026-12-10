@@ -257,41 +257,23 @@ func run() -> (i32, i32, i32, i32) {
 }
 ```
 
-## string_literals_are_mutable_byte_array_values_and_copy_independently
+## 文字列と変換先byte sliceの独立性
 <!-- ond-spec-id: conformance/regression/string-literals-are-mutable-byte-array-values-and-copy-independently -->
 
-要件: `STR-02`。\
-操作・期待: MemoryVm: main.run([]) -> [5,233,42,159,0]
+要件は`STR-02`とする。[文字列とラムダのcase](./string-lambda-defer.md#文字列の演算と変換)で、文字列と明示変換で得たbyte slice双方の値を観測する。
 
-入力1・`main.ond`:
-```ond
-package main
-const Text = "音\xFF\000"
-const Size = len(Text)
-const First = Text[0]
-func main() {}
-func run() -> (u32, u8, u8, u8, u32) {
-    var text = Text
-    var copy = text
-    text[3] = 42
-    text[1] = 0
-    var empty: [0]u8 = ""
-    return Size, First, text[3], copy[1], len(empty)
-}
-```
-
-## arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_not
+## 配列と文字列のbounds検査
 <!-- ond-spec-id: conformance/regression/arrays-including-string-literals-are-bounds-checked-but-raw-pointers-are-not -->
 
 要件: `BOUND-01, MEM-04`。\
-操作・期待: MemoryVm: main.array([1]) -> [0]。main.array([2])、main.text([2])、main.array([18446744073709551615])、main.text([18446744073709551615])はbounds fault。各呼出しはfresh状態。rawのguard形状は実装追跡だけに含める
+操作・期待: MemoryVm: main.array([1]) -> [0]。main.array([2])、main.text([2])、main.array([18446744073709551615])、main.text([4294967295])はbounds fault。各呼出しはfresh状態。rawのguard形状は実装追跡だけに含める
 
 入力1・`main.ond`:
 ```ond
 package main
 func main() {}
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
-func text(i: i32) -> u8 { return "ab"[i]; }
+func text(i: u32) -> u8 { return "ab"[i]; }
 func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
 ```
 

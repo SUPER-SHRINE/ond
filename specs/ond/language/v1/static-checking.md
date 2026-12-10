@@ -25,8 +25,7 @@
 <!-- ond-spec-id: language/v1-statements-conditions -->
 
 - `ForStmt` の `for Block` は無条件 loop を表す
-- `DeferStmt`の宣言位置は`for` bodyと別のdefer blockの外側であることを成立条件とし、違反した位置はcompile errorとなる
-- defer blockの制御構文は[defer規則](./statements.md#defer)に従う
+- `DeferStmt`のoperandと登録動作は[defer規則](./statements.md#defer)に従う
 - `ExpressionStmt`はcall expressionで構成し、それ以外の単独式はcompile errorとなる
 - `TrapStmt`のoperandは[builtin trapの成立条件](./builtins.md#8-trap)に従う
 - `UnsafeStmt`は通常のlexical blockを開始する。`unsafe`内だけでraw pointer操作とinline assemblyを許可する
@@ -92,7 +91,7 @@ const適格性は式全体を検査し、通常callを含むconst initializerは
 
 v1 は次の式を持つ。
 
-- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、struct の literal
+- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、structおよび[関数](./expressions.md#関数リテラル)のliteral
 - 関数 call、method call、配列・sliceおよび配列へのmanaged referenceのindex、raw pointer index、struct field access
 - `&value`はaddressableな型`T`のstorageを対象とし、結果型を`*T`とする
   - addressableなstorageには変数、managed referenceの指し先、addressableな配列の要素とstruct fieldを含む
@@ -103,7 +102,9 @@ v1 は次の式を持つ。
 - integer の `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `&^`, `<<`, `>>`
 - 浮動小数点型の `+`, `-`, `*`, `/`
 - 固定小数点型の `+`, `-`, `*`, `/`, `%`
-- 同じ integer 型、`bool`、同一のmanaged reference型、同じ function pointer 型に対する `==`, `!=`
+- 同じ integer 型、`bool`、同一のmanaged reference型に対する `==`, `!=`
+- [文字列](./types.md#文字列型)の `+`, `==`, `!=`、index、slicing
+- 関数型の式と`nil`に対する[比較](./types.md#関数型)
 - interface型の式と`nil`に対する[比較](./types.md#interface)
 - 同じ浮動小数点型または同じ固定小数点型に対する `==`, `!=`, `<`, `<=`, `>`, `>=`
 - integer に対する `<`, `<=`, `>`, `>=`

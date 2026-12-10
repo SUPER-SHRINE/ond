@@ -26,8 +26,7 @@ callはcalleeを先に評価し、次にargumentを左から右へ評価する�
 ## 関数呼出し
 <!-- ond-spec-id: functions/runtime-calls -->
 
-- function pointer は通常の call 式で間接呼び出しできる
-- nil function pointerの呼出しはnull addressへの間接callとなり、観測結果は[targetのfaultとmemory map規則](../../targets/kagura-v1/machine.md#faultと観測結果)に従う
+関数値は通常のcall式で呼び出す。calleeとargumentsの評価を完了した後、calleeが`nil`なら本体に入る前にtrapで停止する。それ以外のcalleeでは対応する関数本体をargumentsとcapture環境で実行する。
 
 Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targets/kagura-v1/abi.md) に従う。
 

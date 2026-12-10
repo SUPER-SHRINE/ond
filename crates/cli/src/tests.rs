@@ -356,6 +356,57 @@ func Create(value:u32) -> Table { return [][]u32{[]u32{value}} as Table }
 }
 
 #[test]
+fn string_exports_survive_package_cache_and_link_roundtrip() {
+    use ond_protocol::interface::{Export, Kind, ValueKind};
+
+    let fixture = Fixture::new();
+    fixture.put(
+        "main.ond",
+        r#"
+package main
+import "test/left"
+func main() { _ = left.Echo(left.Bytes) }
+"#,
+    );
+    fixture.put(
+        "left/left.ond",
+        r#"
+package left
+const Bytes = "\xff\000*"
+const Empty = ""
+func Echo(value:string) -> string { return value }
+"#,
+    );
+    let id = compiler_identity().unwrap();
+    let cold = compile(fixture.request(), &id).unwrap();
+    let warm = compile(fixture.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+    let reference = warm
+        .manifest
+        .packages
+        .iter()
+        .find(|item| item.package == "test/left")
+        .unwrap();
+    let artifact = cache::read_artifact(reference).unwrap();
+    let exports = &artifact.interface.exports;
+    let Export::Constant(bytes) = &exports["Bytes"] else {
+        panic!("missing byte constant")
+    };
+    assert!(matches!(
+        artifact.interface.types[bytes.ty as usize].kind,
+        Kind::String
+    ));
+    assert_eq!(bytes.kind, ValueKind::String(vec![255, 0, 42]));
+    let Export::Constant(empty) = &exports["Empty"] else {
+        panic!("missing empty constant")
+    };
+    assert_eq!(empty.kind, ValueKind::Zero);
+    let cold = link(request_link(cold.manifest)).unwrap();
+    let warm = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(cache::encode(&cold).unwrap(), cache::encode(&warm).unwrap());
+}
+
+#[test]
 fn composition_tables_and_owner_keys_survive_package_cache_reuse() {
     use ond_protocol::interface::{Export, Kind};
 

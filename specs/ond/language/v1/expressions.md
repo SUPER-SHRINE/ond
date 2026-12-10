@@ -46,34 +46,20 @@
 ## 文字列リテラル
 <!-- ond-spec-id: literals/strings -->
 
-文字列literalはdecodeしたbyte配列値を表す。
+文字列literalは[字句規則](./lexical.md#source形式)に従い、decode後のbyte列を持つ`string`型の定数値を生成する。通常のsource文字とUnicode escapeはUTF-8へencodeし、`\xNN`と3桁octal escapeは任意の1 byteを表す。明示したNULはbyte列に含める。空literal `""` はzero valueを表す。
 
-- 字句とescapeのdecodeは[字句章](./lexical.md#source形式)に従う
-- 通常のsource文字とUnicode escapeはUTF-8へencodeする
-  - `\xNN`と3桁octal escapeは任意の1 byteを表せる
-- decode後のbyte数を`N`として、リテラルの型は`[N]u8`とする
-  - 長さはUnicode scalar数や表示文字数ではない
-- `""`の型は`[0]u8`とする
-- decode結果が論理値と型を定め、明示した`\000`も通常の配列要素としてbyte数と型に含める
-- 代入、引数、return、global初期化では通常の型同一性規則に従い、配列長と要素型の完全一致を要求する
-  - 型が一致しない入力はcompile errorとなる
-- 値は通常の配列と同じくcopyされ、変数へ格納した後は要素を書き換えられる
-- 文字列リテラルのbyte列は静的な読み取り専用実体として配置し、storage上では論理値の直後にhidden sentinel byte `0`を1個置く
-  - sentinelは配列要素ではなく、`len`、型、代入、比較には含めない
-- リテラルの要素はaddressableとする
-  - 例えば`&"text"[0]`はプログラム実行中有効な`*u8`を生成する
-  - リテラルを根とする要素への直接代入はcompile errorとする
-- 文字列リテラルを変数や別のaggregateへ格納する場合は論理値だけを通常の配列値としてcopyする
-  - copy後の要素は書き換えられ、copy先のstorageは通常の配列layoutに従う
-- 読み取り専用の文字列storageは、完全一致またはhidden sentinelを含むsuffix一致によって共有してよい
-  - 各literalは論理byte列とsentinelが一致する実体を参照し、storage共有の選択は実装裁量とする
-- `len(literal)`とindexは通常の配列規則をそのまま使用する
-- 静的な文字列・定数実体を指すmanaged referenceの指し先はプログラム実行中有効とする
+文字列値の操作は[文字列型](./types.md#文字列型)で定める。import pathに使うquoted/raw string構文は同じdecode規則に従い、有効なUTF-8を要求する。
 
-値としての文字列とimport pathのquoted/raw string構文は同じdecoderを共有するが、import pathは有効なUTF-8でなければならない構文要素であり、`[N]u8`値ではない。
+## 関数リテラル
+<!-- ond-spec-id: expressions/function-literals -->
 
-`str`は通常の識別子として宣言できる。\
-文字列・slice相当の型が必要なら、pointerや配列と長さを通常のstructおよびlibraryで組み合わせる。
+`func`に通常の[関数signature](./declarations.md#関数)とblockを続ける関数literalは、そのsignatureの関数値を生成する。例えば`func(x: u32) -> u32 { return x + 1 }(2)`と`(func(x: u32) -> u32 { return x + 1 })(2)`はいずれも関数literalをcalleeとするcallである。
+
+- parameterは関数literal本体のblock scopeに束縛し、通常の関数parameterと同様に再代入可能とする。
+- 本体の識別子は[字句scope](./names-and-scopes.md#scopeとshadowing)で解決する。外側の関数の局所変数、parameterまたはreceiverを参照すると、そのbindingの値をcaptureする。局所定数とpackage宣言の参照には通常の名前解決と評価を適用する。
+- 関数literalを評価するたびに、その時点の各capture値を通常の値copyで保持する。入れ子の関数literalがさらに外側のbindingを参照する場合、内側の生成に必要な値は中間の関数literalを通して同じ規則で保持する。
+- captureしたbindingを根とする書込みとaddress取得はcompile errorとする。captureしたmanaged referenceの参照外しやsliceの要素操作には各型の規則を適用する。例えば外側で`p := &x`とし、関数literal内で`*p`を操作すれば、元の`x`のstorageを共有できる。
+- `return`は関数literal自身を終了し、`break`と`continue`の対象はその本体の内側で探索する。`unsafe`の適用範囲も関数literalの本体で開始し直す。
 
 ## User-defined operator
 <!-- ond-spec-id: functions/user-defined-operators -->

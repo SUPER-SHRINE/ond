@@ -21,6 +21,7 @@ impl TypeId {
     pub const F64: Self = Self(10);
     pub const Q16: Self = Self(11);
     pub const Q32: Self = Self(12);
+    pub const STRING: Self = Self(13);
 }
 
 impl fmt::Display for TypeId {
@@ -87,6 +88,7 @@ impl TypeTable {
             ("f64", TypeKind::F64),
             ("q16", TypeKind::Q16),
             ("q32", TypeKind::Q32),
+            ("string", TypeKind::String),
         ] {
             table.push(Some(name.to_string()), kind, Span::synthetic());
         }
@@ -302,17 +304,18 @@ impl TypeTable {
                     | TypeKind::I32
                     | TypeKind::F32
                     | TypeKind::Q16
-                    | TypeKind::RawPointer(_)
-                    | TypeKind::Function(_),
+                    | TypeKind::RawPointer(_),
                 ) => Ok((4, 4)),
                 Some(
                     TypeKind::U64
                     | TypeKind::I64
                     | TypeKind::F64
                     | TypeKind::Q32
-                    | TypeKind::Pointer(_),
+                    | TypeKind::Pointer(_)
+                    | TypeKind::Function(_),
                 ) => Ok((8, 4)),
                 Some(TypeKind::Slice(_)) => Ok((16, 4)),
+                Some(TypeKind::String) => Ok((12, 4)),
                 Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
                     let (size, alignment) = visit(table, *element, depth + 1)?;
@@ -389,6 +392,7 @@ pub enum TypeKind {
     Defined { underlying: TypeId },
     RawPointer(TypeId),
     Slice(TypeId),
+    String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -483,6 +487,7 @@ impl fmt::Display for TypeDisplay<'_> {
             TypeKind::F64 => f.write_str("f64"),
             TypeKind::Q16 => f.write_str("q16"),
             TypeKind::Q32 => f.write_str("q32"),
+            TypeKind::String => f.write_str("string"),
             TypeKind::Pointer(inner) => write!(f, "*{}", self.table.display(*inner)),
             TypeKind::RawPointer(inner) => write!(f, "raw *{}", self.table.display(*inner)),
             TypeKind::Function(signature) => {

@@ -68,17 +68,17 @@ fn bounded_layout(
     let layout = match types.underlying_kind(id)? {
         TypeKind::Bool | TypeKind::U8 | TypeKind::I8 => Some((1, 1)),
         TypeKind::U16 | TypeKind::I16 => Some((2, 2)),
-        TypeKind::U32
-        | TypeKind::I32
-        | TypeKind::F32
-        | TypeKind::Q16
-        | TypeKind::RawPointer(_)
-        | TypeKind::Function(_) => Some((4, 4)),
-        TypeKind::U64 | TypeKind::I64 | TypeKind::F64 | TypeKind::Q32 | TypeKind::Pointer(_) => {
-            Some((8, 4))
+        TypeKind::U32 | TypeKind::I32 | TypeKind::F32 | TypeKind::Q16 | TypeKind::RawPointer(_) => {
+            Some((4, 4))
         }
+        TypeKind::U64
+        | TypeKind::I64
+        | TypeKind::F64
+        | TypeKind::Q32
+        | TypeKind::Pointer(_)
+        | TypeKind::Function(_) => Some((8, 4)),
         TypeKind::Slice(_) => Some((16, 4)),
-        TypeKind::Interface(_) => Some((12, 4)),
+        TypeKind::String | TypeKind::Interface(_) => Some((12, 4)),
         TypeKind::Array { length, element } => {
             let (size, alignment) = bounded_layout(types, *element, layouts)?;
             Some(((size * u64::from(*length)).min(TOO_LARGE), alignment))

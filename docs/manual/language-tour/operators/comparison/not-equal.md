@@ -21,7 +21,7 @@ func main() {
 
 数値は同じ型同士で比較します。\
 \
-`bool`、同じmanaged reference型、同じfunction pointer型にも使えます。
+`bool`、同じmanaged reference型、文字列にも使えます。関数値を比較する場合は相手に`nil`を指定します。
 
 この例の共通manifestとcompile/link手順は[最初のプログラム](../../../getting-started/first-program.md)を参照してください。
 

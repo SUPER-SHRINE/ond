@@ -58,6 +58,9 @@ pub mod runtime;
 mod slices;
 #[cfg(test)]
 mod slices_tests;
+mod strings;
+#[cfg(test)]
+mod strings_tests;
 #[cfg(test)]
 mod test_build_tests;
 #[cfg(test)]
@@ -190,7 +193,7 @@ fn codegen_selected_using(
             let (global_data, bss, mut symbols, mut global_relocations) =
                 globals::storage(&project.types, package)?;
             let (mut rodata, rodata_symbols, mut rodata_relocations) =
-                readonly::storage(&project.types, package)?;
+                readonly::storage(&project.types, package, &mut emitter.strings)?;
             symbols.extend(rodata_symbols);
             for f in package.functions.iter().chain(package.initializer.iter()) {
                 let start = emitter.offset(f.span)?;
@@ -271,6 +274,7 @@ fn codegen_selected_using(
                     }],
                 });
             }
+            emitter.strings.write(&mut rodata, &mut symbols)?;
             composition::write_tables(package, &mut rodata, &mut symbols, &mut rodata_relocations)?;
             std::mem::take(&mut emitter.gc).write(
                 &project.types,

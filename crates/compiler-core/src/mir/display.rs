@@ -85,10 +85,16 @@ fn format_value(types: &TypeTable, function: &Function, value: ValueId) -> Strin
 
 fn format_instruction(kind: &InstructionKind) -> String {
     match kind {
-        InstructionKind::SliceMake { .. }
+        InstructionKind::PackClosure { .. }
+        | InstructionKind::CaptureEnvironment { .. }
+        | InstructionKind::SliceMake { .. }
         | InstructionKind::SliceAppend { .. }
         | InstructionKind::SliceRange { .. }
         | InstructionKind::SliceMeasure { .. }
+        | InstructionKind::StringIndex { .. }
+        | InstructionKind::StringConcat { .. }
+        | InstructionKind::StringEqual { .. }
+        | InstructionKind::StringConvert { .. }
         | InstructionKind::InterfacePack { .. }
         | InstructionKind::InterfaceNarrow { .. }
         | InstructionKind::InterfaceReceiver { .. }

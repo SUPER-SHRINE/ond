@@ -335,6 +335,15 @@ fn normalized_value(project: &hir::Project, value: &hir::Expr) -> Result<String,
             project.types.fixed_fraction(value.ty).unwrap()
         ),
         hir::ExprKind::Bool(value) => format!("{{\"Bool\":{value}}}"),
+        hir::ExprKind::StringBytes(bytes) if bytes.is_empty() => quote("Zero"),
+        hir::ExprKind::StringBytes(bytes) => {
+            let bytes = bytes
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{{\"String\":[{bytes}]}}")
+        }
         hir::ExprKind::Composite(elements) => {
             let mut children = Vec::new();
             for (index, child) in elements {
@@ -579,6 +588,7 @@ fn wire_value(
         ValueKind::Fixed16(bits) => hir::ExprKind::Fixed(u64::from(*bits)),
         ValueKind::Fixed32(bits) => hir::ExprKind::Fixed(*bits),
         ValueKind::Bool(value) => hir::ExprKind::Bool(*value),
+        ValueKind::String(bytes) => hir::ExprKind::StringBytes(bytes.clone()),
         ValueKind::Composite(elements) => {
             let children = elements
                 .iter()

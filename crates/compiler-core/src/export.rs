@@ -169,6 +169,7 @@ impl Writer<'_> {
             TypeKind::F64 => Kind::F64,
             TypeKind::Q16 => Kind::Q16,
             TypeKind::Q32 => Kind::Q32,
+            TypeKind::String => Kind::String,
             TypeKind::Pointer(p) => Kind::Pointer(self.ty(p)?),
             TypeKind::RawPointer(p) => Kind::RawPointer(self.ty(p)?),
             TypeKind::Slice(element) => Kind::Slice(self.ty(element)?),
@@ -241,6 +242,8 @@ impl Writer<'_> {
             }
             hir::ExprKind::Fixed(v) => ValueKind::Fixed32(*v),
             hir::ExprKind::Bool(v) => ValueKind::Bool(*v),
+            hir::ExprKind::StringBytes(bytes) if bytes.is_empty() => ValueKind::Zero,
+            hir::ExprKind::StringBytes(bytes) => ValueKind::String(bytes.clone()),
             hir::ExprKind::Nil => ValueKind::Nil,
             hir::ExprKind::Composite(items) => ValueKind::Composite(
                 items

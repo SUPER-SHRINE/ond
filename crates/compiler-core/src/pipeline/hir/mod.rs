@@ -224,11 +224,10 @@ fn lower_context_with_generation(
                                 diagnostics.push(diagnostic);
                             }
                             if let Some(values) = values {
-                                for ((name, source), value) in spec
+                                for (name, value) in spec
                                     .names
                                     .iter()
-                                    .zip(&spec.values)
-                                    .filter(|(name, _)| name.name != "_")
+                                    .filter(|name| name.name != "_")
                                     .zip(&values)
                                 {
                                     if matches!(
@@ -249,12 +248,6 @@ fn lower_context_with_generation(
                                                 .as_bytes()
                                                 .first()
                                                 .is_some_and(u8::is_ascii_uppercase),
-                                            null_terminated: constant_is_string_literal(
-                                                source_package.id,
-                                                source,
-                                                &type_universe,
-                                                &mut BTreeSet::new(),
-                                            ),
                                             span: name.span,
                                         });
                                     }
@@ -677,6 +670,7 @@ fn lower_context_with_generation(
             files,
             items,
             statics,
+            generated_functions: Vec::new(),
             initializer: None,
         });
     }
@@ -686,6 +680,10 @@ fn lower_context_with_generation(
     validation::validate_project(loaded, ast, selected, &packages, &symbols, &mut diagnostics);
 
     if diagnostics.is_empty() {
+        for package in &mut packages {
+            let source = type_universe.iter().find(|p| p.id == package.id).unwrap();
+            package.generated_functions = source.generated_functions.take().into_values().collect();
+        }
         let initialization_order = Vec::new();
         let project = hir::Project {
             types,
@@ -720,43 +718,4 @@ pub(super) fn canonical_method_symbol(package_path: &str, receiver: &str, method
         package_path
     };
     format!("{package}.\u{1f}method.{receiver}.{method}")
-}
-
-fn constant_is_string_literal(
-    package_id: PackageId,
-    source: &ast::Expr,
-    universe: &[TypePackage],
-    visiting: &mut BTreeSet<(PackageId, String)>,
-) -> bool {
-    if matches!(source, ast::Expr::Literal(ast::Literal::String(_, _))) {
-        return true;
-    }
-    let ast::Expr::Name(path) = source else {
-        return false;
-    };
-    let (owner, name) = match path.segments.as_slice() {
-        [name] => (package_id, name.name.as_str()),
-        [qualifier, name] => {
-            let Some(owner) = universe
-                .iter()
-                .find(|package| package.id == package_id)
-                .and_then(|package| package.import_from(&qualifier.name, path.span))
-            else {
-                return false;
-            };
-            (owner, name.name.as_str())
-        }
-        _ => return false,
-    };
-    let key = (owner, name.to_string());
-    if !visiting.insert(key.clone()) {
-        return false;
-    }
-    let result = universe
-        .iter()
-        .find(|package| package.id == owner)
-        .and_then(|package| package.constants.get(name))
-        .is_some_and(|(_, value)| constant_is_string_literal(owner, value, universe, visiting));
-    visiting.remove(&key);
-    result
 }

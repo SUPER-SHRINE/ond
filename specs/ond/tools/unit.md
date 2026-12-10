@@ -40,7 +40,7 @@ final の型と省略値、および依存 graph の成立条件は [Ond project
 設定に記載された関数が存在しない、可視でない、または指定された型に一致しない場合、VM 実行前に ERROR とする。\
 関数の存在、可視性、および通常 Ond 関数型との一致は通常の Ond compile で検証する。
 
-ond-unit は登録順と登録配置情報から、ケースの import 宣言、関数ポインタ配列、`main()`、および起動引数読出しを含む生成ソースを作る。\
+ond-unit は登録順と登録配置情報から、ケースの import 宣言、関数値の配列、`main()`、および起動引数読出しを含む生成ソースを作る。\
 ホストと生成ソースは同一のケース一覧および配置情報を使用する。
 
 生成ソースは利用者ソースを編集せず、§11.1 の `work_dir` に生成専用プロジェクトとして置く。\
@@ -63,9 +63,9 @@ source の選択と可視性は [Ond role 構文と可視性](../language/v1/rol
 compile 成果物の Contract は [Ond artifacts 仕様の版識別と互換条件](../artifacts.md#版識別と互換条件) に従う。\
 ONDX の形式、版識別、ロードおよび配置契約は [Ond artifacts 仕様](../artifacts.md) に従う。
 
-実行対象は Ond target `kagura-v1` とし、ABI は `ond-kagura-v3` とする。\
+実行対象は Ond target `kagura-v1` とし、ABI は `ond-kagura-v4` とする。\
 CPU と bus は [Kagura target README](../targets/kagura-v1/README.md) が参照する Kagura 規範仕様 1.0.0 に従う。\
-ABI 契約は [ond-kagura-v3 ABI 仕様](../targets/kagura-v1/abi.md) に従う。\
+ABI 契約は [ond-kagura-v4 ABI 仕様](../targets/kagura-v1/abi.md) に従う。\
 fault の意味分類とメモリ契約は [Kagura machine 仕様](../targets/kagura-v1/machine.md) に従う。\
 debug metadata の形式と lookup は §9 の外部規範を定義元とする。
 

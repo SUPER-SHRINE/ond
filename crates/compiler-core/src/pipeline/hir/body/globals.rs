@@ -29,8 +29,9 @@ impl BodyLowerer<'_> {
         // A package initializer cannot capture the local scope of its caller.
         let saved_package = self.package_id;
         let names = std::mem::take(&mut self.names);
+        let outer_names = std::mem::take(&mut self.outer_names);
+        let captures = std::mem::take(&mut self.captures);
         let constants = std::mem::take(&mut self.constants);
-        let null_terminated_constants = std::mem::take(&mut self.null_terminated_constants);
         let in_unsafe = std::mem::take(&mut self.in_unsafe);
         self.package_id = package_id;
         let ty = (|| {
@@ -55,8 +56,9 @@ impl BodyLowerer<'_> {
         self.in_unsafe = in_unsafe;
         self.package_id = saved_package;
         self.names = names;
+        self.outer_names = outer_names;
+        self.captures = captures;
         self.constants = constants;
-        self.null_terminated_constants = null_terminated_constants;
         self.global_stack.remove(&key);
         Some(hir::Expr {
             kind: hir::ExprKind::Global(symbol),

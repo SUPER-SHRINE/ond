@@ -29,15 +29,15 @@ const Width: u32 = 320
 - 初期値がある宣言では型注釈を省略できる
 - 推論する型は宣言時の初期値だけから決める
 - `const` にはコンパイル時に評価できる初期値が必要である
-- 定数として許可する値は数値型の値、`bool`、文字列リテラルが生成するbyte配列を含む全要素が定数である配列・struct、空slice literal `[]T{}`、および型が明示された `nil` とする
+- 定数として許可する値は数値型の値、`bool`、`string`、全要素が定数である配列・struct、空slice literal `[]T{}`、および型が明示された `nil` とする
   - defined type にも underlying type の同じ規則を適用する
 - 配列・struct の定数では入れ子の要素にも同じ条件を適用し、省略された要素は指定された要素型の zero value とする
 - 空slice literal `[]T{}`はzero slice値を定数として生成する。要素を持つslice literalと`make`、`append`は定数値を生成しない
   - 型付き aggregate 内の `nil` は field・要素型を型文脈として使用できる
 - 定数の field・index 参照も compile-time に評価できる
-  - 定数値をoperandとする演算・変換・field/index参照、型layout query、および定数配列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
+  - 定数値をoperandとする演算・変換・field/index参照、型layout query、および定数配列または定数文字列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
   - 通常call、allocation、外部memory read、非`nil`のpointer、functionおよびinterface値を含むconst initializerはcompile errorとなる
-- const初期値の適格性は上記定数値規則に従う
+- 定数の文字列operand 2個による組み込み`+`は、[連結規則](./types.md#文字列型)で得た`string`値を定数として生成する。package-level `var`の初期化にも使用できる
 - `:=` は関数内でのみ使える `var` 宣言の短縮形とする
 - `:=` の左辺には未宣言の名前が少なくとも 1 個必要である
   - 既存の名前には代入する
@@ -70,14 +70,14 @@ func split(ptr: *u8, length: i32) -> (*u8, i32) {
 - `return` の値の個数と型は関数宣言に一致しなければならない
 - 複数の戻り値は同数の左辺へ宣言または代入できる
 
-function pointer 型は parameter 型と戻り値型を含む。
+関数型は parameter 型と戻り値型を含む。
 
 ```ond
 var callback: func(i32) -> i32 = update
 var namedCallback: func(value: i32) -> i32 = update
 ```
 
-- トップレベル関数名は、その関数と同じ signature の function pointer 値として使える
+- トップレベル関数名は、その関数と同じ signature の 関数値として使える
 - 関数宣言は各parameterの名前を持ち、関数型は各parameter名を省略または説明用として記載できる
   - bindingは関数宣言のparameterが導入する
 - 関数型の同一性は[型同一性](./types.md#型同一性)に従う

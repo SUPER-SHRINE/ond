@@ -23,11 +23,11 @@ pub fn scalar(
         Some(I32) => (4, true, false),
         Some(F32) => (4, false, false),
         Some(Q16) => (4, true, false),
-        Some(U64 | F64 | Pointer(_)) => (8, false, false),
+        Some(U64 | F64 | Pointer(_) | Function(_)) => (8, false, false),
         Some(I64 | Q32) => (8, true, false),
         Some(Slice(_)) => (16, false, false),
-        Some(Interface(_)) => (12, false, false),
-        Some(RawPointer(_) | Function(_)) => (4, false, false),
+        Some(String | Interface(_)) => (12, false, false),
+        Some(RawPointer(_)) => (4, false, false),
         _ => {
             return Err(error(
                 span,
@@ -56,6 +56,19 @@ pub struct AbiPlan {
     pub return_offsets: Vec<u32>,
     pub return_bytes: u32,
 }
+
+pub(super) fn call_abi(
+    types: &mir::TypeTable,
+    callee: &mir::Callee,
+    signature: &mir::FunctionType,
+    span: Span,
+) -> Result<AbiPlan, Diagnostic> {
+    match callee {
+        mir::Callee::Direct(_) => abi(types, signature, span),
+        mir::Callee::Indirect(_) => abi(types, &mir::environment_signature(signature), span),
+    }
+}
+
 pub fn abi(
     types: &mir::TypeTable,
     signature: &mir::FunctionType,
@@ -122,13 +135,14 @@ pub struct DataLayout {
 pub(super) fn words(types: &mir::TypeTable, ty: mir::TypeId) -> u32 {
     match types.underlying_kind(ty) {
         Some(mir::TypeKind::Slice(_)) => 4,
-        Some(mir::TypeKind::Interface(_)) => 3,
+        Some(mir::TypeKind::String | mir::TypeKind::Interface(_)) => 3,
         Some(
             mir::TypeKind::U64
             | mir::TypeKind::I64
             | mir::TypeKind::F64
             | mir::TypeKind::Q32
-            | mir::TypeKind::Pointer(_),
+            | mir::TypeKind::Pointer(_)
+            | mir::TypeKind::Function(_),
         ) => 2,
         _ => 1,
     }
@@ -144,7 +158,7 @@ pub(super) fn copy_by_leaves(types: &mir::TypeTable, ty: mir::TypeId) -> bool {
     aggregate(types, ty)
         || matches!(
             types.underlying_kind(ty),
-            Some(mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_))
+            Some(mir::TypeKind::String | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_))
         )
 }
 pub(super) fn align(n: u32, a: u32, span: Span) -> Result<u32, Diagnostic> {
@@ -229,7 +243,7 @@ pub(super) fn leaves(
                     walk(types, f.ty, offset + o, span, out)?;
                 }
             }
-            Some(mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_)) => {
+            Some(mir::TypeKind::String | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_)) => {
                 let word = scalar(types, mir::TypeId::U32, span)?;
                 out.extend((0..words(types, ty)).map(|i| (offset + 4 * i, word)));
             }

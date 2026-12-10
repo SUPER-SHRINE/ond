@@ -13,14 +13,14 @@ fn source_paths_distinguish_own_packages_from_nested_external_roots() {
     fs::create_dir(fixture.0.join("shared")).unwrap();
     fs::write(
         fixture.0.join("shared/shared.ond"),
-        "package shared\nfunc File()->*u8{return thisFile()}",
+        "package shared\nfunc File()->string{return thisFile()}",
     )
     .unwrap();
     let external = ond_compiler_core::ExternalSources::from([(
         "shared/lib.ond".to_string(),
         ond_compiler_core::ExternalSource {
             path: fixture.0.join("vendor/shared/lib.ond"),
-            text: "package shared\nfunc File()->*u8{return thisFile()}".to_string(),
+            text: "package shared\nfunc File()->string{return thisFile()}".to_string(),
         },
     )]);
     let loaded = ond_compiler_core::load_project_with_inputs(
@@ -35,10 +35,10 @@ fn source_paths_distinguish_own_packages_from_nested_external_roots() {
     for (package, path, debug_path) in [
         (
             "test/shared",
-            b"shared/shared.ond\0".as_slice(),
+            b"shared/shared.ond".as_slice(),
             "shared/shared.ond",
         ),
-        ("shared", b"shared/lib.ond\0".as_slice(), "shared/lib.ond"),
+        ("shared", b"shared/lib.ond".as_slice(), "shared/lib.ond"),
     ] {
         let object = compilation
             .objects
@@ -108,76 +108,40 @@ fn global_objects_use_checked_natural_bss_layout_and_abs32_relocations() {
 }
 
 #[test]
-fn string_literals_and_aggregate_constants_have_stable_rodata_addresses() {
-    run(
-        "const Text = \"abc\"\nfunc text()->*[3]u8{return &Text}\nfunc calc()->u32{var p=text();return p[0] as u32*10000+p[1] as u32*100+p[2] as u32}",
-        "calc()",
-        979899,
-    );
+fn aggregate_constants_keep_stable_rodata_addresses() {
     run(
         "const Data=[3]u16{10,20,30}\nfunc data()->*[3]u16{return &Data}\nfunc calc()->u32{var p=data();return Data[1] as u32+p[2] as u32}",
         "calc()",
         50,
     );
-
-    let fixture = Fixture::new(
-        "package main\nconst Message=\"abc\"\nfunc pointer()->*u8{return &Message[0]}\nfunc main(){}",
-    );
-    let project = fixture.core();
-    let objects = codegen_objects(&project).unwrap();
-    let object = objects.iter().find(|object| object.name == ".").unwrap();
-    let symbol = object
-        .symbols
-        .iter()
-        .find(|symbol| symbol.name == "main.Message")
-        .unwrap();
-    assert_eq!(symbol.section, Some(SectionKind::Rodata));
-    assert_eq!(
-        symbol.size, 3,
-        "the logical string size excludes its sentinel"
-    );
-    let rodata = object
-        .sections
-        .iter()
-        .find(|section| section.kind == SectionKind::Rodata)
-        .unwrap();
-    assert_eq!(
-        &rodata.data[symbol.offset as usize..symbol.offset as usize + 3],
-        b"abc"
-    );
-    assert_eq!(rodata.data[symbol.offset as usize + 3], 0);
-    assert!(object.relocations.iter().any(|relocation| {
-        relocation.kind == RelocationKind::Abs32 && relocation.target == "main.Message"
-    }));
 }
 
 #[test]
 fn source_location_builtins_use_shared_logical_paths_and_one_based_lines() {
     run("func line()->u32{\nreturn thisLine()\n}", "line()", 3);
     run(
-        "func file()->*u8{return thisFile()}\nfunc calc()->u32{var p=file();return (*p) as u32}",
+        "func file()->string{return thisFile()}\nfunc calc()->u32{return file()[0] as u32}",
         "calc()",
         u32::from(b'm'),
     );
 
     let fixture = Fixture::new(
-        "package main\nfunc first()->*u8{return thisFile()}\nfunc second()->*u8{return thisFile()}\nfunc main(){}",
+        "package main\nfunc first()->string{return thisFile()}\nfunc second()->string{return thisFile()}\nfunc main(){}",
     );
     let objects = codegen_objects(&fixture.core()).unwrap();
     let object = objects.iter().find(|object| object.name == ".").unwrap();
     let paths = object
         .symbols
         .iter()
-        .filter(|symbol| symbol.name.contains(".__ond_ro_") && symbol.size == 8)
+        .filter(|symbol| symbol.name.starts_with("\u{1}ond.string.") && symbol.size == 8)
         .collect::<Vec<_>>();
-    assert_eq!(paths.len(), 2);
-    assert_eq!(paths[0].offset, paths[1].offset);
+    assert_eq!(paths.len(), 1);
 
     let fixture = Fixture::new("package main\nimport \"test/shared\"\nfunc main(){shared.File()}");
     fs::create_dir(fixture.0.join("shared")).unwrap();
     fs::write(
         fixture.0.join("shared/shared.ond"),
-        "package shared\nfunc File()->*u8{return thisFile()}",
+        "package shared\nfunc File()->string{return thisFile()}",
     )
     .unwrap();
     let objects = codegen_objects(&fixture.core()).unwrap();
@@ -193,40 +157,36 @@ fn source_location_builtins_use_shared_logical_paths_and_one_based_lines() {
     assert!(
         rodata
             .data
-            .windows(b"shared/shared.ond\0".len())
-            .any(|bytes| bytes == b"shared/shared.ond\0")
+            .windows(b"shared/shared.ond".len())
+            .any(|bytes| bytes == b"shared/shared.ond")
     );
 }
 
 #[test]
-fn null_terminated_literal_storage_shares_exact_and_suffix_values() {
+fn string_literals_store_exact_bytes_and_share_equal_payloads() {
     let fixture = Fixture::new(
-        "package main\nfunc long()->*u8{return &\"foobar\"[0]}\nfunc short()->*u8{return &\"bar\"[0]}\nfunc same()->*u8{return &\"foobar\"[0]}\nfunc main(){}",
+        "package main\nfunc first()->string{return \"foobar\"}\nfunc short()->string{return \"bar\"}\nfunc same()->string{return \"foobar\"}\nfunc main(){}",
     );
     let objects = codegen_objects(&fixture.core()).unwrap();
     let object = objects.iter().find(|object| object.name == ".").unwrap();
-    let long = object
-        .symbols
-        .iter()
-        .filter(|symbol| symbol.name.contains(".__ond_ro_") && symbol.size == 6)
-        .collect::<Vec<_>>();
-    let short = object
-        .symbols
-        .iter()
-        .find(|symbol| symbol.name.contains(".__ond_ro_") && symbol.size == 3)
-        .unwrap();
-    assert_eq!(long.len(), 2);
-    assert_eq!(long[0].offset, long[1].offset);
-    assert_eq!(short.offset, long[0].offset + 3);
     let rodata = object
         .sections
         .iter()
         .find(|section| section.kind == SectionKind::Rodata)
         .unwrap();
-    assert_eq!(
-        &rodata.data[long[0].offset as usize..long[0].offset as usize + 7],
-        b"foobar\0"
-    );
+    let mut payloads = object
+        .symbols
+        .iter()
+        .filter(|symbol| symbol.name.starts_with("\u{1}ond.string."))
+        .map(|symbol| {
+            assert_eq!(symbol.section, Some(SectionKind::Rodata));
+            let begin = symbol.offset as usize;
+            &rodata.data[begin..begin + symbol.size as usize]
+        })
+        .collect::<Vec<_>>();
+    payloads.sort_unstable();
+    assert_eq!(payloads, [b"bar".as_slice(), b"foobar".as_slice()]);
+    assert_eq!(&rodata.data[..9], b"barfoobar");
 }
 
 #[test]

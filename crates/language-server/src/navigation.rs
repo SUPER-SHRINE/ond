@@ -165,7 +165,9 @@ fn declaration_in_block(block: &ast::Block, offset: usize) -> Option<(Span, Span
             .find_map(|spec| ident_in(&spec.names, spec.span, offset)),
         ast::Stmt::ShortVar(_) => None,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => declaration_in_block(block, offset),
-        ast::Stmt::Defer(stmt) => declaration_in_block(&stmt.block, offset),
+        ast::Stmt::Defer(stmt) => {
+            crate::util::deferred_lambda(stmt).and_then(|body| declaration_in_block(body, offset))
+        }
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -205,7 +207,9 @@ fn declaration_in_stmt(stmt: &ast::Stmt, offset: usize) -> Option<(Span, Span)> 
             .find_map(|spec| ident_in(&spec.names, spec.span, offset)),
         ast::Stmt::ShortVar(_) => None,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => declaration_in_block(block, offset),
-        ast::Stmt::Defer(defer) => declaration_in_block(&defer.block, offset),
+        ast::Stmt::Defer(defer) => {
+            crate::util::deferred_lambda(defer).and_then(|body| declaration_in_block(body, offset))
+        }
         ast::Stmt::If(stmt) => declaration_in_block(&stmt.then_block, offset),
         ast::Stmt::For(stmt) => declaration_in_block(&stmt.body, offset),
         _ => None,

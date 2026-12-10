@@ -37,8 +37,12 @@ impl Frame {
                 // asm中にcallはないのでoutgoing領域をstagingとして共用する。
                 cursor = cursor.max(128);
             }
-            if let mir::InstructionKind::Call { signature, .. } = &i.kind {
-                cursor = cursor.max(layout::abi(types, signature, i.span)?.stack_bytes);
+            if let mir::InstructionKind::Call {
+                callee, signature, ..
+            } = &i.kind
+            {
+                cursor =
+                    cursor.max(layout::call_abi(types, callee, signature, i.span)?.stack_bytes);
             }
         }
         fn reserve(c: &mut u32, size: u32, span: Span) -> Result<u32, Diagnostic> {
@@ -94,8 +98,11 @@ impl Frame {
             .collect::<Result<Vec<_>, _>>()?;
         let mut calls = BTreeMap::new();
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
-            if let mir::InstructionKind::Call { signature, .. } = &i.kind {
-                let a = layout::abi(types, signature, i.span)?;
+            if let mir::InstructionKind::Call {
+                callee, signature, ..
+            } = &i.kind
+            {
+                let a = layout::call_abi(types, callee, signature, i.span)?;
                 let mut arguments = vec![];
                 for ty in &signature.parameters {
                     arguments.push(if layout::aggregate(types, *ty) {

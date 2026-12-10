@@ -1,7 +1,7 @@
 # Managed referenceの適合case
 <!-- ond-spec-id: conformance/cases/managed-reference -->
 
-Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v3`を適用する。\
+Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v4`を適用する。\
 定義元は[型](../../language/v1/types.md#nilとpointer)、[評価](../../language/v1/runtime-behavior.md#managed-reference)、[メモリ管理](../../language/v1/execution.md#メモリ管理)とする。\
 各caseは独立したprojectで実行し、manifest、build、配置、memory初期状態、出力領域、正常終了の条件は[Kagura共通実行契約](./kagura-integers.md)に従う。
 
@@ -75,7 +75,7 @@ Core受理後に実行し、先頭のOUTPUT wordがUTF-8の`m`を表す109、終
 ```ond
 package main
 func main() {
-    var first = *thisFile()
+    var first = thisFile()[0]
     unsafe { *(536871168 as raw *u32) = first as u32 }
 }
 ```

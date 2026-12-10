@@ -189,10 +189,9 @@ impl BodyLowerer<'_> {
                     return self.fail(path.span, "blank identifier `_` cannot be used as a value");
                 }
                 if let Some(value) = self.constants.get(name).cloned() {
-                    let null_terminated = self.null_terminated_constants.contains(name);
-                    return self.local_constant_use(value, expected, path.span, null_terminated);
+                    return self.local_constant_use(value, expected, path.span);
                 }
-                let Some(local) = self.names.get(name).copied() else {
+                let Some(local) = self.local_binding(name, path.span) else {
                     if self.poisoned_names.contains(name) {
                         return self.suppress_poisoned_failure();
                     }
@@ -205,6 +204,19 @@ impl BodyLowerer<'_> {
                     return self.type_mismatch(path.span, expected, ty);
                 }
                 (hir::ExprKind::Local(local), ty)
+            }
+            ast::Expr::Lambda {
+                signature,
+                body,
+                span,
+            } => {
+                let value = self.lower_lambda(signature, body, *span)?;
+                if let Some(expected) = expected
+                    && expected != value.ty
+                {
+                    return self.type_mismatch(*span, expected, value.ty);
+                }
+                return Some(value);
             }
             ast::Expr::Unary { op, expr, .. } => {
                 if matches!(op, ast::UnaryOp::AddrOf | ast::UnaryOp::Deref) {
@@ -370,7 +382,12 @@ impl BodyLowerer<'_> {
                     let lhs_expected =
                         if contextual_left && typed_right && !shift && lhs_expected.is_none() {
                             let right = self.lower_expr(rhs, None)?;
-                            let ty = self.types.is_numeric(right.ty).then_some(right.ty);
+                            let ty = (self.types.is_numeric(right.ty)
+                                || matches!(
+                                    self.types.underlying_kind(right.ty),
+                                    Some(TypeKind::String)
+                                ))
+                            .then_some(right.ty);
                             known_rhs = Some(right);
                             ty
                         } else {
@@ -398,6 +415,7 @@ impl BodyLowerer<'_> {
                         && known_rhs.is_none()
                         && inferred.is_none()
                         && !self.types.is_numeric(lhs.ty)
+                        && !matches!(self.types.underlying_kind(lhs.ty), Some(TypeKind::String))
                     {
                         return self.fail(expr.span(), "invalid binary operand type");
                     }
@@ -460,17 +478,30 @@ impl BodyLowerer<'_> {
                                     | ast::BinaryOp::Ge
                             )
                         }
-                        Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Function(_)) => {
+                        Some(TypeKind::Bool | TypeKind::Pointer(_)) => {
                             matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
                         }
-                        Some(TypeKind::Interface(_)) => {
+                        Some(TypeKind::String) => matches!(
+                            op,
+                            ast::BinaryOp::Add | ast::BinaryOp::Eq | ast::BinaryOp::Ne
+                        ),
+                        Some(TypeKind::Function(_))
+                            if !matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne) =>
+                        {
+                            false
+                        }
+                        Some(TypeKind::Interface(_) | TypeKind::Function(_)) => {
                             if nil_comparison && matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
                             {
                                 true
                             } else {
                                 return self.fail(
                                     expr.span(),
-                                    "interface values can only be compared to nil",
+                                    if matches!(operand_kind, Some(TypeKind::Function(_))) {
+                                        "function values can only be compared to nil"
+                                    } else {
+                                        "interface values can only be compared to nil"
+                                    },
                                 );
                             }
                         }
@@ -549,6 +580,27 @@ impl BodyLowerer<'_> {
                     literal_context
                 };
                 let value = self.lower_expr(expr, literal_context)?;
+                let byte_string_conversion = match (
+                    self.types.underlying_kind(value.ty),
+                    self.types.underlying_kind(ty),
+                ) {
+                    (Some(TypeKind::String), Some(TypeKind::Slice(element)))
+                    | (Some(TypeKind::Slice(element)), Some(TypeKind::String)) => {
+                        *element == TypeId::U8
+                    }
+                    _ => false,
+                };
+                if byte_string_conversion {
+                    return self.constant_use(
+                        hir::Expr {
+                            kind: hir::ExprKind::StringConvert(Box::new(value)),
+                            ty,
+                            span: expr.span(),
+                        },
+                        expected,
+                        expr.span(),
+                    );
+                }
                 let raw_conversion = raw_destination || self.types.is_raw_pointer(value.ty);
                 if raw_conversion {
                     self.require_unsafe(expr.span())?;
@@ -579,7 +631,7 @@ impl BodyLowerer<'_> {
             ast::Expr::Selector { base, field, span } => {
                 if let ast::Expr::Name(path) = base.as_ref() {
                     if path.segments.len() == 1
-                        && !self.names.contains_key(&path.segments[0].name)
+                        && !self.has_local(&path.segments[0].name)
                         && !self.constants.contains_key(&path.segments[0].name)
                         && !self
                             .universe
@@ -728,7 +780,7 @@ fn signed_literal(source: &ast::Expr) -> Option<(&str, bool)> {
 
 pub(super) fn contextual_literal(source: &ast::Expr) -> bool {
     match source {
-        ast::Expr::Literal(ast::Literal::Bool(_, _)) => false,
+        ast::Expr::Literal(ast::Literal::Bool(_, _) | ast::Literal::String(_, _)) => false,
         ast::Expr::Literal(_) => true,
         ast::Expr::Unary {
             op: ast::UnaryOp::Plus | ast::UnaryOp::Minus | ast::UnaryOp::BitNot,

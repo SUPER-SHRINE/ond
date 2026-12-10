@@ -107,6 +107,7 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
         TypeKind::F64 => output.push('m'),
         TypeKind::Q16 => output.push('v'),
         TypeKind::Q32 => output.push('w'),
+        TypeKind::String => output.push('z'),
         TypeKind::Pending | TypeKind::Defined { .. } => {
             unreachable!("pending and defined types must have a nominal name")
         }

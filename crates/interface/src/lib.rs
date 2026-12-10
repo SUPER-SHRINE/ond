@@ -38,6 +38,7 @@ pub enum Kind {
     F64,
     Q16,
     Q32,
+    String,
     Pointer(TypeRef),
     Array { length: u32, element: TypeRef },
     Slice(TypeRef),
@@ -106,6 +107,7 @@ pub enum ValueKind {
     Fixed16(u32),
     Fixed32(u64),
     Bool(bool),
+    String(Vec<u8>),
     Nil,
     /// Sparse field/index list; absent elements are zero.
     Composite(Vec<(u32, Value)>),
@@ -379,6 +381,7 @@ impl Interface {
             | (ValueKind::Float64(_), Kind::F64)
             | (ValueKind::Fixed16(_), Kind::Q16)
             | (ValueKind::Fixed32(_), Kind::Q32)
+            | (ValueKind::String(_), Kind::String)
             | (ValueKind::Bool(_), Kind::Bool)
             | (ValueKind::Nil, Kind::Pointer(_) | Kind::Function(_) | Kind::Interface(_)) => true,
             (ValueKind::Composite(elements), Kind::Array { .. } | Kind::Struct(_)) => {

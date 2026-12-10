@@ -111,7 +111,7 @@ pub(super) const CASES: &[Case] = &[
             Check::HirConstant {
                 package: ".",
                 name: "Text",
-                ty: "[3]u8",
+                ty: "string",
                 value: Scalar::Bytes("音".as_bytes()),
             },
             Check::HirConstant {

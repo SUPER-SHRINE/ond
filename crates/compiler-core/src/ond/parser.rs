@@ -430,10 +430,19 @@ impl Parser {
             }
             TokenKind::Defer => {
                 let start = self.bump().span;
-                let block = self.parse_block()?;
+                if self.at(TokenKind::LBrace) {
+                    return Err(self.error_here("defer requires a function or method call"));
+                }
+                let call = self.parse_expression()?;
+                if !matches!(call, ast::Expr::Call { .. }) {
+                    return Err(Diagnostics::from_single(Diagnostic::error(
+                        call.span(),
+                        "defer requires a function or method call",
+                    )));
+                }
                 Ok(ast::Stmt::Defer(ast::DeferStmt {
-                    span: join_spans(start, block.span),
-                    block,
+                    span: join_spans(start, call.span()),
+                    call,
                 }))
             }
             TokenKind::Identifier
@@ -800,6 +809,16 @@ impl Parser {
 
     fn parse_primary_expr(&mut self) -> Result<ast::Expr, Diagnostics> {
         match self.current().kind {
+            TokenKind::Func => {
+                let start = self.bump().span;
+                let signature = self.parse_signature()?;
+                let body = self.in_header(HeaderMode::None, |p| p.parse_block())?;
+                Ok(ast::Expr::Lambda {
+                    span: join_spans(start, body.span),
+                    signature,
+                    body: Box::new(body),
+                })
+            }
             TokenKind::Identifier => {
                 if matches!(self.current().text.as_str(), "sizeof" | "alignof")
                     && self.peek_kind(1) == Some(TokenKind::LParen)

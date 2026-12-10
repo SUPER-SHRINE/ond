@@ -13,6 +13,7 @@ pub(crate) const DIRECTORY: &str = "\u{1}ond.gc.directory";
 pub(crate) const STACK_TOP: &str = "\u{1}ond.gc.stack_top";
 pub(crate) const STATE: &str = "\u{1}ond.gc.state";
 pub(crate) const VERSION: u32 = 1;
+const ENVIRONMENT_DESCRIPTOR: &str = "\u{1}ond.gc.type.environment";
 
 pub(super) fn contains_references(types: &mir::TypeTable, ty: mir::TypeId) -> bool {
     fn visit(types: &mir::TypeTable, ty: mir::TypeId, seen: &mut BTreeSet<mir::TypeId>) -> bool {
@@ -21,7 +22,11 @@ pub(super) fn contains_references(types: &mir::TypeTable, ty: mir::TypeId) -> bo
         }
         match types.underlying_kind(ty) {
             Some(
-                mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_),
+                mir::TypeKind::Pointer(_)
+                | mir::TypeKind::String
+                | mir::TypeKind::Slice(_)
+                | mir::TypeKind::Interface(_)
+                | mir::TypeKind::Function(_),
             ) => true,
             Some(mir::TypeKind::Array { length, element }) => {
                 *length != 0 && visit(types, *element, seen)
@@ -79,6 +84,7 @@ impl Tables {
             rodata,
             symbols,
             relocations,
+            wrote_environment_descriptor: false,
         };
         let mut descriptors = self.heap_types;
         descriptors.extend(self.backing_elements.iter().copied());
@@ -153,6 +159,7 @@ fn backing_symbol(element: mir::TypeId) -> String {
 }
 
 struct TableWriter<'a> {
+    wrote_environment_descriptor: bool,
     rodata: &'a mut Section,
     symbols: &'a mut Vec<Symbol>,
     relocations: &'a mut Vec<Relocation>,
@@ -217,10 +224,27 @@ impl TableWriter<'_> {
         let span = Span::synthetic();
         match types.underlying_kind(ty) {
             Some(
-                mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_),
+                mir::TypeKind::Pointer(_)
+                | mir::TypeKind::String
+                | mir::TypeKind::Slice(_)
+                | mir::TypeKind::Interface(_),
             ) => {
                 let start = self.start()?;
                 self.word(1);
+                self.symbol(descriptor_symbol(ty), start, SymbolBinding::Local)
+            }
+            Some(mir::TypeKind::Function(_)) => {
+                if !self.wrote_environment_descriptor {
+                    let start = self.start()?;
+                    self.word(1);
+                    self.symbol(ENVIRONMENT_DESCRIPTOR.into(), start, SymbolBinding::Local)?;
+                    self.wrote_environment_descriptor = true;
+                }
+                let start = self.start()?;
+                self.word(3);
+                self.word(1);
+                self.word(4);
+                self.relocate(ENVIRONMENT_DESCRIPTOR.into())?;
                 self.symbol(descriptor_symbol(ty), start, SymbolBinding::Local)
             }
             Some(mir::TypeKind::Array { length, element }) => {

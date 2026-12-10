@@ -80,7 +80,7 @@ fn builtin_names_cannot_be_shadowed() {
 #[test]
 fn len_evaluates_its_operand_once_and_trap_is_a_nonreturning_terminator() {
     let p = project(
-        "package main\nfunc main() {}\nfunc array() -> [2]u8 { return [2]u8{}; }\nfunc length() -> u32 { return len(array()); }\nfunc fail() -> i32 { defer {}\ntrap \"failed\"; }\n",
+        "package main\nfunc main() {}\nfunc array() -> [2]u8 { return [2]u8{}; }\nfunc length() -> u32 { return len(array()); }\nfunc fail() -> i32 { defer func() {}()\ntrap \"failed\"; }\n",
     );
     let length = p.packages[0]
         .functions

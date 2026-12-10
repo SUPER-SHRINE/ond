@@ -11,7 +11,7 @@
 
 | Name | Signature                                                         | Summary |
 | --- |-------------------------------------------------------------------| --- |
-| `thisFile` | `thisFile() -> *u8` | 現在の論理source pathを返す |
+| `thisFile` | `thisFile() -> string` | 現在の論理source pathを返す |
 | `thisLine` | `thisLine() -> u32` | 現在のsource行番号を返す |
 
 ### 組み込み構文
@@ -19,7 +19,7 @@
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| 長さ `len` | `len(value)`（`value: [N]T`または`[]T`） | 配列長constantまたはslice lengthを`u32`で返す |
+| 長さ `len` | `len(value)`（配列、sliceまたは`string`） | 要素数またはbyte数を`u32`で返す |
 | 容量 `cap` | `cap(value)`（`value: []T`） | slice capacityを`u32`で返す |
 | slice生成 `make` | `make(T, length[, capacity])` | zero初期化したsliceを生成する |
 | slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
@@ -42,8 +42,6 @@ var size: u32 = len(buffer)
 
 - `value: [N]T`に対して使える
 - 配列長`N`を表すcompile-time constant `u32`を返す
-- 文字列literalも`[N]u8`なので同じ規則を使う
-  - 例えば`len("日本語")`は`9`である
 - operand は通常どおり一度評価する
 
 配列lenはoperandの型情報から解決するbuiltin構文である。\
@@ -53,13 +51,18 @@ operand 内で評価される定数変換は範囲検査の対象となり、表
 `&&` / `||` の短絡評価で未評価となる部分には、通常の短絡規則を適用する。
 
 custom宣言のsignatureと結果型は[operator宣言](./expressions.md#user-defined-operator)を定義元とする。\
-custom宣言もbuiltin配列lenも成立しない入力はcompile errorとなる。
+custom宣言もいずれの組み込みlenも成立しない入力はcompile errorとなる。
 
 ### 4.2 Sliceに対する`len`と`cap`
 <!-- ond-spec-id: builtins/len-cap-slices -->
 
 `len(s)`と`cap(s)`はslice `s`を1回評価し、それぞれviewのlengthとcapacityをruntime `u32`値で返す。\
 結果は実行時値であり、const式には使えない。
+
+### 4.3 文字列に対する`len`
+<!-- ond-spec-id: builtins/len-string -->
+
+`len(s)`は`s: string`を一度評価し、そのbyte数を`u32`値で返す。`s`が定数式の場合、この`len(s)`も定数式となる。例えば`len("日本語")`は`9`を返す。
 
 ## 5. Slice組み込み
 <!-- ond-spec-id: builtins/slices -->
@@ -96,17 +99,14 @@ report(thisFile(), thisLine())
 ```
 
 - 引数は0個
-- `thisFile()` 自身を含むsource fileの論理pathをUTF-8の読み取り専用byte列に格納し、先頭byteを指す`*u8`を返す
-  - `*thisFile()`は先頭byteを読み取る。storageの末尾にnull byteを置く
+- `thisFile()`自身を含むsource fileの論理pathをUTF-8へencodeした`string`値を返す
 - project所有のfileはproject rootからの相対pathを使う
 root直下のfileはfile名だけとなり、subpackageでもproject名を含めない
 - 依存projectから渡されるfileは、そのpackageのlogical import pathとfile名を`/`で連結する
 - path separatorはhost OSによらず`/`とする
-- 指し示すstorageの寿命はプログラム全体とし、書き込んではならない
 - 同じ論理pathのstorageは同一Object内で共有してよい
 
-例えばproject rootの`main.ond`では`"main.ond\000"`相当、project `game`内の`draw/render.ond`では`"draw/render.ond\000"`相当のstorageを指す。\
-依存project `graphics`のpackage `graphics/draw`の`render.ond`では`"graphics/draw/render.ond\000"`相当となる。
+例えばproject rootの`main.ond`では`"main.ond"`、project `game`内の`draw/render.ond`では`"draw/render.ond"`を返す。依存project `graphics`のpackage `graphics/draw`の`render.ond`では`"graphics/draw/render.ond"`を返す。
 
 ## 7. `thisLine`
 <!-- ond-spec-id: builtins/this-line -->

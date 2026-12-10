@@ -1,7 +1,7 @@
 # 実行可能バイナリと生成入口の契約case
 <!-- ond-spec-id: conformance/cases/executable-binaries -->
 
-適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v3`、ONDX version 1、artifact Contract revision 12とする。\
+適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v4`、ONDX version 1、artifact Contract revision 13とする。\
 各caseは独立したfile・memory状態から開始し、同一case内では同じcompiler executableを使用する。\
 本書の実行操作は生成物の適合を確認する試験手順であり、利用者のtest実行方法や合否判定を定めるものではない。\
 各表の要件IDは[要件索引](../requirements.md#成果物buildtarget)に対応する。
@@ -14,7 +14,7 @@
 空白と改行はbyte列へ含めず、2桁ごとに1 byteへ復号する。
 
 ```text
-4f4e4458 01000000 01000000 03000000
+4f4e4458 01000000 01000000 04000000
 54000000 50000010 00010010 02000000
 01000000 50000000 04000000 50000010 04000000 04000000
 04000000 00000000 00000000 54000010 04000000 04000000
@@ -34,7 +34,7 @@ error行ではentryへの制御移行を行わない。
 | BIN-01.magic | offset 0のbyteを00へ変更 | magic不一致error |
 | BIN-01.version | offset 4のu32を2へ変更 | version不一致error |
 | BIN-01.target | offset 8のu32を2へ変更 | target不一致error |
-| BIN-01.abi | offset 12のu32を2へ変更 | abi不一致error |
+| BIN-01.abi | offset 12のu32を3へ変更 | abi不一致error |
 | BIN-01.sp-alignment | initial_spを0x10000102へ変更 | SPのalignment違反error |
 | BIN-01.sp-zero | initial_spを0へ変更 | SPの成立条件違反error |
 | BIN-01.sp-word-aligned | initial_spを0x10000104へ変更 | 受理。initial_sp=0x10000104 |
@@ -172,8 +172,8 @@ link結果のsymbol `main.G`のaddressを`G`とし、4-byte alignedで、標準�
 | HASH-01.binary-full | 各成功生成物の全出力bytesのSHA-256を独立計算 | debug sidecarのbuild_idと一致。selfでは前置起動処理もhash入力 |
 | BIN-03.debug-prefix | self生成物のdebug情報を読む | function/range/unwindは標準Text内。前置起動処理にsource・unwind情報を生成しない |
 
-`HASH-01.binary-vector`はWの全84 byteだけをSHA-256へ入力し、`b454850edc195668b47d95d352891526d165e6f141519eedd98f4e4405bb614b`との完全一致を比較する。\
-`HASH-01.binary-prefix`はWの前へ4個のzero byteを加えた88 byteをhashし、`fa59511e57908d89741f6d41723b5ef47448cc7f4d59aec9ecb0626ae27d535a`と比較する。\
+`HASH-01.binary-vector`はWの全84 byteだけをSHA-256へ入力し、`0ce3e1162096eb6b3ce413b0bca4cf3f31209b64b8e1421dcd7563b993ccea72`との完全一致を比較する。\
+`HASH-01.binary-prefix`はWの前へ4個のzero byteを加えた88 byteをhashし、`d18d30621891323192bc9c4180cc36a4824be51752b6211e211d449920a34d72`と比較する。\
 後者は全bytesをhashする操作だけの入力であり、selfの起動処理適合を検査する入力ではない。
 
 `HASH-01.sidecar-mismatch`は成功生成物の独立copyと有効なdebug sidecarを用意し、sidecarのbuild_idの先頭hex digitだけを別値へ変更する（0なら1、それ以外なら0）。\

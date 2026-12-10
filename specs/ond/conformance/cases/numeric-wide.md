@@ -1,7 +1,7 @@
 # 64 bit数値と固定小数点の適合case
 <!-- ond-spec-id: conformance/cases/numeric-wide -->
 
-適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v3`とする。\
+適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v4`とする。\
 各code blockを独立したprojectの `main.ond` とし、manifestは[共通case契約](./README.md#入力と期待結果の読み方)に従う。\
 Kagura実行では[整数実行vectorの配置と起動](./kagura-integers.md#kagura上の整数実行vector)を使う。\
 このfamilyのRAMは `[0x1000,0x11000)`、stack sizeは `0x2000` とし、初期SPは `0x11000`、stack下限は `0xf000` とする。\

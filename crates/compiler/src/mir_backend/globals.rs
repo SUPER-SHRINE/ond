@@ -72,6 +72,21 @@ fn initialize_value(
         StaticValueKind::Integer(bits) | StaticValueKind::NumericBits(bits) => *bits,
         StaticValueKind::Float32(bits) => u64::from(*bits),
         StaticValueKind::Bool(value) => u64::from(*value),
+        StaticValueKind::StringBytes(bytes) => {
+            if !bytes.is_empty() {
+                let symbol = emitter.strings.symbol(bytes).to_owned();
+                let word = layout::scalar(types, mir::TypeId::U32, span)?;
+                emitter.symbol(1, &symbol, span)?;
+                memory::write(emitter, 1, 2, offset, word);
+                emitter.immediate(
+                    1,
+                    u32::try_from(bytes.len())
+                        .map_err(|_| error(span, "string literal is too large"))?,
+                );
+                memory::write(emitter, 1, 2, offset + 8, word);
+            }
+            return Ok(());
+        }
         StaticValueKind::Function { symbol, .. } => {
             emitter.symbol(1, symbol, span)?;
             memory::write(
@@ -79,7 +94,7 @@ fn initialize_value(
                 1,
                 2,
                 offset,
-                layout::scalar(types, value.ty, span)?,
+                layout::scalar(types, mir::TypeId::U32, span)?,
             );
             return Ok(());
         }

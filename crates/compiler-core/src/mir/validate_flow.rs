@@ -21,10 +21,14 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
             values.extend(inputs.iter().map(|(_, value)| *value))
         }
         InstructionKind::Constant(_) | InstructionKind::LocalStorageLive(_) => {}
+        InstructionKind::PackClosure { environment, .. }
+        | InstructionKind::CaptureEnvironment { base: environment } => values.push(*environment),
         InstructionKind::Unary { operand, .. } | InstructionKind::Cast { value: operand, .. } => {
             values.push(*operand)
         }
-        InstructionKind::Binary { lhs, rhs, .. } => values.extend([*lhs, *rhs]),
+        InstructionKind::Binary { lhs, rhs, .. }
+        | InstructionKind::StringConcat { lhs, rhs }
+        | InstructionKind::StringEqual { lhs, rhs } => values.extend([*lhs, *rhs]),
         InstructionKind::SliceMake { length, capacity } => values.extend([*length, *capacity]),
         InstructionKind::SliceAppend {
             slice,
@@ -36,7 +40,9 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         }
         InstructionKind::SliceRange { slice, lo, hi } => values.extend([*slice, *lo, *hi]),
         InstructionKind::SliceMeasure { slice, .. } => values.push(*slice),
-        InstructionKind::InterfacePack { value, .. }
+        InstructionKind::StringIndex { base, index } => values.extend([*base, *index]),
+        InstructionKind::StringConvert { value }
+        | InstructionKind::InterfacePack { value, .. }
         | InstructionKind::InterfaceNarrow { value }
         | InstructionKind::InterfaceReceiver { value }
         | InstructionKind::InterfaceLookup { value, .. } => values.push(*value),

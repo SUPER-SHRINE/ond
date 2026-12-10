@@ -56,7 +56,7 @@ pub(super) fn rows() -> Vec<Row> {
     for (id, code) in [
         (
             "this-file-result",
-            "func test() -> *u8 { return thisFile() }",
+            "func test() -> string { return thisFile() }",
         ),
         (
             "this-line-result",

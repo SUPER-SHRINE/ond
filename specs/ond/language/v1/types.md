@@ -42,6 +42,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - 浮動小数点型 `f32`、`f64`
 - `bool`
 - managed reference `*T`、raw pointer `raw *T`
+- `string`
 - `func(T1, T2) -> R`
 - `[N]T`
 - `[]T`
@@ -91,6 +92,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 
 型変換は `value as T` と書く。\
 変換先がinterfaceのときは[interfaceへの変換](#interfaceへの変換)に従う。\
+`string`と`[]u8`の間には[文字列型の明示変換](#文字列型)を適用する。\
 それ以外の変換では、対象となる型の最外層がdefined typeである間は、その型宣言のunderlying typeを辿る。\
 変換元と変換先で得た型が上記の同一性を満たす場合は明示変換が成立し、変換先の型で変換元と同じ値を得る。\
 この変換はスカラー値の格納bitsを保ち、配列の要素とstructのfieldの値を変換結果へコピーする。\
@@ -137,6 +139,26 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 入力を生成する処理の評価回数、順序、副作用と、[型同一性および定数変換の診断](#型同一性)を維持する。\
 変換を省いた場合のstack容量とfaultの観測は[Kagura ABIのStack Overflow](../../targets/kagura-v1/abi.md#7-stack-overflow)に従う。
 
+## 文字列型
+<!-- ond-spec-id: type-system/strings -->
+
+`string`は`u8`の並びを保持する値である。byte列は変更できず、zero valueは空列とする。論理長を超える終端byteを付加しない。格納表現は[targetのdata layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
+
+- `s[i]`は`i: u32`について`i < len(s)`を成立条件とし、位置`i`のbyteを`u8`値として返す。結果への代入またはaddress取得はcompile errorとなる。
+- `s[lo:hi]`では両境界を明示し、その型を`u32`とする。`lo <= hi <= len(s)`を成立条件とし、元のstorageを共有し、`s`と同じ型の値を生成する。結果の開始位置は元の開始位置に`lo`を加えた位置、長さは`hi - lo`とする。
+- indexと範囲境界は数学的整数で検査する。不成立が静的に決まる場合はcompile error、実行時に初めて決まる場合は[bounds fault](./execution.md#メモリ管理)となる。
+- 連結と比較のoperandは、同じ`string`型または同じ`string`をunderlyingとするdefined typeで揃える。
+- `==`は両値の長さと各位置のbyteがすべて一致すれば`true`を返す。`!=`はその否定とする。
+- `a + b`は`a`のbyte列に`b`のbyte列を続けた、operandと同じ型の値を返す。concat後の長さは`u32`の範囲内を成立条件とし、不成立が定数評価で決まればcompile error、実行時に決まればtrapとする。
+- `s as []u8`は`s`のbyte列を新しい書込み可能なbacking storageへcopyする。結果のlengthとcapacityは`len(s)`とし、長さ0の結果はzero slice値とする。
+- `b as string`は`b: []u8`の現在のviewのbyte列を独立した文字列値へcopyする。要素の読取り範囲は`len(b)`とし、capacity分の余りは読み取らない。長さ0の結果は空文字列値とする。
+- 各操作のoperandは[式の評価順](./runtime-behavior.md#式の評価)に従い一度ずつ評価する。storageを確保する操作は、確保に失敗すればtrapで停止する。
+
+## 関数型
+<!-- ond-spec-id: type-system/function-values -->
+
+関数値は、呼び出す関数とそのcapture環境を保持する。関数型のzero valueは`nil`とする。関数型の値に対し`== nil`と`!= nil`、およびそのoperandを逆に置いた比較が成立する。`==`は関数値が`nil`であるときだけ`true`となり、`!=`はその否定とする。比較相手が`nil` literalであることを成立条件とする。callの動作は[関数呼出し](./runtime-behavior.md#関数呼出し)に従う。
+
 ## `nil`とpointer
 <!-- ond-spec-id: type-system/nil-and-pointers -->
 
@@ -144,7 +166,7 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 managed referenceが関わる明示変換は、両型のunderlying typeが同じ`*T`である場合に成立する。\
 raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)に従う。
 
-`nil`はmanaged reference型、function pointer型、interface型のzero valueを表す。\
+`nil`はmanaged reference型、関数型、interface型のzero valueを表す。\
 代入、引数、return、比較などで対応する型文脈を必要とし、型文脈を得ない入力はcompile errorとなる。
 
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
@@ -263,7 +285,7 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 - `receiver.Method(arguments...)` はreceiverを1回評価した後、argumentsを左から右へ1回ずつ評価する
 - method selectorは上記のmethod callのcalleeとして使う
   - callを伴わないmethod値と`Type.Method`による関数値参照はcompile errorとなる
-  - function pointer値として渡す関数は[トップレベル関数](./declarations.md#関数)の規則に従う
+  - 関数値として渡す関数は[トップレベル関数](./declarations.md#関数)の規則に従う
 
 ## Interface
 <!-- ond-spec-id: type-system/interfaces -->

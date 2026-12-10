@@ -25,6 +25,7 @@ fn appended_count(values: &[hir::Expr], spread: bool) -> Option<u32> {
 pub(super) fn known_length(expr: &hir::Expr) -> Option<u32> {
     match &expr.kind {
         hir::ExprKind::Zero => Some(0),
+        hir::ExprKind::StringBytes(bytes) => u32::try_from(bytes.len()).ok(),
         hir::ExprKind::SliceMake { length, .. } => integer(length),
         hir::ExprKind::SliceRange { lo, hi, .. } => integer(hi)?.checked_sub(integer(lo)?),
         hir::ExprKind::SliceAppend {
@@ -114,7 +115,9 @@ impl BodyLowerer<'_> {
         span: Span,
     ) -> Option<hir::Expr> {
         let base = self.lower_value(base, None)?;
-        self.slice_element(base.ty, base.span)?;
+        if !matches!(self.types.underlying_kind(base.ty), Some(TypeKind::String)) {
+            self.slice_element(base.ty, base.span)?;
+        }
         let lo = self.lower_value(lo, Some(TypeId::U32))?;
         let hi = self.lower_value(hi, Some(TypeId::U32))?;
         if !self.defer_value_evaluation

@@ -1,7 +1,7 @@
 # Structの埋め込みとInterfaceの適合case
 <!-- ond-spec-id: conformance/cases/composition -->
 
-適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v3`、Contract revision 12である。\
+適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v4`、Contract revision 13である。\
 要件`COMP-01`の定義元は[structの埋め込み](../../language/v1/types.md#structの埋め込み)と[member選択](../../language/v1/types.md#member選択)、`COMP-02`の定義元は[interface](../../language/v1/types.md#interface)と[interfaceへの変換](../../language/v1/types.md#interfaceへの変換)とする。\
 各caseは独立projectとし、manifest、Core、診断の比較には[共通case契約](./README.md#入力と期待結果の読み方)を使う。\
 Kagura実行の配置、初期状態、出力、終了通知は[Kagura共通実行契約](./kagura-integers.md)に従う。

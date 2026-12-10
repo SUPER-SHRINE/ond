@@ -3,16 +3,15 @@
 
 共通manifestとmemory領域は[整数実行vector](./kagura-integers.md)に従う。\
 本書の評価caseと共有evaluationは命令上限200,000とし、他の初期状態と比較方法は共通契約に従う。\
-各caseは、[評価順](../../language/v1/expressions.md#式と評価順)、[代入snapshot](../../language/v1/statements.md#静的成立条件)、[bounds](../../language/v1/types.md#配列とstruct)、[nil call](../../language/v1/declarations.md#関数)から期待を導く。\
+各caseは、[評価順](../../language/v1/expressions.md#式と評価順)、[代入snapshot](../../language/v1/statements.md#静的成立条件)、[bounds](../../language/v1/types.md#配列とstruct)、[nil call](../../language/v1/runtime-behavior.md#関数呼出し)から期待を導く。\
 入力欄は`main.ond`の全sourceである。\
-fault caseは後続effectを実行せず、表の出力を保持して停止する。\
-`NIL-02.call`のBusFaultは、この実行環境でaddress 0がunmappedであることから導くcase固有の期待である。
+fault caseは後続effectを実行せず、表の出力を保持して停止する。
 
 | Case ID | 要件 | Source条件 | INPUT | 期待OUTPUT | 期待停止 |
 | --- | --- | --- | --- | --- | --- |
 | <code>DECL-03.discard</code> | <code>DECL-03, EVAL-01</code> | <code>package main<br>var trace:u32<br>func mark(n:u32)-&gt;u32{trace=trace*10+n;return n}<br>func pair(_:u32)-&gt;(u32,u32,u32){return mark(3),mark(4),mark(5)}<br>func main(){unsafe{_=mark(1);var _,b,_=pair(mark(2));_=mark(6);*(536871168 as u32 as raw *u32) = trace;*(536871172 as u32 as raw *u32) = b}}</code> | <code>なし</code> | <code>[123456, 4]</code> | <code>return</code> |
 | <code>EVAL-01.callee</code> | <code>DECL-03, EVAL-01</code> | <code>package main<br>var trace:u32<br>func mark(n:u32)-&gt;u32{trace=trace*10+n;return n}<br>func f(a:u32,b:u32)-&gt;u32{return a+b}<br>func target()-&gt;func(u32,u32)-&gt;u32{_=mark(1);return f}<br>func main(){unsafe{var n=target()(mark(2),mark(3));*(536871168 as u32 as raw *u32) = trace;*(536871172 as u32 as raw *u32) = n}}</code> | <code>なし</code> | <code>[123, 5]</code> | <code>return</code> |
-| <code>NIL-02.call</code> | <code>NIL-02, DECL-03, BOUND-01</code> | <code>package main<br>func main(){unsafe{var f:func();f();*(536871184 as u32 as raw *u32) = 99}}</code> | <code>[0]</code> | <code>SENTINELを5word保持</code> | <code>BusFault</code> |
+| <code>NIL-02.call</code> | <code>NIL-02, DECL-03, BOUND-01</code> | <code>package main<br>func main(){unsafe{var f:func();f();*(536871184 as u32 as raw *u32) = 99}}</code> | <code>[0]</code> | <code>SENTINELを5word保持</code> | <code>InvalidInstruction</code> |
 | <code>DECL-03.discard-fault</code> | <code>NIL-02, DECL-03, BOUND-01</code> | <code>package main<br>func main(){unsafe{var address:u32=536870912;var input = address as raw *u32;var x=*input;_=(1 as u32)/x;*(536871184 as u32 as raw *u32) = 99}}</code> | <code>[0]</code> | <code>SENTINELを5word保持</code> | <code>InvalidInstruction</code> |
 | <code>BOUND-01.negative</code> | <code>NIL-02, DECL-03, BOUND-01</code> | <code>package main<br>func main(){unsafe{var a:[2]u32;var p=&amp;a;var address:u32=536870912;var input = address as raw *u32;var i=(*input) as i32;p[i]=9;*(536871184 as u32 as raw *u32) = 99}}</code> | <code>[0xffffffff]</code> | <code>SENTINELを5word保持</code> | <code>InvalidInstruction</code> |
 | <code>BOUND-01.length</code> | <code>NIL-02, DECL-03, BOUND-01</code> | <code>package main<br>func main(){unsafe{var a:[2]u32;var p=&amp;a;var address:u32=536870912;var input = address as raw *u32;var i=*input;p[i]=9;*(536871184 as u32 as raw *u32) = 99}}</code> | <code>[2]</code> | <code>SENTINELを5word保持</code> | <code>InvalidInstruction</code> |

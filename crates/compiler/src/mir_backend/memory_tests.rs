@@ -47,7 +47,7 @@ fn natural_struct_layout_nested_arrays_and_byte_literals_execute() {
         24,
     );
     run(
-        "func calc() -> u32 { var text = \"abc\"; var p=&text; p[1]=90; return text[0] as u32 + text[1] as u32 + text[2] as u32 }",
+        "func calc() -> u32 { var text = [3]u8{97,98,99}; var p=&text; p[1]=90; return text[0] as u32 + text[1] as u32 + text[2] as u32 }",
         "calc()",
         286,
     );
@@ -95,7 +95,7 @@ fn mixed_memory_returns_and_register_returns_execute() {
         506,
     );
     run(
-        "func values() -> (u8,[3]u8,u16) { return 7,\"abc\",500 }\nfunc calc() -> u32 { var a,b,c=values(); return a as u32+b[1] as u32+c as u32 }",
+        "func values() -> (u8,string,u16) { return 7,\"abc\",500 }\nfunc calc() -> u32 { var a,b,c=values(); return a as u32+b[1] as u32+c as u32 }",
         "calc()",
         605,
     );

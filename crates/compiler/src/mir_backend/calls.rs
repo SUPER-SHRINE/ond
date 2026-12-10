@@ -9,7 +9,7 @@ impl Context<'_> {
         signature: &mir::FunctionType,
         arguments: &[mir::ValueId],
     ) -> Result<(), Diagnostic> {
-        let abi = layout::abi(&self.p.types, signature, i.span)?;
+        let abi = layout::call_abi(&self.p.types, callee, signature, i.span)?;
         let copies = self.frame.calls[&i.id].arguments.clone();
         let returns = self.frame.calls[&i.id].returns;
         for (value, copy) in arguments.iter().zip(&copies) {
@@ -22,6 +22,24 @@ impl Context<'_> {
             self.argument_address(location, returns);
         }
         let mut locations = abi.arguments.into_iter();
+        if let mir::Callee::Indirect(value) = callee {
+            self.load(*value, 12);
+            self.e.emit(13, 12, 12, 0, 0);
+            let start = self.e.offset(i.span)?;
+            self.e.trap_if_nonzero(12);
+            let end = self.e.offset(i.span)?;
+            self.record_range(
+                start,
+                end,
+                DebugOperation::ExplicitTrap,
+                Some("nil function call".into()),
+                i.span,
+            );
+            let Some(layout::Argument::Register(register)) = locations.next() else {
+                unreachable!("the first ordinary ABI word is in a register");
+            };
+            self.load_word(*value, 1, register);
+        }
         for (value, copy) in arguments.iter().zip(copies) {
             if let Some(slot) = copy {
                 self.argument_address(locations.next().unwrap(), slot);

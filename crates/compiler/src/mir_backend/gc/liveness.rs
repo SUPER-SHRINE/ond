@@ -83,12 +83,23 @@ impl Liveness {
                 if matches!(
                     instruction.kind,
                     I::SliceAppend { .. }
+                        | I::StringConvert { .. }
+                        | I::StringConcat { .. }
                         | I::InterfacePack {
                             by_reference: false,
                             ..
                         }
                 ) {
                     accesses.add_operands(&mut live, instruction);
+                }
+                // The caller keeps the environment alive while the callee prepares its
+                // typed capture roots, including across parameter storage allocations.
+                if let I::Call {
+                    callee: Callee::Indirect(value),
+                    ..
+                } = instruction.kind
+                {
+                    live.insert(Storage::Value(value));
                 }
                 if matches!(
                     instruction.kind,
@@ -97,6 +108,8 @@ impl Liveness {
                         ..
                     } | I::SliceMake { .. }
                         | I::SliceAppend { .. }
+                        | I::StringConvert { .. }
+                        | I::StringConcat { .. }
                         | I::InterfacePack {
                             by_reference: false,
                             ..
@@ -340,9 +353,13 @@ fn root_offsets(
         return Ok(());
     }
     match types.underlying_kind(ty) {
-        Some(mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_)) => {
-            offsets.push(base)
-        }
+        Some(
+            mir::TypeKind::Pointer(_)
+            | mir::TypeKind::String
+            | mir::TypeKind::Slice(_)
+            | mir::TypeKind::Interface(_),
+        ) => offsets.push(base),
+        Some(mir::TypeKind::Function(_)) => offsets.push(base + 4),
         Some(mir::TypeKind::Array { length, element }) => {
             let stride = layout::data(types, *element, span)?.size;
             for i in 0..*length {

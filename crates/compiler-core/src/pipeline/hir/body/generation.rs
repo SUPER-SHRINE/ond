@@ -69,7 +69,7 @@ impl BodyLowerer<'_> {
     }
 
     pub(super) fn record_evaluated(&self, value: &hir::Expr) {
-        if self.sources.is_none() || self.defer_value_evaluation || self.source_builtin_depth != 0 {
+        if self.sources.is_none() || self.defer_value_evaluation {
             return;
         }
         let Some(package) = self
@@ -152,7 +152,8 @@ fn evaluated(value: &hir::Expr) -> bool {
         | hir::ExprKind::Float32(_)
         | hir::ExprKind::Float64(_)
         | hir::ExprKind::Fixed(_)
-        | hir::ExprKind::Nil => true,
+        | hir::ExprKind::Nil
+        | hir::ExprKind::StringBytes(_) => true,
         hir::ExprKind::Composite(elements) => elements.iter().all(|(_, value)| evaluated(value)),
         _ => false,
     }

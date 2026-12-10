@@ -278,7 +278,7 @@ fn art01_writer_sparse_order() {
         i.exports
     );
 }
-const ARTIFACT_A: &str = r###"{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":12,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}"###;
+const ARTIFACT_A: &str = r###"{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v4","revision":13,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}"###;
 fn artifact_mutation(
     change: fn(&mut serde_json::Value),
 ) -> Result<PackageArtifact, serde_json::Error> {
@@ -317,7 +317,7 @@ fn closed_artifact_and_manifest_reject_removed_tests_field() {
         let mut artifact: serde_json::Value = serde_json::from_str(ARTIFACT_A).unwrap();
         artifact["tests"] = tests.clone();
         assert!(serde_json::from_value::<PackageArtifact>(artifact).is_err());
-        let manifest = serde_json::json!({"contract":{"revision":12,"target":"kagura-v1","abi":"ond-kagura-v3"},"compiler_id":ZERO_COMPILER,"packages":[],"program":{"entry_symbol":"main.main","initializers":[]},"tests":tests});
+        let manifest = serde_json::json!({"contract":{"revision":13,"target":"kagura-v1","abi":"ond-kagura-v4"},"compiler_id":ZERO_COMPILER,"packages":[],"program":{"entry_symbol":"main.main","initializers":[]},"tests":tests});
         assert!(serde_json::from_value::<ond_protocol::CompilationManifest>(manifest).is_err());
     }
 }
@@ -325,7 +325,7 @@ fn closed_artifact_and_manifest_reject_removed_tests_field() {
 fn art01_duplicate_decoded_key() {
     assert!(
         serde_json::from_str::<Contract>(
-            r#"{"revision":12,"\u0072evision":12,"target":"kagura-v1","abi":"ond-kagura-v3"}"#
+            r#"{"revision":13,"\u0072evision":13,"target":"kagura-v1","abi":"ond-kagura-v4"}"#
         )
         .is_err(),
         "ART-01.duplicate-decoded-key"
@@ -396,28 +396,28 @@ fn art01_base64_reject() {
     }
 }
 #[test]
-fn contract_revision_twelve() {
+fn contract_revision_thirteen() {
     let expected = Contract {
-        revision: 12,
+        revision: 13,
         target: "kagura-v1".into(),
-        abi: "ond-kagura-v3".into(),
+        abi: "ond-kagura-v4".into(),
     };
     assert_eq!(Contract::default(), expected);
     expected.validate().unwrap();
     let mut legacy = expected;
-    legacy.revision = 11;
+    legacy.revision = 12;
     assert!(legacy.validate().is_err(), "明示入力の旧revisionは拒否する");
 }
 #[test]
 fn hash01_public_struct_canonical_writer() {
     let c = Contract {
-        revision: 12,
+        revision: 13,
         target: "kagura-v1".into(),
-        abi: "ond-kagura-v3".into(),
+        abi: "ond-kagura-v4".into(),
     };
     assert_eq!(
         cache::encode(&c).unwrap(),
-        br#"{"abi":"ond-kagura-v3","revision":12,"target":"kagura-v1"}"#
+        br#"{"abi":"ond-kagura-v4","revision":13,"target":"kagura-v1"}"#
     );
 }
 #[test]
@@ -425,11 +425,11 @@ fn hash01_file_bytes() {
     assert_eq!(ARTIFACT_A.len(), 487);
     assert_eq!(
         cache::hash(ARTIFACT_A.as_bytes()),
-        "65968ce3aaef7b92bf2038410f59f3e1e82920b79b69091f0d2f837bcdf97731"
+        "60c2fa313d6658570132846524f61f7a626b1ead6ed15481f03b3c8631be485b"
     );
     assert_eq!(
         cache::hash(format!("{ARTIFACT_A}\n").as_bytes()),
-        "3e726bdcf5c3e70b3542d8133bd76dd1a6298c5a3a3a02f489719d6f6352100d"
+        "50b51e399db5bf66f667d82fb58cbc2d5d31336bf6cab9547508fc8c12426dbf"
     );
 }
 #[test]
@@ -477,11 +477,11 @@ fn hash01_scalar_key_order() {
 }
 const HASH01_PACKAGE_EMPTY: (usize, &str) = (
     526,
-    "9756812244215c302b0cafe6c24166618dd0b426e78485daa86a41f928edb1fa",
+    "594a43589761af4d436d9677533b04c3a7cc4c58bac65fc0396bf29e5a43bbf0",
 );
 const HASH01_PACKAGE_UNUSED_BODY: (usize, &str) = (
     682,
-    "ba5bdf3423361e837f6feb7fe9ab7934a69fecd1499e532e3a0cffbe970e139a",
+    "889a7c3efeaca2a0484f781fa1157bc924714824b6a146a3bc7d3037cc0c32cb",
 );
 
 fn hash_package(label: &str, source: &str, (length, expected): (usize, &str)) {
@@ -493,12 +493,12 @@ fn hash_package(label: &str, source: &str, (length, expected): (usize, &str)) {
     let (_, generation) =
         ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
     let generation: serde_json::Value = serde_json::from_str(&generation.packages["main"]).unwrap();
-    let input = serde_json::json!({"compiler_id":ZERO_COMPILER,"contract":{"abi":"ond-kagura-v3","revision":12,"target":"kagura-v1"},"dependencies":{},"generation":generation,"manifest_hash":cache::hash(b"[project]\nname = \"main\"\n"),"package":"main","sources":[{"content_hash":cache::hash(source.as_bytes()),"path":"main.ond"}]});
+    let input = serde_json::json!({"compiler_id":ZERO_COMPILER,"contract":{"abi":"ond-kagura-v4","revision":13,"target":"kagura-v1"},"dependencies":{},"generation":generation,"manifest_hash":cache::hash(b"[project]\nname = \"main\"\n"),"package":"main","sources":[{"content_hash":cache::hash(source.as_bytes()),"path":"main.ond"}]});
     let bytes = cache::encode(&input).unwrap();
     assert_eq!(bytes.len(), length, "{label}");
     assert_eq!(cache::hash(&bytes), expected, "{label}: canonical bytes");
-    request.contract.revision = 12;
-    let result = compile(request, ZERO_COMPILER).expect("HASH-01 revision 12 compile precondition");
+    request.contract.revision = 13;
+    let result = compile(request, ZERO_COMPILER).expect("HASH-01 revision 13 compile precondition");
     assert_eq!(result.manifest.packages.len(), 1);
     assert_eq!(result.manifest.packages[0].build_id, expected, "{label}");
 }
@@ -750,13 +750,13 @@ fn wide_ondx_vector(cases: &str) -> Vec<u8> {
 }
 
 #[test]
-fn abi_v3_spec_wire_and_hash_vectors() {
+fn abi_v4_spec_wire_and_hash_vectors() {
     let ondx_lf = WIDE_ONDX_CASES.replace("\r\n", "\n");
     let bytes = wide_ondx_vector(&ondx_lf);
     assert_eq!(bytes.len(), 84);
     assert_eq!(
         cache::hash(&bytes),
-        "b454850edc195668b47d95d352891526d165e6f141519eedd98f4e4405bb614b"
+        "0ce3e1162096eb6b3ce413b0bca4cf3f31209b64b8e1421dcd7563b993ccea72"
     );
 
     let cases = include_str!("../../../specs/ond/conformance/cases/package-hash.md");
@@ -780,16 +780,16 @@ fn check_wide_hash_vectors(cases: &str) {
 }
 
 #[test]
-fn abi_v3_accepts_its_own_wire_versions() {
+fn abi_v4_accepts_its_own_wire_versions() {
     let old = ond_protocol::Contract {
-        revision: 9,
-        target: "kagura-v1".into(),
-        abi: "ond-kagura-v2".into(),
-    };
-    let new = ond_protocol::Contract {
         revision: 12,
         target: "kagura-v1".into(),
         abi: "ond-kagura-v3".into(),
+    };
+    let new = ond_protocol::Contract {
+        revision: 13,
+        target: "kagura-v1".into(),
+        abi: "ond-kagura-v4".into(),
     };
     assert!(new.validate().is_ok());
     assert!(old.validate().is_err());
@@ -803,6 +803,6 @@ fn abi_v3_accepts_its_own_wire_versions() {
     let executable = ond_protocol::executable::Executable::read(&bytes).unwrap();
     assert_eq!(executable.write().unwrap(), bytes);
     let mut previous = bytes;
-    previous[12..16].copy_from_slice(&2u32.to_le_bytes());
+    previous[12..16].copy_from_slice(&3u32.to_le_bytes());
     assert!(ond_protocol::executable::Executable::read(&previous).is_err());
 }

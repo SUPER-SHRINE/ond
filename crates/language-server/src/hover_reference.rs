@@ -375,7 +375,8 @@ fn find_declared_name_in_block(block: &ast::Block, offset: usize) -> Option<&ast
             ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
                 find_declared_name_in_block(block, offset)
             }
-            ast::Stmt::Defer(defer) => find_declared_name_in_block(&defer.block, offset),
+            ast::Stmt::Defer(defer) => crate::util::deferred_lambda(defer)
+                .and_then(|body| find_declared_name_in_block(body, offset)),
             ast::Stmt::If(statement) => statement
                 .init
                 .as_deref()
@@ -444,9 +445,8 @@ fn find_short_in_block<'a>(
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_short_in_block(block, function, offset, scope_depth + 1)
         }
-        ast::Stmt::Defer(stmt) => {
-            find_short_in_block(&stmt.block, function, offset, scope_depth + 1)
-        }
+        ast::Stmt::Defer(stmt) => crate::util::deferred_lambda(stmt)
+            .and_then(|body| find_short_in_block(body, function, offset, scope_depth + 1)),
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -495,9 +495,8 @@ fn find_short_in_stmt<'a>(
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_short_in_block(block, function, offset, scope_depth + 1)
         }
-        ast::Stmt::Defer(defer) => {
-            find_short_in_block(&defer.block, function, offset, scope_depth + 1)
-        }
+        ast::Stmt::Defer(defer) => crate::util::deferred_lambda(defer)
+            .and_then(|body| find_short_in_block(body, function, offset, scope_depth + 1)),
         _ => None,
     }
 }
@@ -779,7 +778,7 @@ fn find_in_stmt<'a>(
             .values
             .iter()
             .find_map(|expr| find_in_expr(expr, offset, context)),
-        ast::Stmt::Defer(stmt) => find_in_block(&stmt.block, offset, function),
+        ast::Stmt::Defer(stmt) => find_in_expr(&stmt.call, offset, Some(function)),
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_in_block(block, offset, function)
         }
@@ -827,6 +826,7 @@ fn find_in_expr<'a>(
     function: Option<CompletionScope<'a>>,
 ) -> Option<Reference<'a>> {
     match expr {
+        ast::Expr::Lambda { body, .. } => find_in_block(body, offset, function?),
         ast::Expr::Name(path) => path
             .segments
             .iter()
@@ -1166,6 +1166,7 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
                         | "f64"
                         | "q16"
                         | "q32"
+                        | "string"
                 ) =>
         {
             ast::Type::Named(path)
@@ -1314,7 +1315,9 @@ fn collect_visible_in_current_stmt(
             collect_visible_in_block(block, offset, scope_depth + 1, locals)
         }
         ast::Stmt::Defer(stmt) => {
-            collect_visible_in_block(&stmt.block, offset, scope_depth + 1, locals)
+            if let Some(body) = crate::util::deferred_lambda(stmt) {
+                collect_visible_in_block(body, offset, scope_depth + 1, locals);
+            }
         }
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {

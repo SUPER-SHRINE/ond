@@ -136,10 +136,14 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             }
         }
         InstructionKind::Constant(_) | InstructionKind::LocalStorageLive(_) => {}
+        InstructionKind::PackClosure { environment, .. }
+        | InstructionKind::CaptureEnvironment { base: environment } => visit(environment),
         InstructionKind::Unary { operand, .. } | InstructionKind::Cast { value: operand, .. } => {
             visit(operand);
         }
         InstructionKind::Binary { lhs, rhs, .. }
+        | InstructionKind::StringConcat { lhs, rhs }
+        | InstructionKind::StringEqual { lhs, rhs }
         | InstructionKind::Check(Check::SignedDivisionOverflow { lhs, rhs }) => {
             visit(lhs);
             visit(rhs);
@@ -158,7 +162,12 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(hi);
         }
         InstructionKind::SliceMeasure { slice, .. } => visit(slice),
-        InstructionKind::InterfacePack { value, .. }
+        InstructionKind::StringIndex { base, index } => {
+            visit(base);
+            visit(index);
+        }
+        InstructionKind::StringConvert { value }
+        | InstructionKind::InterfacePack { value, .. }
         | InstructionKind::InterfaceNarrow { value }
         | InstructionKind::InterfaceReceiver { value }
         | InstructionKind::InterfaceLookup { value, .. } => visit(value),
