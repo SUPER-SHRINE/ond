@@ -105,8 +105,8 @@ EBNFの`{ X }`は0回以上、`[ X ]`は省略可能、`|`は選択、引用符�
 | --- | --- |
 | SourceFile、SourceItem、PackageClause、ImportDecl、QualifiedIdent | [package/import](./names-and-scopes.md#構文) |
 | RoleDecl、RoleDeclBlock、RoleStmt、RoleNames | [role](./roles.md#構文) |
-| 宣言、receiver、signature、型parameter、IdentifierList | [構文一覧](./syntax.md#宣言) |
-| Type、型argument、関数型、TypeList | [構文一覧](./syntax.md#型) |
+| 宣言、receiver、signature、IdentifierList | [構文一覧](./syntax.md#宣言) |
+| Type、関数型、TypeList | [構文一覧](./syntax.md#型) |
 | Block、Statement、assignment、if/for、return/defer/trap | [構文一覧](./syntax.md#文) |
 | InlineAssembly、asm binding | [inline assembly](./inline-assembly.md#構文) |
 | Expression、literal、call、conversion、ExpressionList | [構文一覧](./syntax.md#式) |

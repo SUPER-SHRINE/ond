@@ -110,7 +110,7 @@ sourceの採用・構文検査は[既存の探索境界](./packages.md#source探
 [依存edgeで解決したrole](#依存edgeのrole選択)により選択した公開宣言は、利用側からその依存の通常の公開APIとして参照できる。\
 利用側のrole宣言に依存内部のrole名を要求しない。\
 同じprojectの別packageを参照する場合は[言語のrole可視性](../language/v1/roles.md#名前解決とscope)を適用する。\
-依存のgeneric宣言の本体、型、定数とその具体化は、依存自身の選択role、定義位置のrole文脈を維持し、利用側の文脈へ置換しない。
+依存の宣言の本体、型、定数には、依存自身の選択roleと[定義位置のrole文脈](../language/v1/roles.md#名前解決とscope)を適用する。
 
 ## 生成と位置
 <!-- ond-spec-id: build/role-generation -->

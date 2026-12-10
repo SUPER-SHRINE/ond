@@ -634,41 +634,10 @@ impl BodyLowerer<'_> {
                 }
                 (hir::ExprKind::Call(Box::new(call)), ty)
             }
-            ast::Expr::TypeApply {
-                base,
-                arguments,
-                index_fallback,
-                span,
-            } => {
-                if let Some(value) = self.lower_generic_function_value(base, arguments, *span)? {
-                    return self.constant_use(value, expected, *span);
-                }
-                if let [argument] = arguments.as_slice()
-                    && let Some(index) = index_fallback
-                        .as_deref()
-                        .cloned()
-                        .or_else(|| type_argument_index(argument))
-                {
-                    let value = self.lower_index(base, &index, *span)?;
-                    return self.constant_use(value, expected, *span);
-                }
-                return self.fail(expr.span(), "type arguments must be followed by a call");
+            ast::Expr::AllocType { .. } => {
+                return self.fail(expr.span(), "alloc requires a call");
             }
-            ast::Expr::Index {
-                base,
-                index,
-                type_fallback,
-                span,
-            } => {
-                if let Some(argument) = type_fallback
-                    .as_deref()
-                    .cloned()
-                    .or_else(|| index_type_argument(index))
-                    && let Some(value) =
-                        self.lower_generic_function_value(base, &[argument], *span)?
-                {
-                    return self.constant_use(value, expected, *span);
-                }
+            ast::Expr::Index { base, index, span } => {
                 let value = self.lower_index(base, index, *span)?;
                 return self.constant_use(value, expected, *span);
             }
@@ -757,76 +726,5 @@ pub(super) fn contextual_literal(source: &ast::Expr) -> bool {
             ..
         } => contextual_literal(lhs) && contextual_literal(rhs),
         _ => false,
-    }
-}
-pub(in crate::pipeline::hir) fn type_argument_index(argument: &ast::Type) -> Option<ast::Expr> {
-    match argument {
-        ast::Type::Named(path) => Some(ast::Expr::Name(path.clone())),
-        ast::Type::Pointer(inner, span) => Some(ast::Expr::Unary {
-            op: ast::UnaryOp::Deref,
-            expr: Box::new(type_argument_index(inner)?),
-            span: *span,
-        }),
-        ast::Type::Apply {
-            base,
-            arguments,
-            span,
-        } if arguments.len() == 1 => Some(ast::Expr::Index {
-            base: Box::new(ast::Expr::Name(base.clone())),
-            index: Box::new(type_argument_index(&arguments[0])?),
-            type_fallback: None,
-            span: *span,
-        }),
-        _ => None,
-    }
-}
-
-pub(in crate::pipeline::hir) fn index_type_argument(index: &ast::Expr) -> Option<ast::Type> {
-    match index {
-        ast::Expr::Name(path) => Some(ast::Type::Named(path.clone())),
-        ast::Expr::Unary {
-            op: ast::UnaryOp::Deref,
-            expr,
-            span,
-        } => Some(ast::Type::Pointer(
-            Box::new(index_type_argument(expr)?),
-            *span,
-        )),
-        ast::Expr::Index {
-            base,
-            index,
-            type_fallback,
-            span,
-        } => {
-            let ast::Expr::Name(base) = base.as_ref() else {
-                return None;
-            };
-            Some(ast::Type::Apply {
-                base: base.clone(),
-                arguments: vec![
-                    type_fallback
-                        .as_deref()
-                        .cloned()
-                        .or_else(|| index_type_argument(index))?,
-                ],
-                span: *span,
-            })
-        }
-        ast::Expr::TypeApply {
-            base,
-            arguments,
-            span,
-            ..
-        } => {
-            let ast::Expr::Name(base) = base.as_ref() else {
-                return None;
-            };
-            Some(ast::Type::Apply {
-                base: base.clone(),
-                arguments: arguments.clone(),
-                span: *span,
-            })
-        }
-        _ => None,
     }
 }

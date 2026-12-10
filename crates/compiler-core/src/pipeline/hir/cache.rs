@@ -1,5 +1,5 @@
 //! In-memory package validation. Each entry owns its source and type IDs.
-use super::{lower_context_to_hir, validate_generic_body_names};
+use super::lower_context_to_hir;
 use crate::diagnostic::{Diagnostic, FrontendError};
 use crate::ir::{ast, hir};
 use crate::project::{LoadedProject, PackageId, PackageSources};
@@ -51,8 +51,7 @@ impl SemanticCache {
         #[cfg(test)]
         self.recomputed.clear();
         let ast = crate::ond::parse_project(loaded)?;
-        let mut diagnostics = validate_generic_body_names(loaded, &ast).into_vec();
-        diagnostics.extend(super::validation::import_cycles(&ast).into_vec());
+        let mut diagnostics = super::validation::import_cycles(&ast).into_vec();
         let mut current = BTreeSet::new();
         for package in &ast.packages {
             let key = package.logical_path.clone();

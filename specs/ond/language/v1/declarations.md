@@ -97,5 +97,4 @@ var namedCallback: func(value: i32) -> i32 = update
 sourceの不成立はsource位置付きのcompile errorとなり、独立した後続エラーも収集する。\
 失敗した宣言名への依存だけで生じる派生診断は元の原因に対応づける。\
 成功結果は[role選択と検査範囲](./roles.md#検査範囲とimport)に従って対象となる全宣言の意味検査を完了した全体を表し、失敗したprojectはerrorを返す。\
-source位置はUTF-8 byte範囲に対応づけ、表示位置は当該fileのline/columnで示す。\
-generic具体化の主位置と関連位置は[generic規則](./types.md#型parameter)に従う。
+source位置はUTF-8 byte範囲に対応づけ、表示位置は当該fileのline/columnで示す。

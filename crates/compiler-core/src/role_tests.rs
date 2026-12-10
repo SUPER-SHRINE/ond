@@ -272,7 +272,7 @@ role_case!(
     definition_context,
     "ROLE-04.definition-context",
     "Debug",
-    "role Debug {func only(){}}; func generic[T](v:T){only()}; role Debug {func call(){generic[i32](1)}}",
+    "role Debug {func only(){}}; func ordinary(v:i32){only()}; role Debug {func call(){ordinary(1)}}",
     false,
     Some("only()")
 );
@@ -400,10 +400,10 @@ fn role_declaration_blocks_preserve_source_item_separator_grammar() {
 }
 
 role_case!(
-    unused_generic_body_keeps_definition_context,
-    "ROLE-04.definition-context.unused-generic",
+    unused_function_body_keeps_definition_context,
+    "ROLE-04.definition-context.unused-function",
     "Debug",
-    "role Debug {func only(){}}; func unused[T](value:T){only()}",
+    "role Debug {func only(){}}; func unused(value:i32){only()}",
     false,
     Some("only()")
 );
@@ -507,9 +507,9 @@ fn dependency_role_is_not_inherited_from_the_caller() {
     );
     fixture.put(
         "library/lib.ond",
-        "package library\nfunc Value[T](x:T)->i32 {role Internal {return 11};return 22}\n",
+        "package library\nfunc Value(x:i32)->i32 {role Internal {return 11};return 22}\n",
     );
-    fixture.put("main.ond", "package main\nimport \"library\"\nfunc probe()->i32{return library.Value[i32](7)}\nfunc main(){}\n");
+    fixture.put("main.ond", "package main\nimport \"library\"\nfunc probe()->i32{return library.Value(7)}\nfunc main(){}\n");
     let dependency = fixture.0.join("library").canonicalize().unwrap();
     let external = std::collections::BTreeMap::from([(
         "library/lib.ond".into(),
@@ -626,8 +626,8 @@ fn unused_qualified_type_alias_case(
     let fixture = Fixture::new("Debug");
     fixture.put("tools/t.ond", "package tools\ntype Visible struct{}\n");
     let item = match kind {
-        "signature" => "func unused[T](value:tools.Visible){}",
-        "underlying" => "type Unused[T] struct{value:tools.Visible}",
+        "signature" => "func unused(value:tools.Visible){}",
+        "underlying" => "type Unused struct{value:tools.Visible}",
         _ => unreachable!(),
     };
     fixture
@@ -648,8 +648,8 @@ fn unused_qualified_type_alias_case(
             panic!("language/role-visibility {kind}: {targets}→{reference:?}: {error:?}")
         });
     } else {
-        let error = result
-            .expect_err("role-limited alias must be hidden in this unused generic definition");
+        let error =
+            result.expect_err("role-limited alias must be hidden in this unused definition");
         let start = source.rfind("tools.Visible").unwrap();
         assert!(
             error.diagnostics().iter().any(|diagnostic| {

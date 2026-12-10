@@ -69,17 +69,17 @@ fn custom_setter_cannot_assign_through_a_constant_root() {
 }
 
 #[test]
-fn unused_generic_bodies_obey_declaration_scope_rules() {
+fn unused_function_bodies_obey_declaration_scope_rules() {
     let declarations = [
-        "func unused[T](x:T){var x:T}",
-        "func unused[T](x:T){const y=1;var y:T}",
-        "func unused[T](x:T){var y:T;const y=1}",
-        "func unused[T](x:T){x:=x}",
-        "func unused[T](x:T){_:=x}",
-        "func unused[T](x:T){y,y:=x,x}",
-        "func unused[T](x:T){const y=1;y,z:=1,x;_=z}",
-        "func unused[T](x:T,x:T){}",
-        "type Box[T] struct{Value:T}\nfunc(b:Box[T]) unused(){var b:Box[T]}",
+        "func unused(x:u32){var x:u32}",
+        "func unused(x:u32){const y=1;var y:u32}",
+        "func unused(x:u32){var y:u32;const y=1}",
+        "func unused(x:u32){x:=x}",
+        "func unused(x:u32){_:=x}",
+        "func unused(x:u32){y,y:=x,x}",
+        "func unused(x:u32){const y=1;y,z:=1,x;_=z}",
+        "func unused(x:u32,x:u32){}",
+        "type Box struct{Value:u32}\nfunc(b:Box) unused(){var b:Box}",
     ];
     for declaration in declarations {
         assert!(
@@ -91,7 +91,7 @@ fn unused_generic_bodies_obey_declaration_scope_rules() {
             "{declaration}"
         );
     }
-    test_support::compile("package main\nfunc unused[T](x:T){x,y:=x,x;_=y;{var x:T;_=x};{x:=x;_=x};const z=1;{z,w:=x,x;_=z;_=w}}\nfunc main(){}\n",None).expect("nested shadowing and same-block variable reuse remain valid");
+    test_support::compile("package main\nfunc unused(x:u32){x,y:=x,x;_=y;{var x:u32;_=x};{x:=x;_=x};const z=1;{z,w:=x,x;_=z;_=w}}\nfunc main(){}\n",None).expect("nested shadowing and same-block variable reuse remain valid");
 }
 
 #[test]
@@ -105,17 +105,6 @@ fn nested_index_assignment_preserves_readonly_and_setter_rules() {
     }
     let source = "package main\ntype T struct{}\noperator(t:T) []=(index:u32,value:u32){}\nfunc main(){var t:T;idx:=[1]u32{0};var i:u32;t[idx[i]]=5}\n";
     test_support::compile(source, None).expect("setter-only nested index");
-}
-
-#[test]
-fn unused_generic_nested_index_validates_value_names() {
-    for usage in ["_=a[missing[i]]", "a[missing[i]]()"] {
-        let source =
-            format!("package main\nfunc unused[T](a:*T){{var i:u32;{usage}}}\nfunc main(){{}}\n");
-        let error = test_support::compile(&source, None).expect_err("undefined nested index base");
-        assert!(format!("{error:?}").contains("missing"));
-    }
-    test_support::compile("package main\ntype Box[T] struct{Value:T}\nfunc Id[T](x:T)->T{return x}\nfunc unused[T](x:Box[T]){var f:func(Box[T])->Box[T]=Id[Box[T]];_=f}\nfunc main(){var b:Box[u8];var f:func(Box[u8])->Box[u8]=Id[Box[u8]];_=f(b)}\n",None).expect("nested type argument remains a generic function value");
 }
 
 #[test]
@@ -225,8 +214,8 @@ fn operator_context_respects_receiver_addressability() {
 }
 
 #[test]
-fn qualified_generic_probe_respects_value_shadowing() {
-    test_support::compile("package main\nimport p \"test/shared\"\ntype S struct{Id:[1]func()->u32}\nfunc one()->u32{return 1}\nfunc main(){var g:func(u32)->u32=p.Id[u32];_=g; p:=S{Id:[1]func()->u32{one}};var i:u32;var f:func()->u32=p.Id[i];_=f()}\n",Some("package shared\nfunc Id[T](x:T)->T{return x}\n")).expect("local value precedes imported generic lookup");
+fn qualified_index_respects_value_shadowing() {
+    test_support::compile("package main\nimport p \"test/shared\"\ntype S struct{Id:[1]func()->u32}\nfunc one()->u32{return 1}\nfunc main(){var g:func(u32)->u32=p.Id;_=g; p:=S{Id:[1]func()->u32{one}};var i:u32;var f:func()->u32=p.Id[i];_=f()}\n",Some("package shared\nfunc Id(x:u32)->u32{return x}\n")).expect("local value precedes imported function lookup");
 }
 
 #[test]

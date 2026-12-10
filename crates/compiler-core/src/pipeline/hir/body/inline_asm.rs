@@ -38,7 +38,7 @@ impl BodyLowerer<'_> {
             }
         }
         if !valid {
-            // 原因診断は上で回収済み。block回復時のgeneric派生診断を抑える。
+            // 原因診断は上で回収済み。block回復時の派生診断を抑える。
             self.suppressed_failure = true;
         }
         valid.then(|| hir::Stmt::InlineAssembly {

@@ -56,9 +56,9 @@ schema違反は公開入力のerrorとなり、compile/link CLIでは[失敗契�
 `interface`はpackage、types（型定義の配列）、exports（公開名→宣言）からなる。\
 target-neutralな型・公開宣言情報であり、型参照はこの成果物localのtypes配列indexで表す。
 
-exportsは非genericのsource公開bindingを名前ごとに収録する。\
-generic型・関数・method・operatorの使用はsource宣言から具体化し、具体化したcodeを収録するObjectは宣言を所有するpackageのObjectとする。\
-packageを跨ぐ具体化codeへの参照に必要なObject symbolはExportedとして公開でき、interface.exportsのsource bindingとは別の集合を形成する。
+exportsはsourceの公開bindingを名前ごとに収録する。\
+関数、method、operatorのcodeは宣言元packageのObjectに収録する。\
+他packageからの参照に必要なObject symbolの公開には[Link symbol規則](#link-symbolの名前と所属)を適用する。
 
 | 型 | Fieldまたはvariant | 意味 |
 | --- | --- | --- |
@@ -75,16 +75,15 @@ packageを跨ぐ具体化codeへの参照に必要なObject symbolはExportedと
 | ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、疎なindex/field値列 |
 
 TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
-非genericの公開宣言から到達する型を再帰的に保存し、非公開のnamed typeと具体化したgeneric型も公開戻り値などから到達すればtypesへ含める。\
+公開宣言から到達する型を再帰的に保存し、公開戻り値などから到達する非公開のnamed typeもtypesへ含める。\
 pointerによる循環型参照も成立する。
 
 型graphには[直接再帰とpointer経由再帰の成立条件](./language/v1/types.md#型)を適用する。\
 Definedだけの循環で構造型へ解決できない入力はerrorとなり、Pointerへ到達した値の構造型はPointerとして、その参照先の循環を扱う。
 
-名前付き型のidentityは[NominalId](./build/cache.md#意味型具体化定数の正規化)のpackage、source宣言名、宣言順の型argument列で定める。\
-対応するTypeはkind=Definedであり、nameは非generic型では`package.name`、generic型ではこれに型argumentのTypeExpr列の[canonical JSON](./build/cache.md#canonical-json)を続けたstringとする。\
-例えば`p.Box[u8]`のnameは`p.Box["U8"]`であり、入れ子の名前付き型argumentはTypeExprのDefined/NominalIdで表す。\
-無名型のnameはnullとし、型番号によらずこのidentityを[NormalizedInterface](./build/cache.md#意味型具体化定数の正規化)でも維持する。
+名前付き型のidentityは[NominalId](./build/cache.md#意味型と定数の正規化)のpackageとsource宣言名で定める。\
+対応するTypeはkind=Definedであり、nameは論理package pathとsource宣言名を`.`で結んだ`package.name`とする。\
+無名型のnameはnullとし、型番号によらずこのidentityを[NormalizedInterface](./build/cache.md#意味型と定数の正規化)でも維持する。
 
 Value.tyがDefinedならunderlyingを辿って値の構造型を解決し、次のValueKind成立条件を適用する。\
 子Valueのtyの一致は[型同一性](./language/v1/types.md#型同一性)によって判定する。
@@ -102,7 +101,7 @@ Value.tyがDefinedならunderlyingを辿って値の構造型を解決し、次�
 Compositeの省略要素は指定型のzero valueとする。\
 ValueKind単体のwire構造検査と、所属Interfaceのtypesを使うこの型・値の整合検査はそれぞれ適用する。\
 読出しは明示したscalar zeroとzeroのComposite要素も受理する。\
-writerは[正規化値](./build/cache.md#意味型具体化定数の正規化)と同じく、型のzero表現をZeroへ、Compositeをindex昇順とzero要素省略へ統一し、浮動小数点型の-0 bitsを保持する。
+writerは[正規化値](./build/cache.md#意味型と定数の正規化)と同じく、型のzero表現をZeroへ、Compositeをindex昇順とzero要素省略へ統一し、浮動小数点型の-0 bitsを保持する。
 
 読出時には型参照の範囲、公開binding名、nominal名の重複、aggregate indexの重複、\
 成果物とinterfaceのpackage一致を検証する。\
@@ -120,7 +119,7 @@ cache再利用は[cache契約](./build/cache.md)に従う。
 | language | sourceの構文・型・意味 | Ond v1 | [language v1](./language/v1/README.md)の入力と規則に適用 |
 | target profile | machine/layout/runtime | `kagura-v1` | languageのtarget委譲を具体化 |
 | ABI | call/register/引数・戻り値 | `ond-kagura-v2` | `kagura-v1`に適用 |
-| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `8`, target `kagura-v1`, abi `ond-kagura-v2` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
+| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `9`, target `kagura-v1`, abi `ond-kagura-v2` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
 | compiler_id | artifact生成元とcache再利用の識別 | 実行executable全体のSHA-256 | CLI linkはmanifest、全artifact、実行linkerの同一値を要求 |
 
 language版、target版、ABI版は対応する規範文書の適用対象を識別する。\
@@ -193,7 +192,7 @@ patchの成立条件、symbol解決とbranch slot形式は[linking](./linking.md
 ## Link symbolの名前と所属
 <!-- ond-spec-id: artifacts/link-symbol-names -->
 
-通常の非generic function/globalのlink名は`namespace.source_name`とし、namespaceは論理package path、実行projectのroot packageに限り`main`とする。\
+通常のfunction/globalのlink名は`namespace.source_name`とし、namespaceは論理package path、実行projectのroot packageに限り`main`とする。\
 実行rootの論理package名とsymbol namespaceは別の識別であり、sourceの公開範囲は[名前規則](./language/v1/names-and-scopes.md)を適用する。\
 Type/Constantの公開binding自体に独立したlink storageを要求しない。\
 concrete methodとinitializerのlink名はConcreteMethod.symbol、PackageArtifact.initializerの明示fieldを正とする。

@@ -149,8 +149,8 @@ fn identical_dependency_names_from_distinct_directories_are_rejected() {
 #[test]
 fn pkg01_source_file_lsp_completes_and_resolves_every_filename() {
     let root = project("source-file-lsp", "p");
-    let main = "package main\nvar Result:u32\nfunc main(){var value:Device;_=value.secret;Result=TestArgument(TestResult())+TestGeneric[u32](2)+value.TestMethod()+Collect()}\n";
-    let test = "package main\ntype Device struct{secret:u32}\nfunc TestArgument(x:u32)->u32{return x}\nfunc TestResult()->u32{return 1}\nfunc TestGeneric[T](x:T)->T{return x}\nfunc(x:Device) TestMethod()->u32{return x.secret+3}\nfunc privateHelper()->u32{return 4}\n";
+    let main = "package main\nvar Result:u32\nfunc main(){var value:Device;_=value.secret;Result=TestArgument(TestResult())+TestValue(2)+value.TestMethod()+Collect()}\n";
+    let test = "package main\ntype Device struct{secret:u32}\nfunc TestArgument(x:u32)->u32{return x}\nfunc TestResult()->u32{return 1}\nfunc TestValue(x:u32)->u32{return x}\nfunc(x:Device) TestMethod()->u32{return x.secret+3}\nfunc privateHelper()->u32{return 4}\n";
     let feature = "package main\nfunc Collect()->u32{return privateHelper()}\n";
     let mut state = ServerState::default();
     let mut output = Vec::new();
@@ -187,7 +187,7 @@ fn pkg01_source_file_lsp_completes_and_resolves_every_filename() {
             "Collect",
             "TestArgument",
             "TestResult",
-            "TestGeneric",
+            "TestValue",
         ] {
             assert!(
                 items.iter().any(|item| item["label"] == expected),
@@ -295,5 +295,70 @@ fn dependency_suffix_api_completion_and_edits_invalidate_in_one_session() {
     let items = state.completions(&uri, 2, at).unwrap();
     assert!(!items.iter().any(|item| item["label"] == "TestValue"));
     assert!(items.iter().any(|item| item["label"] == "Replacement"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cross_package_underlying_cast_diagnostics_match_compiler() {
+    let root = project("cast", "game");
+    fs::create_dir(root.join("shared")).unwrap();
+    fs::write(
+        root.join("shared/shared.ond"),
+        r#"package shared
+type Record struct { Value:u32; hidden:u32 }
+func Make()->Record { return Record{Value:7,hidden:11} }
+func Hidden(v:Record)->u32 { return v.hidden }
+type Public struct { Value:u32 }
+func MakePublic()->Public { return Public{Value:7} }
+"#,
+    )
+    .unwrap();
+    let path = root.join("main.ond");
+    let uri = uri_from_path(&path).unwrap();
+    for (declaration, source, expected) in [
+        ("shared.Record", "shared.Make()", None),
+        (
+            "struct { Value:u32; hidden:u32 }",
+            "shared.Make()",
+            Some("invalid explicit type conversion"),
+        ),
+        (
+            "struct { Other:u32 }",
+            "shared.MakePublic()",
+            Some("invalid explicit type conversion"),
+        ),
+    ] {
+        let source = format!(
+            "package main\nimport \"game/shared\"\ntype Alias {declaration}\nfunc main(){{ original:={source}; converted:=original as Alias; _=converted }}\n"
+        );
+        fs::write(&path, &source).unwrap();
+        let compilation = compiler::compile_project(&root);
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source, &mut output)
+            .unwrap();
+        let published = super::tests::published_diagnostics(&output, &uri);
+        assert!(!published.is_empty());
+        let messages = published.last().unwrap().as_array().unwrap();
+        if let Some(expected) = expected {
+            let error = compilation.unwrap_err();
+            assert!(
+                error
+                    .diagnostics()
+                    .iter()
+                    .any(|diagnostic| diagnostic.message == expected)
+            );
+            assert!(
+                messages
+                    .iter()
+                    .any(|diagnostic| diagnostic["message"] == expected),
+                "{messages:?}"
+            );
+        } else {
+            compilation.unwrap();
+            assert!(messages.is_empty(), "{messages:?}");
+        }
+    }
     fs::remove_dir_all(root).unwrap();
 }

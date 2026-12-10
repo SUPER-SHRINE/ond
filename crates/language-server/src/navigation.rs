@@ -214,10 +214,6 @@ fn declaration_in_stmt(stmt: &ast::Stmt, offset: usize) -> Option<(Span, Span)> 
 
 fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
     match ty {
-        ast::Type::Apply { arguments, .. } => arguments
-            .iter()
-            .find_map(|argument| declaration_in_type(argument, offset)),
-        ast::Type::Resolved(_, _) => None,
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             declaration_in_type(inner, offset)
         }
@@ -372,10 +368,6 @@ fn full_in_stmt(stmt: &ast::Stmt, selection: Span) -> Option<Span> {
 
 fn full_in_type(ty: &ast::Type, selection: Span) -> Option<Span> {
     match ty {
-        ast::Type::Apply { arguments, .. } => arguments
-            .iter()
-            .find_map(|argument| full_in_type(argument, selection)),
-        ast::Type::Resolved(_, _) => None,
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             full_in_type(inner, selection)
         }

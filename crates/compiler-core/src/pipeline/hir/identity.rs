@@ -1,4 +1,4 @@
-//! Stable source type identities used by concrete generic names and link symbols.
+//! Stable source type identities used by operator link symbols.
 
 use super::types::TypePackage;
 use crate::semantic::{TypeId, TypeKind, TypeTable};
@@ -23,27 +23,8 @@ pub(super) fn arguments(items: &[TypeId], types: &TypeTable, universe: &[TypePac
     output
 }
 
-pub(super) fn generic_name(
-    declaration: &str,
-    items: &[TypeId],
-    types: &TypeTable,
-    universe: &[TypePackage],
-) -> String {
-    format!(
-        "{}:{declaration}[{}]",
-        declaration.len(),
-        arguments(items, types, universe)
-    )
-}
-
 fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePackage]) {
     let definition = types.get(id).expect("resolved type must exist");
-    if let Some(instance) = types.generic_instance(id) {
-        output.push('g');
-        text(output, &instance.declaration);
-        sequence(output, &instance.arguments, types, universe);
-        return;
-    }
     // Named recursion stops here, including a declaration still being resolved.
     if let Some(name) = &definition.name
         && matches!(

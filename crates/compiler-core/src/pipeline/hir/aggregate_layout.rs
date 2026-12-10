@@ -1,52 +1,15 @@
-//! Reject oversized arrays and structs after recursive types and generic instances resolve.
+//! Reject oversized arrays and structs after recursive types resolve.
 use crate::{
     diagnostic::{Diagnostic, Diagnostics},
-    project::PackageId,
     semantic::{TypeId, TypeKind, TypeTable},
-    source::Span,
 };
 use std::collections::{BTreeMap, HashSet};
-
-use super::{generic_functions, types::TypePackage};
 
 // Sizes above the limit are indistinguishable for aggregate acceptance. Capping at
 // 2^32 preserves alignment (at most four) and lets zero-length arrays stay zero.
 const TOO_LARGE: u64 = u32::MAX as u64 + 1;
 
-pub(super) fn record_struct_site(
-    types: &mut TypeTable,
-    universe: &[TypePackage],
-    package_id: PackageId,
-    id: TypeId,
-    span: Span,
-) {
-    if !types.records_struct_layout_sites() {
-        return;
-    }
-    let mut request = universe
-        .iter()
-        .find(|package| package.id == package_id)
-        .and_then(|package| package.generic_type_request(span));
-    let mut requests = Vec::new();
-    // An inner request can be written in another active generic declaration.
-    while let Some(span) = request {
-        if requests.contains(&span) {
-            break;
-        }
-        requests.push(span);
-        request = universe
-            .iter()
-            .find_map(|package| package.generic_type_request(span));
-    }
-    // Interning ignores spans. Keep each use's diagnostic origin separately.
-    types.record_struct_layout_site(id, span, requests);
-}
-
-pub(super) fn validate(
-    types: &mut TypeTable,
-    universe: &[TypePackage],
-    diagnostics: &mut Diagnostics,
-) {
+pub(super) fn validate(types: &mut TypeTable, diagnostics: &mut Diagnostics) {
     let mut layouts = BTreeMap::new();
     for definition in types.definitions() {
         if matches!(definition.kind, TypeKind::Array { .. })
@@ -62,22 +25,15 @@ pub(super) fn validate(
     let mut reported = HashSet::new();
     let mut rejected_structs = HashSet::new();
     let mut struct_errors = Diagnostics::new();
-    let mut specialization_errors = Vec::new();
     for site in types.take_struct_layout_sites() {
         if bounded_layout(types, site.id, &mut layouts).is_some_and(|(size, _)| size == TOO_LARGE)
-            && reported.insert(site.clone())
+            && reported.insert((site.id, site.span))
         {
             rejected_structs.insert(site.id);
-            let mut diagnostic = Diagnostic::error(site.span, "struct layout overflow")
-                .with_note("struct size including padding must not exceed 4294967295 bytes");
-            for request in site.requests {
-                diagnostic = diagnostic.reanchor(request, "while instantiating this generic type");
-            }
-            if let Some(symbol) = site.specialization {
-                specialization_errors.push((symbol, diagnostic));
-            } else {
-                struct_errors.push(diagnostic);
-            }
+            struct_errors.push(
+                Diagnostic::error(site.span, "struct layout overflow")
+                    .with_note("struct size including padding must not exceed 4294967295 bytes"),
+            );
         }
     }
     // A failed query stops expression lowering immediately. Prefer the type
@@ -96,7 +52,6 @@ pub(super) fn validate(
         });
     }
     diagnostics.extend(struct_errors);
-    generic_functions::report_layout_diagnostics(universe, diagnostics, specialization_errors);
 }
 
 fn bounded_layout(

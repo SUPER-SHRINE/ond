@@ -110,10 +110,6 @@ nav = [
         { "field access" = "docs/manual/language-tour/data/field-access.md" },
         { "index access" = "docs/manual/language-tour/data/index-access.md" },
       ] },
-      { "ジェネリック" = [
-        { "generic関数" = "docs/manual/language-tour/generics/functions.md" },
-        { "generic型" = "docs/manual/language-tour/generics/types.md" },
-      ] },
       { "メモリ" = [
         { "pointer型" = "docs/manual/language-tour/memory/pointers.md" },
         { "address-of &" = "docs/manual/language-tour/memory/address-of.md" },

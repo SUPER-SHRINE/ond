@@ -173,6 +173,45 @@ type B struct { x: i32; }
 func main() { var a: A; var b: B = a; }
 ```
 
+## 異なるpackageの型の明示変換
+<!-- ond-spec-id: conformance/regression/cross-package-underlying-casts -->
+
+要件は`TYPE-02`とし、[型同一性と明示変換](../../language/v1/types.md#型同一性)から期待を導く。\
+各行は[共通の入力規則](./README.md#入力と期待結果の読み方)のmanifestを使う独立projectとする。\
+`shared/shared.ond`と`main.ond`は次の全文とし、表に差分がある場合はその差分を適用する。各fileに末尾LFを含める。
+
+`shared/shared.ond`:
+
+```ond
+package shared
+type Record struct { Value:u32; hidden:u32; }
+func Make()->Record { return Record{Value:7,hidden:11} }
+func Hidden(v:Record)->u32 { return v.hidden }
+type Public struct { Value:u32; }
+func MakePublic()->Public { return Public{Value:7} }
+```
+
+`main.ond`:
+
+```ond
+package main
+import "test/shared"
+type Alias shared.Record
+func observe()->u32 {
+    original:=shared.Make()
+    converted:=original as Alias
+    restored:=converted as shared.Record
+    return restored.Value+shared.Hidden(restored)
+}
+func main() {}
+```
+
+| Case ID | main.ondの差分 | 操作と期待 |
+| --- | --- | --- |
+| TYPE-02.cross-package-explicit | 変更なし | MemoryVmでmain.observe([])を1回呼び返値[18] |
+| TYPE-02.cross-package-private-field | Alias宣言を <code>type Alias struct { Value:u32; hidden:u32; }</code> に差し替え | Coreで非公開fieldの所属packageが異なる型への明示変換を拒否し、原因位置を該当する変換operandへ対応づける |
+| TYPE-02.cross-package-field-name | Alias宣言を <code>type Alias struct { Other:u32; }</code> に、observe宣言を <code>func observe() { original:=shared.MakePublic(); _=original as Alias }</code> に差し替え | Coreで同じlayoutでもfield名が異なる型への明示変換を拒否し、原因位置を該当する変換operandへ対応づける |
+
 ## nested_aggregates_copy_by_value_and_pointers_alias_storage
 <!-- ond-spec-id: conformance/regression/nested-aggregates-copy-by-value-and-pointers-alias-storage -->
 

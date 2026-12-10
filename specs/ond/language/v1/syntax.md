@@ -15,11 +15,10 @@ VarDecl       = "var" VarSpec | "var" "(" { VarSpec ";" } ")" .
 VarSpec       = IdentifierList ":" Type [ "=" ExpressionList ]
               | IdentifierList "=" ExpressionList .
 TypeDecl      = "type" TypeSpec | "type" "(" { TypeSpec ";" } ")" .
-TypeSpec      = identifier [ TypeParameters ] Type .
-FuncDecl      = "func" [ Receiver ] identifier [ TypeParameters ] Signature Block .
+TypeSpec      = identifier Type .
+FuncDecl      = "func" [ Receiver ] identifier Signature Block .
 Receiver      = "(" identifier ":" ReceiverType ")" .
-ReceiverType  = [ "*" ] ( AppliedType | NamedType ) .
-TypeParameters= "[" identifier { "," identifier } "]" .
+ReceiverType  = [ "*" ] NamedType .
 Signature     = "(" [ ParameterList ] ")" [ Result ] .
 Result        = "->" Type | "->" "(" TypeList [ "," ] ")" .
 ParameterList = ParameterDecl { "," ParameterDecl } [ "," ] .
@@ -42,26 +41,26 @@ MulExpr       = UnaryExpr { MulOp UnaryExpr } .
 MulOp         = "*" | "/" | "%" | "<<" | ">>" | "&" | "&^" .
 UnaryExpr     = PrimaryExpr | UnaryOp UnaryExpr .
 UnaryOp       = "+" | "-" | "!" | "^" | "*" | "&" .
-PrimaryExpr   = Operand { Selector | Index | TypeApplication | Arguments | Conversion } .
-TypeApplication = TypeArguments .
+PrimaryExpr   = Operand { Selector | Index | Arguments | Conversion } .
 Selector      = "." identifier .
 Index         = "[" Expression "]" .
 Arguments     = "(" [ ExpressionList [ "," ] ] ")" .
 Conversion    = "as" Type .
-Operand       = Literal | NewExpr | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
+Operand       = Literal | AllocExpr | NewExpr | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
+AllocExpr     = "alloc" "[" Type "]" Arguments .
 NewExpr       = "new" "(" Type ")" .
 LayoutExpr    = ( "sizeof" | "alignof" ) "(" Type ")" .
 Literal       = BasicLit | CompositeLit .
 BasicLit      = int_lit | float_lit | string_lit | "true" | "false" | "nil" .
 CompositeLit  = LiteralType "{" [ ElementList [ "," ] ] "}" .
-LiteralType   = ArrayType | InferredArrayType | AppliedType | NamedType .
+LiteralType   = ArrayType | InferredArrayType | NamedType .
 InferredArrayType = "[" "..." "]" Type .
 ElementList   = Element { "," Element } .
 Element       = [ Key ":" ] Expression .
 Key           = Expression .
 ExpressionList= Expression { "," Expression } .
 ConstExpression = Expression .
-CallExpr      = PrimaryExpr Arguments .
+CallExpr      = PrimaryExpr Arguments | AllocExpr .
 ```
 
 ## 文
@@ -109,18 +108,16 @@ ForClauseBlock= [ SimpleStmt ] ";" [ Expression ] ";" [ SimpleStmt ] Block .
 <!-- ond-spec-id: language/v1-types-grammar -->
 
 ```ebnf
-TypeArguments = "[" Type { "," Type } "]" .
-Type          = AppliedType | NamedType | PointerType | ArrayType | StructType | FuncType .
+Type          = NamedType | PointerType | ArrayType | StructType | FuncType .
 NamedType     = identifier | QualifiedIdent .
-AppliedType   = NamedType TypeArguments .
 PointerType   = [ "raw" ] "*" Type .
 ArrayType     = "[" ConstExpression "]" Type .
 StructType    = "struct" "{" { FieldDecl ";" } "}" .
 FieldDecl     = identifier ":" Type .
 FuncType      = "func" TypeSignature .
-TypeSignature = "(" [ TypeParameterList ] ")" [ Result ] .
-TypeParameterList = TypeParameter { "," TypeParameter } [ "," ] .
-TypeParameter = [ identifier ":" ] Type .
+TypeSignature = "(" [ FuncTypeParameterList ] ")" [ Result ] .
+FuncTypeParameterList = FuncTypeParameter { "," FuncTypeParameter } [ "," ] .
+FuncTypeParameter = [ identifier ":" ] Type .
 TypeList      = Type { "," Type } .
 ```
 

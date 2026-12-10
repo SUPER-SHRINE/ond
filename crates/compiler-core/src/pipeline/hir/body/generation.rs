@@ -43,7 +43,6 @@ impl BodyLowerer<'_> {
         collector.types.insert(value.ty);
         let node = super::super::generation::Node {
             span: source.span(),
-            caller: self.generic_caller.clone(),
             ty: value.ty,
             skipped: self.defer_value_evaluation,
             static_value: matches!(
@@ -53,19 +52,13 @@ impl BodyLowerer<'_> {
             value: if self.defer_value_evaluation {
                 None
             } else {
-                semantic_value(
-                    value,
-                    &collector.values,
-                    &self.generic_caller,
-                    self.types,
-                    &self.static_values,
-                )
+                semantic_value(value, &collector.values, self.types, &self.static_values)
             },
         };
         if let Some(existing) = collector
             .nodes
             .iter_mut()
-            .find(|existing| existing.span == node.span && existing.caller == node.caller)
+            .find(|existing| existing.span == node.span)
         {
             if existing.skipped || !node.skipped {
                 *existing = node;
@@ -88,17 +81,14 @@ impl BodyLowerer<'_> {
         };
         let mut collector = package.generation.borrow_mut();
         if collector.enabled {
-            collector
-                .values
-                .push((value.span, self.generic_caller.clone(), value.clone()));
+            collector.values.push((value.span, value.clone()));
         }
     }
 }
 
 fn semantic_value(
     value: &hir::Expr,
-    observations: &[(crate::source::Span, Option<String>, hir::Expr)],
-    caller: &Option<String>,
+    observations: &[(crate::source::Span, hir::Expr)],
     types: &TypeTable,
     static_values: &std::collections::BTreeMap<String, hir::Expr>,
 ) -> Option<hir::Expr> {
@@ -111,7 +101,7 @@ fn semantic_value(
             .map(|(index, child)| {
                 Some((
                     *index,
-                    semantic_value(child, observations, caller, types, static_values)?,
+                    semantic_value(child, observations, types, static_values)?,
                 ))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -122,30 +112,12 @@ fn semantic_value(
     }
     let member = match &value.kind {
         hir::ExprKind::Field { base, index } => Some(hir::ExprKind::Field {
-            base: Box::new(semantic_value(
-                base,
-                observations,
-                caller,
-                types,
-                static_values,
-            )?),
+            base: Box::new(semantic_value(base, observations, types, static_values)?),
             index: *index,
         }),
         hir::ExprKind::Index { base, index } => Some(hir::ExprKind::Index {
-            base: Box::new(semantic_value(
-                base,
-                observations,
-                caller,
-                types,
-                static_values,
-            )?),
-            index: Box::new(semantic_value(
-                index,
-                observations,
-                caller,
-                types,
-                static_values,
-            )?),
+            base: Box::new(semantic_value(base, observations, types, static_values)?),
+            index: Box::new(semantic_value(index, observations, types, static_values)?),
         }),
         _ => None,
     };
@@ -166,8 +138,8 @@ fn semantic_value(
         return observations
             .iter()
             .rev()
-            .find(|(span, owner, _)| *span == value.span && owner == caller)
-            .map(|(_, _, value)| value.clone());
+            .find(|(span, _)| *span == value.span)
+            .map(|(_, value)| value.clone());
     }
     None
 }

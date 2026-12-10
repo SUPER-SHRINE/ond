@@ -37,44 +37,20 @@ fn len_requires_one_explicit_u32_result_even_when_unused() {
 }
 
 #[test]
-fn generic_len_requires_one_explicit_u32_result_even_when_unused() {
-    for (result, expected) in [
-        ("", "operator must return exactly one value"),
-        ("-> i32", "operator len must return u32"),
-        ("-> (u32, u32)", "operator must return exactly one value"),
-        ("-> Count", "operator len must return u32"),
-        ("-> T", "operator len must return u32"),
-    ] {
-        for usage in ["", "_ = len(Value[u32]{})"] {
-            assert_rejected(
-                &format!(
-                    "package main\n\
-                     type Value[T] struct {{ value: T }}\n\
-                     type Count u32\n\
-                     operator (self: Value[T]) len() {result} {{ trap \"unused body\" }}\n\
-                     func main() {{ {usage} }}\n"
-                ),
-                expected,
-            );
-        }
-    }
-}
-
-#[test]
-fn len_results_are_u32_for_value_generic_pointer_and_array_receivers() {
+fn len_results_are_u32_for_value_pointer_and_array_receivers() {
     let compilation = test_support::compile(
         r#"package main
 type Value struct { size: u32 }
-type Box[T] struct { value: T; size: u32 }
+type Box struct { size: u32 }
 type Buffer [2]u8
 operator (self: Value) len() -> (u32) { return self.size }
-operator (self: *Box[T]) len() -> u32 { return self.size }
+operator (self: *Box) len() -> u32 { return self.size }
 operator (self: Buffer) len() -> u32 { return 99 }
 func accept(value: u32) -> u32 { return value }
 func observe() -> (u32, u32, u32, u32, u32) {
     value := Value{size: 3}
-    unsigned := Box[u32]{value: 1, size: 5}
-    boolean := Box[bool]{value: true, size: 7}
+    unsigned := Box{size: 5}
+    boolean := Box{size: 7}
     var size: u32 = len(value)
     size = len(&value)
     return size, accept(len(unsigned)), len(&boolean), len(Buffer{}), len("日本語")
@@ -91,17 +67,17 @@ func main() {}
 }
 
 #[test]
-fn generic_struct_len_result_is_u32() {
+fn struct_len_result_is_u32() {
     test_support::compile(
         r#"package main
-type List[T] struct { size: u32 }
-func (self: List[T]) Len() -> u32 { return self.size }
+type List struct { size: u32 }
+func (self: List) Len() -> u32 { return self.size }
 type Value struct { size: u32 }
 func (self: *Value) Len() -> u32 { return self.size }
-operator (self: List[T]) len() -> u32 { return self.Len() }
+operator (self: List) len() -> u32 { return self.Len() }
 func observe() -> u32 {
     value := Value{size: 11}
-    var list = List[bool]{size:value.size}
+    var list = List{size:value.size}
     var size: u32 = len(list)
     return size
 }
@@ -109,7 +85,7 @@ func main() {}
 "#,
         None,
     )
-    .expect("a generic struct len should produce one u32");
+    .expect("a struct len should produce one u32");
 }
 
 #[test]
@@ -134,23 +110,8 @@ fn len_cannot_expand_into_multiple_values() {
 
 #[test]
 fn expected_result_type_does_not_change_len_selection() {
-    for (declaration, receiver, value) in [
-        ("type Value struct {}", "Value", "Value{}"),
-        (
-            "type Value[T] struct { value: T }",
-            "Value[T]",
-            "Value[u32]{}",
-        ),
-    ] {
-        assert_rejected(
-            &format!(
-                "package main\n\
-                 {declaration}\n\
-                 operator (self: {receiver}) len() -> u32 {{ return 3 }}\n\
-                 func observe() -> i32 {{ return len({value}) }}\n\
-                 func main() {{}}\n"
-            ),
-            "type mismatch",
-        );
-    }
+    assert_rejected(
+        "package main\ntype Value struct {}\noperator (self: Value) len() -> u32 { return 3 }\nfunc observe() -> i32 { return len(Value{}) }\nfunc main() {}\n",
+        "type mismatch",
+    );
 }
