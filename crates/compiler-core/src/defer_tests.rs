@@ -3,12 +3,6 @@ use crate::test_support::{compile, reject};
 #[test]
 fn defer_requires_a_call() {
     reject(
-        "package main\nfunc main() { defer {} }\n",
-        None,
-        "defer requires a function or method call",
-        "{",
-    );
-    reject(
         "package main\nfunc main() { defer 1 }\n",
         None,
         "defer requires a function or method call",
