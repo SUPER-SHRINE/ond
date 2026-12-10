@@ -40,7 +40,7 @@ variant名は大文字・小文字を含め以下の綴りと完全一致し、�
 | SymbolKind | `"Function"`, `"Object"`, `"Section"`, `"Runtime"` |
 | RelocationKind | `"Abs32"`, `"Call16"`, `"Jump16"`, `"CallSlot"`, `"JumpSlot"` |
 | Kind unit | `"Bool"`, `"U8"`, `"I8"`, `"U16"`, `"I16"`, `"U32"`, `"I32"`, `"U64"`, `"I64"`, `"F32"`, `"F64"`, `"Q16"`, `"Q32"` |
-| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Defined":TypeRef}` |
+| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Interface":InterfaceMethod[]}`, `{"Defined":TypeRef}` |
 | Export | `{"Type":TypeRef}`, `{"Constant":Value}`, `{"Global":TypeRef}`, `{"Function":Signature}` |
 | ValueKind unit | `"Zero"`, `"Nil"` |
 | ValueKind payload | `{"Integer":u64}`, `{"Float32":u32}`, `{"Float64":u64}`, `{"Fixed16":u32}`, `{"Fixed32":u64}`, `{"Bool":bool}`, `{"Composite":[[u32,Value],...]}` |
@@ -65,20 +65,26 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | 型 | Fieldまたはvariant | 意味 |
 | --- | --- | --- |
 | Interface | `package: string`, `types: Type[]`, `exports: map<string,Export>` | 論理package path、型配列、ASCII大文字で始まる公開名からExportへのmap |
-| Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、公開concrete method |
+| Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、宣言されたconcrete method |
 | Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32` | primitive型 |
 | Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)` | 参照先型、raw address参照先型、配列長と要素型、slice要素型 |
-| Kind | `Function(Signature)`, `Struct(Field[])`, `Defined(TypeRef)` | 関数型、宣言順field列、underlying型 |
+| Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]` | source-visibleな引数型列と戻り値型列 |
-| Field | `name: string`, `ty: TypeRef`, `private_owner: string or null` | field名と型、非公開fieldの所有package path |
-| ConcreteMethod | `name: string`, `signature: Signature`, `pointer_receiver: bool`, `symbol: string` | 公開method名、receiverを除いたsignature、receiver種別とlink symbol |
+| Field | `name: string`, `ty: TypeRef`, `private_owner: string or null`, `embedded: bool` | field名と型、非公開fieldの所有package path、埋め込みfieldかどうか |
+| InterfaceMethod | `name: string`, `private_owner: string or null`, `signature: Signature` | [method keyとsignature](./language/v1/types.md#interface) |
+| ConcreteMethod | `name: string`, `signature: Signature`, `pointer_receiver: bool`, `symbol: string`, `private_owner: string or null` | [method keyとsignature](./language/v1/types.md#interface)、receiver種別とlink symbol |
 | Export | `Type(TypeRef)`, `Constant(Value)`, `Global(TypeRef)`, `Function(Signature)` | 公開宣言の種別と情報 |
 | Value | `ty: TypeRef`, `kind: ValueKind` | 確定型と評価済み値 |
 | ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、疎なindex/field値列 |
 
 TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
 公開宣言から到達する型を再帰的に保存し、公開戻り値などから到達する非公開のnamed typeもtypesへ含める。\
-pointerによる循環型参照も成立する。
+pointerによる循環型参照も成立する。\
+`Interface`のmethod要件は1件以上で、method名順、同名なら`private_owner`順に並べ、keyは一意とする。\
+method名は空文字や`_`以外とし、type参照にはこの成果物の有効なTypeRefを使う。\
+公開名の`private_owner`はnull、非公開名は宣言元の空でない論理package pathとする。\
+埋め込みfieldの`ty`はunderlying型がstructであるnamed typeを参照し、field名はnominal名の末尾の宣言名と一致する。\
+到達したnominal型に宣言されたconcrete methodは、非公開methodを含めて記録する。
 
 型graphには[直接再帰とpointer経由再帰の成立条件](./language/v1/types.md#型)を適用する。\
 Definedだけの循環で構造型へ解決できない入力はerrorとなり、Pointerへ到達した値の構造型はPointerとして、その参照先の循環を扱う。
@@ -97,7 +103,7 @@ Value.tyがDefinedならunderlyingを辿って値の構造型を解決し、次�
 | Float32、Float64 | それぞれf32、f64。payloadは対応形式のu32、u64 bits |
 | Fixed16、Fixed32 | それぞれq16、q32。payloadは格納整数のtwo's-complement bitsを符号なしu32、u64として表した値 |
 | Bool | bool。payloadはbool |
-| Nil | PointerまたはFunction型のnil |
+| Nil | Pointer、FunctionまたはInterface型のnil |
 | Composite | arrayまたはstruct。indexは配列では0以上length未満、structでは宣言順の0始まりfield index。各子tyは対応する要素/field型と同一で、indexは一意 |
 
 Compositeの省略要素は指定型のzero valueとする。\
@@ -121,7 +127,7 @@ cache再利用は[cache契約](./build/cache.md)に従う。
 | language | sourceの構文・型・意味 | Ond v1 | [language v1](./language/v1/README.md)の入力と規則に適用 |
 | target profile | machine/layout/runtime | `kagura-v1` | languageのtarget委譲を具体化 |
 | ABI | call/register/引数・戻り値 | `ond-kagura-v3` | `kagura-v1`に適用 |
-| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `11`, target `kagura-v1`, abi `ond-kagura-v3` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
+| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `12`, target `kagura-v1`, abi `ond-kagura-v3` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
 | compiler_id | artifact生成元とcache再利用の識別 | 実行executable全体のSHA-256 | CLI linkはmanifest、全artifact、実行linkerの同一値を要求 |
 
 language版、target版、ABI版は対応する規範文書の適用対象を識別する。\
@@ -224,6 +230,7 @@ CLIが生成するstartupのentryは`__ond.entry`、heap境界は`__ond_heap_bas
 | startup | `__ond.entry`、`__ond_heap_cursor`、`__ond_heap_base_slot`、`__ond_stack_bottom_slot` |
 | heap/stack境界 | LinkPlan.heap_base_symbol、LinkPlan.stack_bottom_symbol |
 | runtime helper | U+0001に`ond.runtime.`を続けたprefix（JSON表記`"\u0001ond.runtime."`） |
+| [Interface dispatch](./linking.md#interface-tableのlink) | U+0001に`ond.interface.`を続けたprefix（JSON表記`"\u0001ond.interface."`） |
 | [GC metadataと初期状態](./targets/kagura-v1/gc.md) | linker用symbolはJSON表記`"\u0001ond.gc.directory"`、`"\u0001ond.gc.state"`、`"\u0001ond.gc.stack_top"`。compiler用symbolはprefix `"\u0001ond.gc.table."`、`"\u0001ond.gc.type."`、`"\u0001ond.gc.site."`を持つ名前 |
 
 表の名前の定義者は対応する生成者とし、source/package ObjectはImported symbolとrelocationで参照できる。\

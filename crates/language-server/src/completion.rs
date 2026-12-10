@@ -161,8 +161,27 @@ fn completion_position(text: &str, offset: usize) -> (u32, u32) {
 
 pub fn keyword_completion_items() -> Vec<Value> {
     [
-        "package", "import", "const", "var", "type", "func", "struct", "return", "trap", "defer",
-        "break", "continue", "if", "else", "for", "true", "false", "nil", "as", "unsafe",
+        "package",
+        "import",
+        "const",
+        "var",
+        "type",
+        "func",
+        "struct",
+        "interface",
+        "return",
+        "trap",
+        "defer",
+        "break",
+        "continue",
+        "if",
+        "else",
+        "for",
+        "true",
+        "false",
+        "nil",
+        "as",
+        "unsafe",
     ]
     .into_iter()
     .map(|label| completion_item(label, 14, Some("keyword"), None))
@@ -2282,6 +2301,7 @@ pub(crate) fn completion_type_name(ty: &ast::Type) -> String {
         ast::Type::Slice(element, _) => format!("[]{}", completion_type_name(element)),
         ast::Type::Array { element, .. } => format!("[...]{}", completion_type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
+        ast::Type::Interface { .. } => "interface".to_string(),
         ast::Type::Func { .. } => "func".to_string(),
     }
 }

@@ -60,7 +60,9 @@
 | CAST-02 | 定数整数変換・実行時wrap変換 | [CAST-02の定義元](../language/v1/types.md#型同一性) | [numeric-casts](./cases/numeric-casts.md) |
 | CAST-03 | 数値型間の明示変換、ties-even/trunc、NaN/Inf/範囲外 | [CAST-03の定義元](../language/v1/types.md#型同一性) | [numeric-casts](./cases/numeric-casts.md) |
 | CAST-04 | `ond compile`での狭い整数とf32の実行時往復変換 | [CAST-04の定義元](../language/v1/types.md#狭い整数とf32の実行時往復変換)、[stack観測](../targets/kagura-v1/abi.md#7-stack-overflow) | [kagura-castsの実行時往復変換](./cases/kagura-casts.md#実行時往復変換) |
-| NIL-01 | pointer/function型nil、既定型なし、0とは別 | [NIL-01の定義元](../language/v1/types.md#nilとpointer) | [boundaries-conversions](./cases/boundaries-conversions.md)、[static-seed](./cases/static-seed.md) |
+| NIL-01 | pointer/function/interface型nil、既定型なし、0とは別 | [NIL-01の定義元](../language/v1/types.md#nilとpointer) | [boundaries-conversions](./cases/boundaries-conversions.md)、[static-seed](./cases/static-seed.md) |
+| COMP-01 | named structの埋め込みと最小深度でのmember選択 | [埋め込みと選択](../language/v1/types.md#structの埋め込み) | [composition](./cases/composition.md) |
+| COMP-02 | method集合、interface合成・明示変換、nil・dispatch | [Interface](../language/v1/types.md#interface)、[ABI](../targets/kagura-v1/abi.md#interface-dispatch) | [composition](./cases/composition.md) |
 | NIL-02 | nil function pointer call | [NIL-02の定義元](../language/v1/declarations.md#関数) | [faults_do_not_execute_following_effects_or_overwrite_destinationの入力・期待](./implementation-index.md#既存回帰と要件) |
 
 ## 数値・演算・評価順序

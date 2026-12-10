@@ -12,6 +12,7 @@ fn field_equality_and_hash_ignore_origin_but_not_owner() {
     let a = StructField {
         name: "x".into(),
         ty: TypeId::U8,
+        embedded: false,
         private_owner: Some(PackageId(0)),
         span: Span::new(FileId(0), 1, 2),
     };

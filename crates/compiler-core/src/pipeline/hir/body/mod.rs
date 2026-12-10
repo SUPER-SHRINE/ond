@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::types::{TypePackage, resolve_type};
 mod calls;
 mod composites;
+mod composition;
 mod compound_assignment;
 mod compound_index;
 mod constants;

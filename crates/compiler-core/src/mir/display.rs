@@ -88,7 +88,11 @@ fn format_instruction(kind: &InstructionKind) -> String {
         InstructionKind::SliceMake { .. }
         | InstructionKind::SliceAppend { .. }
         | InstructionKind::SliceRange { .. }
-        | InstructionKind::SliceMeasure { .. } => format!("{kind:?}"),
+        | InstructionKind::SliceMeasure { .. }
+        | InstructionKind::InterfacePack { .. }
+        | InstructionKind::InterfaceNarrow { .. }
+        | InstructionKind::InterfaceReceiver { .. }
+        | InstructionKind::InterfaceLookup { .. } => format!("{kind:?}"),
         InstructionKind::InlineAssembly { .. } => format!("asm {kind:?}"),
         InstructionKind::Constant(value) => format!("const {value:?}"),
         InstructionKind::Unary { op, operand } => format!("{op:?} %{}", operand.0),

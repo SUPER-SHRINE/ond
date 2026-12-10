@@ -110,13 +110,15 @@ ForClauseBlock= [ SimpleStmt ] ";" [ Expression ] ";" [ SimpleStmt ] Block .
 <!-- ond-spec-id: language/v1-types-grammar -->
 
 ```ebnf
-Type          = NamedType | PointerType | ArrayType | SliceType | StructType | FuncType .
+Type          = NamedType | PointerType | ArrayType | SliceType | StructType | InterfaceType | FuncType .
 SliceType     = "[" "]" Type .
 NamedType     = identifier | QualifiedIdent .
 PointerType   = [ "raw" ] "*" Type .
 ArrayType     = "[" ConstExpression "]" Type .
 StructType    = "struct" "{" { FieldDecl ";" } "}" .
-FieldDecl     = identifier ":" Type .
+FieldDecl     = identifier ":" Type | NamedType .
+InterfaceType = "interface" "{" { InterfaceMember ";" } "}" .
+InterfaceMember = identifier TypeSignature | NamedType .
 FuncType      = "func" TypeSignature .
 TypeSignature = "(" [ FuncTypeParameterList ] ")" [ Result ] .
 FuncTypeParameterList = FuncTypeParameter { "," FuncTypeParameter } [ "," ] .

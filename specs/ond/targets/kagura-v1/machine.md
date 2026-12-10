@@ -98,6 +98,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | `u64`, `i64`, `f64`, `q32` | 8 | 4 |
 | managed reference `*T` | 8 | 4 |
 | slice `[]T` | 16 | 4 |
+| interface | 12 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
 - `bool` は memory 上の `0` を false、非 `0` を true とする
@@ -112,6 +113,8 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - backing blockのoffset 0にはcapacityをlittle-endian `u32`で置き、要素cellはoffset 4から`sizeof(T)` strideで並べる
   - `s[i]`の実効addressは`base + 4 + (start + i) * sizeof(T)`とする
   - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
+- interface値はreceiverのmanaged storageのbase address、storage先頭からreceiverまでのbyte offset、[interface table](./abi.md#interface-dispatch)の絶対addressをこの順に`u32`で格納する
+  - nil interfaceは3 wordすべて0とする
   - backing block size `4 + capacity * sizeof(T)`は数学的整数で検査し、2^32-1 byteを超えない
 - `[N]T` は header のない連続した `N` 要素とし、alignment は `alignof(T)`、size は `N * sizeof(T)` とする
   - 要素型の size には padding を含む
@@ -182,10 +185,12 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 | runtimeの固定小数点算術の範囲外 | INVALID_INSTRUCTION | FixedPointOverflow |
 | [stack確保時の容量不足/underflow](./abi.md#7-stack-overflow) | INVALID_INSTRUCTION | StackOverflow |
 | explicit trap | INVALID_INSTRUCTION | ExplicitTrap |
+| [nil interfaceのmethod呼出し](../../language/v1/types.md#interface) | INVALID_INSTRUCTION | ExplicitTrap |
 | raw load/storeのalignment違反 | UNALIGNED_ACCESS | MemoryRead/MemoryWrite |
 | fetch/indirect jumpのPC alignment違反 | UNALIGNED_PC | 対応rangeがあればそのoperation |
 | fetch/load/storeでbusがaccessを拒否 | BUS_FAULT | load/storeはMemoryRead/MemoryWrite、fetchは対応rangeのoperation |
 
+nil interfaceのtrapは元のcall式のsource spanに対応し、debug messageを`nil interface method call`とする。\
 nil function pointerのaddressは0であり、call結果は固定CPU規範と実行環境のaddress 0 mappingから定まる。\
 例えばaddress 0がunmappedなら命令fetchがBUS_FAULTとなる。\
 case表の`InvalidInstruction`、`BusFault`はそれぞれINVALID_INSTRUCTION、BUS_FAULTを表す。

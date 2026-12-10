@@ -142,14 +142,17 @@ impl BodyLowerer<'_> {
                 let Some(ty) = expected else {
                     return self.fail(
                         expr.span(),
-                        "`nil` requires an explicit pointer or function type context",
+                        "`nil` requires an explicit pointer or function type context, or an interface type context",
                     );
                 };
                 if !matches!(
                     self.types.underlying_kind(ty),
-                    Some(TypeKind::Pointer(_) | TypeKind::Function(_))
+                    Some(TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_))
                 ) {
-                    return self.fail(expr.span(), "nil requires a pointer or function type");
+                    return self.fail(
+                        expr.span(),
+                        "nil requires a pointer or function type, or an interface type",
+                    );
                 }
                 (hir::ExprKind::Nil, ty)
             }
@@ -337,6 +340,9 @@ impl BodyLowerer<'_> {
                         | ast::BinaryOp::Gt
                         | ast::BinaryOp::Ge
                 );
+                let nil_comparison =
+                    matches!(lhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
+                        ^ matches!(rhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)));
                 let (lhs, rhs) = if matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
                     && matches!(lhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
                     && !matches!(rhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
@@ -457,6 +463,17 @@ impl BodyLowerer<'_> {
                         Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Function(_)) => {
                             matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
                         }
+                        Some(TypeKind::Interface(_)) => {
+                            if nil_comparison && matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
+                            {
+                                true
+                            } else {
+                                return self.fail(
+                                    expr.span(),
+                                    "interface values can only be compared to nil",
+                                );
+                            }
+                        }
                         _ => false,
                     }
                 };
@@ -500,6 +517,20 @@ impl BodyLowerer<'_> {
             }
             ast::Expr::Cast { expr, ty, span: _ } => {
                 let ty = self.resolve_type(ty)?;
+                if matches!(self.types.underlying_kind(ty), Some(TypeKind::Interface(_))) {
+                    if let Some(expected) = expected
+                        && expected != ty
+                    {
+                        return self.type_mismatch(expr.span(), expected, ty);
+                    }
+                    let value = self.lower_expr(expr, None)?;
+                    let kind = self.lower_interface_conversion(value, ty, expr.span())?;
+                    return Some(hir::Expr {
+                        kind,
+                        ty,
+                        span: expr.span(),
+                    });
+                }
                 let literal_context = ((self.types.is_integer(ty)
                     && matches!(expr.as_ref(), ast::Expr::Literal(ast::Literal::Int(_, _))))
                     || (self.types.is_float(ty)

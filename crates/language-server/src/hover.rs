@@ -70,13 +70,16 @@ pub fn hover_for_project(
             declaration_file,
             declaration_source,
             field.declaration.start,
-        )?;
+        );
         let mut value = format!(
             "```ond\n{}: {}\n```",
             field.name,
             completion_type_name(&field.ty)
         );
-        if let Some(comment) = documentation_for(&target, declaration_source) {
+        if let Some(comment) = target
+            .as_ref()
+            .and_then(|target| documentation_for(target, declaration_source))
+        {
             value.push_str("\n\n");
             value.push_str(&comment);
         }
@@ -448,7 +451,9 @@ fn find_target(file: &ast::File, source: &SourceFile, offset: usize) -> Option<H
 
                     if let ast::Type::Struct { fields, .. } = &spec.ty {
                         for field in fields {
-                            if contains(field.name.span.start, field.name.span.end, offset) {
+                            if !field.embedded
+                                && contains(field.name.span.start, field.name.span.end, offset)
+                            {
                                 return Some(target_for_name(
                                     TargetKind::Field,
                                     field.span.start,
@@ -460,6 +465,22 @@ fn find_target(file: &ast::File, source: &SourceFile, offset: usize) -> Option<H
                                         field.name.name,
                                         format_type(&field.ty, source)
                                     ),
+                                ));
+                            }
+                        }
+                    }
+                    if let ast::Type::Interface { members, .. } = &spec.ty {
+                        for member in members {
+                            if let ast::InterfaceMember::Method(name, signature) = member
+                                && contains(name.span.start, name.span.end, offset)
+                            {
+                                return Some(target_for_name(
+                                    TargetKind::Func,
+                                    name.span.start,
+                                    signature.span.end,
+                                    name.span.start,
+                                    name.span.end,
+                                    format!("{}{}", name.name, source.slice(signature.span)),
                                 ));
                             }
                         }
@@ -577,12 +598,21 @@ fn format_type(ty: &ast::Type, source: &SourceFile) -> String {
         ast::Type::Struct { fields, .. } => {
             let fields = fields
                 .iter()
-                .map(|field| format!("{}: {}", field.name.name, format_type(&field.ty, source)))
+                .map(|field| {
+                    let ty = format_type(&field.ty, source);
+                    if field.embedded {
+                        ty
+                    } else {
+                        format!("{}: {ty}", field.name.name)
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join("; ");
             format!("struct {{ {} }}", fields)
         }
-        ast::Type::Func { span, .. } => source.slice(*span).trim().to_string(),
+        ast::Type::Func { span, .. } | ast::Type::Interface { span, .. } => {
+            source.slice(*span).trim().to_string()
+        }
     }
 }
 

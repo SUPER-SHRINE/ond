@@ -78,6 +78,7 @@ fn bounded_layout(
             Some((8, 4))
         }
         TypeKind::Slice(_) => Some((16, 4)),
+        TypeKind::Interface(_) => Some((12, 4)),
         TypeKind::Array { length, element } => {
             let (size, alignment) = bounded_layout(types, *element, layouts)?;
             Some(((size * u64::from(*length)).min(TOO_LARGE), alignment))

@@ -22,7 +22,7 @@ identifierの同一性はsourceの符号位置列で決まり、公開判定は�
 予約語は次の集合である。
 
 ```text
-package import const var type func struct return defer
+package import const var type func struct interface return defer
 break continue if else for true false nil as unsafe
 ```
 

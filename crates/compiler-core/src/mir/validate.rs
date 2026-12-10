@@ -80,6 +80,24 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
                     check(types, &mut errors, definition.id, field.ty, "field");
                 }
             }
+            TypeKind::Interface(methods) => {
+                for method in methods {
+                    for ty in method
+                        .signature
+                        .parameters
+                        .iter()
+                        .chain(&method.signature.returns)
+                    {
+                        check(
+                            types,
+                            &mut errors,
+                            definition.id,
+                            *ty,
+                            "interface method signature",
+                        );
+                    }
+                }
+            }
             TypeKind::Defined { underlying } => check(
                 types,
                 &mut errors,
@@ -309,7 +327,11 @@ impl Validator<'_> {
             InstructionKind::SliceMake { .. }
             | InstructionKind::SliceAppend { .. }
             | InstructionKind::SliceRange { .. }
-            | InstructionKind::SliceMeasure { .. } => {
+            | InstructionKind::SliceMeasure { .. }
+            | InstructionKind::InterfacePack { .. }
+            | InstructionKind::InterfaceNarrow { .. }
+            | InstructionKind::InterfaceReceiver { .. }
+            | InstructionKind::InterfaceLookup { .. } => {
                 self.expect_results(block, instruction, 1);
             }
             InstructionKind::LocalStorageLive(local) => {

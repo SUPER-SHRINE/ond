@@ -158,6 +158,10 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(hi);
         }
         InstructionKind::SliceMeasure { slice, .. } => visit(slice),
+        InstructionKind::InterfacePack { value, .. }
+        | InstructionKind::InterfaceNarrow { value }
+        | InstructionKind::InterfaceReceiver { value }
+        | InstructionKind::InterfaceLookup { value, .. } => visit(value),
         InstructionKind::AddressOf(place) | InstructionKind::Load { place, .. } => {
             place_operands(place, visit);
         }

@@ -71,6 +71,11 @@ impl BodyLowerer<'_> {
         match &mut value.kind {
             hir::ExprKind::Unary { operand, .. }
             | hir::ExprKind::Cast { value: operand }
+            | hir::ExprKind::InterfacePack { value: operand, .. }
+            | hir::ExprKind::InterfaceNarrow(operand)
+            | hir::ExprKind::InterfaceMethod {
+                receiver: operand, ..
+            }
             | hir::ExprKind::Dereference(operand) => finish(operand)?,
             hir::ExprKind::Binary { lhs, rhs, .. } => {
                 finish(lhs)?;

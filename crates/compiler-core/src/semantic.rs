@@ -313,6 +313,7 @@ impl TypeTable {
                     | TypeKind::Pointer(_),
                 ) => Ok((8, 4)),
                 Some(TypeKind::Slice(_)) => Ok((16, 4)),
+                Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
                     let (size, alignment) = visit(table, *element, depth + 1)?;
                     Ok((
@@ -384,6 +385,7 @@ pub enum TypeKind {
     Function(FunctionType),
     Array { length: u32, element: TypeId },
     Struct(StructType),
+    Interface(Vec<InterfaceMethod>),
     Defined { underlying: TypeId },
     RawPointer(TypeId),
     Slice(TypeId),
@@ -395,6 +397,28 @@ pub struct FunctionType {
     pub returns: Vec<TypeId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MethodKey {
+    pub name: String,
+    pub private_owner: Option<String>,
+}
+
+impl MethodKey {
+    pub(crate) fn new(name: &str, package: &str) -> Self {
+        Self {
+            name: name.into(),
+            private_owner: (!name.as_bytes().first().is_some_and(u8::is_ascii_uppercase))
+                .then(|| package.into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InterfaceMethod {
+    pub key: MethodKey,
+    pub signature: FunctionType,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StructType {
     pub fields: Vec<StructField>,
@@ -404,6 +428,7 @@ pub struct StructType {
 pub struct StructField {
     pub name: String,
     pub ty: TypeId,
+    pub embedded: bool,
     /// Private names are package-qualified; exported names have no owner.
     pub private_owner: Option<PackageId>,
     /// Diagnostic origin only, never part of structural type identity.
@@ -412,7 +437,10 @@ pub struct StructField {
 
 impl PartialEq for StructField {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.ty == other.ty && self.private_owner == other.private_owner
+        self.name == other.name
+            && self.ty == other.ty
+            && self.private_owner == other.private_owner
+            && self.embedded == other.embedded
     }
 }
 
@@ -423,6 +451,7 @@ impl Hash for StructField {
         self.name.hash(state);
         self.ty.hash(state);
         self.private_owner.hash(state);
+        self.embedded.hash(state);
     }
 }
 
@@ -472,6 +501,7 @@ impl fmt::Display for TypeDisplay<'_> {
                 write!(f, "func({parameters}) -> ({returns})")
             }
             TypeKind::Slice(element) => write!(f, "[]{}", self.table.display(*element)),
+            TypeKind::Interface(_) => f.write_str("interface"),
             TypeKind::Array { length, element } => {
                 write!(f, "[{length}]{}", self.table.display(*element))
             }

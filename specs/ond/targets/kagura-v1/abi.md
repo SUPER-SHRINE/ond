@@ -59,6 +59,7 @@ call/returnを生成する命令列は本章のABIを満たす。
 | Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T`、function pointer | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
 | Direct-2 | managed reference `*T` | 2 |
+| Direct-3 | interface | 3 |
 | Direct-4 | slice `[]T` | 4 |
 | Indirect | array, struct | pointer 1 |
 
@@ -67,6 +68,7 @@ Direct-1 のうち integer、`bool`、pointer は値を下位 bit に置き、�
 浮動小数点型と固定小数点型はそれぞれの格納bitsをそのまま渡す。\
 64-bit数値は低位32 bit、高位32 bitの順にword列へ置く。\
 managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。\
+interfaceは[Data Layout](./machine.md#5-data-layout)に従うbase、offset、table addressの順に3 wordを置く。\
 sliceは[Data Layout](./machine.md#5-data-layout)に従うbacking base、start element index、length、capacityの順に4 wordを置く。
 
 Indirect argumentではcallerが値をcaller-owned temporaryへcopyし、その先頭pointerを渡す。\
@@ -99,6 +101,20 @@ caller-owned return areaは戻り値を宣言順のfieldとするrecordとして
 
 calleeは全戻り値を確定し、各fieldへ型のアクセス幅で書き込む。\
 このcopyの途中ではsafepointを実行しない。
+
+## Interface dispatch
+<!-- ond-spec-id: targets/kagura-v1/abi-interface-dispatch -->
+
+同じlinked image内に配置したstatic tableを使う。\
+tableは4-byte alignedで、little-endianの`u32`によるmethod件数と、その件数分のselector address・adapter addressの組をこの順で保持する。\
+組は[method key](../../language/v1/types.md#interface)の名前順、同名の場合は非公開宣言package順とする。\
+各keyのselector addressは同じlinked image内で一意に対応し、呼出しは静的に決まるkeyのselector addressに対応するadapterへ制御を移す。\
+interface間変換は元のtableを保持し、変換先の各keyに対応する組を用いる。
+
+adapterの通常引数はreceiverのmanaged referenceに続いてmethod signatureの引数を宣言順に並べる。\
+間接戻り値のbufferを用いるときは[引数の規約](#4-arguments)に従い、そのaddressをreceiverより先に渡す。\
+adapterはreceiverの埋め込み経路と宣言されたreceiver種別に応じてconcrete methodへ引数を渡し、[戻り値の規約](#5-return-values)に従って結果を返す。\
+adapterからGC safepointへ到達するcallには[call site record](./gc.md#ディレクトリとpackage-table)を適用する。
 
 ## 6. Stack Frame
 <!-- ond-spec-id: targets/kagura-v1/abi-stack-frame -->

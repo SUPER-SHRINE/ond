@@ -22,6 +22,14 @@ func main() {
 \
 各fieldに名前と型を指定します。
 
+## structを埋め込む
+
+たとえば `type Box struct { Point }` と書くと、`Box` は `Point` 型のfield `Point` を持ちます。\
+初期値を指定するときは `Box{Point: Point{x: 1}}`、fieldを辿るときは `box.Point.x` と書きます。\
+`x` が選択できる最も浅い深さで一意なら、`box.x` とも書けます。
+
+埋め込みfieldとselectorの条件は[型仕様](../../../../specs/ond/language/v1/types.md#structの埋め込み)を参照してください。
+
 ## 値を初期化する
 
 struct literalではfield名を指定します。\

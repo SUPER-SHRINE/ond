@@ -425,6 +425,17 @@ impl Collected {
                     TypeKind::Struct(structure) => {
                         pending.extend(structure.fields.iter().map(|field| field.ty))
                     }
+                    TypeKind::Interface(methods) => {
+                        for method in methods {
+                            pending.extend(
+                                method
+                                    .signature
+                                    .parameters
+                                    .iter()
+                                    .chain(&method.signature.returns),
+                            );
+                        }
+                    }
                     TypeKind::Defined { underlying } => {
                         pending.push(*underlying);
                         let identity = nominal(project, id)?;
@@ -442,9 +453,7 @@ impl Collected {
                             else {
                                 continue;
                             };
-                            if base != id
-                                || !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
-                            {
+                            if base != id {
                                 continue;
                             }
                             pending.extend(
@@ -460,10 +469,23 @@ impl Collected {
                                 &function.signature.parameters,
                                 &function.signature.returns,
                             )?;
+                            let owner =
+                                if name.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
+                                    "null".into()
+                                } else {
+                                    quote(
+                                        &project
+                                            .packages
+                                            .iter()
+                                            .find(|p| p.id == function.owner.package)
+                                            .ok_or("missing method owner package")?
+                                            .logical_path,
+                                    )
+                                };
                             methods.push((
                                 name,
                                 format!(
-                                    "{{\"identity\":{identity},\"name\":{},\"pointer_receiver\":{pointer},\"signature\":{signature}}}",
+                                    "{{\"identity\":{identity},\"name\":{},\"pointer_receiver\":{pointer},\"private_owner\":{owner},\"signature\":{signature}}}",
                                     quote(name),
                                 ),
                             ));

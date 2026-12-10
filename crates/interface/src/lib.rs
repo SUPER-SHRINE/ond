@@ -43,6 +43,7 @@ pub enum Kind {
     Slice(TypeRef),
     Function(Signature),
     Struct(Vec<Field>),
+    Interface(Vec<InterfaceMethod>),
     Defined(TypeRef),
     RawPointer(TypeRef),
 }
@@ -57,6 +58,7 @@ pub struct Signature {
 pub struct Field {
     pub name: String,
     pub ty: TypeRef,
+    pub embedded: bool,
     /// Logical package path, not an ephemeral PackageId.
     #[serde(deserialize_with = "required_nullable")]
     pub private_owner: Option<String>,
@@ -64,8 +66,19 @@ pub struct Field {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct InterfaceMethod {
+    pub name: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub private_owner: Option<String>,
+    pub signature: Signature,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ConcreteMethod {
     pub name: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub private_owner: Option<String>,
     /// Source-visible signature; the receiver is not included.
     pub signature: Signature,
     pub pointer_receiver: bool,
@@ -161,6 +174,45 @@ impl Interface {
                 Kind::Struct(fields) => {
                     for field in fields {
                         check(field.ty)?;
+                        if field.embedded {
+                            let embedded = &self.types[field.ty as usize];
+                            if embedded
+                                .name
+                                .as_deref()
+                                .and_then(|name| name.rsplit('.').next())
+                                != Some(field.name.as_str())
+                                || !matches!(self.value_kind(field.ty)?, Kind::Struct(_))
+                            {
+                                return Err(format!("invalid embedded field {}", field.name));
+                            }
+                        }
+                    }
+                }
+                Kind::Interface(methods) => {
+                    if methods.is_empty() {
+                        return Err("interface requires at least one method".into());
+                    }
+                    let mut previous = None;
+                    for method in methods {
+                        let public = method
+                            .name
+                            .as_bytes()
+                            .first()
+                            .is_some_and(u8::is_ascii_uppercase);
+                        let key = (&method.name, &method.private_owner);
+                        if method.name.is_empty()
+                            || method.name == "_"
+                            || public != method.private_owner.is_none()
+                            || method.private_owner.as_ref().is_some_and(String::is_empty)
+                            || previous.is_some_and(|last| last >= key)
+                        {
+                            return Err(format!(
+                                "invalid or unordered interface method {}",
+                                method.name
+                            ));
+                        }
+                        signature(&method.signature)?;
+                        previous = Some(key);
                     }
                 }
                 _ => {}
@@ -170,13 +222,22 @@ impl Interface {
                 return Err("concrete methods require a nominal type".into());
             }
             for method in &ty.methods {
-                if !method
+                let public = method
                     .name
                     .as_bytes()
                     .first()
-                    .is_some_and(u8::is_ascii_uppercase)
+                    .is_some_and(u8::is_ascii_uppercase);
+                let owner = ty
+                    .name
+                    .as_deref()
+                    .and_then(|name| name.rsplit_once('.'))
+                    .map(|(package, _)| package);
+                if method.name.is_empty()
+                    || method.name == "_"
+                    || public != method.private_owner.is_none()
+                    || (!public && method.private_owner.as_deref() != owner)
                 {
-                    return Err(format!("non-public concrete method {}", method.name));
+                    return Err(format!("invalid concrete method {}", method.name));
                 }
                 if !method_names.insert(&method.name) {
                     return Err(format!("duplicate concrete method {}", method.name));
@@ -284,17 +345,20 @@ impl Interface {
             (Kind::Struct(a), Kind::Struct(b)) => {
                 a.len() == b.len()
                     && a.iter().zip(b).all(|(a, b)| {
-                        a.name == b.name && a.private_owner == b.private_owner && same(a.ty, b.ty)
+                        a.name == b.name
+                            && a.private_owner == b.private_owner
+                            && a.embedded == b.embedded
+                            && same(a.ty, b.ty)
                     })
             }
-            (Kind::Function(a), Kind::Function(b)) => {
-                a.parameters.len() == b.parameters.len()
-                    && a.returns.len() == b.returns.len()
-                    && a.parameters
-                        .iter()
-                        .chain(&a.returns)
-                        .zip(b.parameters.iter().chain(&b.returns))
-                        .all(|(a, b)| same(*a, *b))
+            (Kind::Function(a), Kind::Function(b)) => same_signature(a, b, &mut same),
+            (Kind::Interface(a), Kind::Interface(b)) => {
+                a.len() == b.len()
+                    && a.iter().zip(b).all(|(a, b)| {
+                        a.name == b.name
+                            && a.private_owner == b.private_owner
+                            && same_signature(&a.signature, &b.signature, &mut same)
+                    })
             }
             (a, b) => a == b,
         }
@@ -316,7 +380,7 @@ impl Interface {
             | (ValueKind::Fixed16(_), Kind::Q16)
             | (ValueKind::Fixed32(_), Kind::Q32)
             | (ValueKind::Bool(_), Kind::Bool)
-            | (ValueKind::Nil, Kind::Pointer(_) | Kind::Function(_)) => true,
+            | (ValueKind::Nil, Kind::Pointer(_) | Kind::Function(_) | Kind::Interface(_)) => true,
             (ValueKind::Composite(elements), Kind::Array { .. } | Kind::Struct(_)) => {
                 let mut seen = std::collections::BTreeSet::new();
                 for (index, child) in elements {
@@ -348,4 +412,18 @@ impl Interface {
             Err("constant payload does not match its type".into())
         }
     }
+}
+
+fn same_signature(
+    a: &Signature,
+    b: &Signature,
+    mut same: impl FnMut(TypeRef, TypeRef) -> bool,
+) -> bool {
+    a.parameters.len() == b.parameters.len()
+        && a.returns.len() == b.returns.len()
+        && a.parameters
+            .iter()
+            .chain(&a.returns)
+            .zip(b.parameters.iter().chain(&b.returns))
+            .all(|(a, b)| same(*a, *b))
 }

@@ -501,6 +501,16 @@ fn lower_context_with_generation(
                                 Some(crate::semantic::TypeKind::Pointer(pointee)) => *pointee,
                                 _ => receiver_type,
                             };
+                            if matches!(
+                                types.underlying_kind(receiver_base_type),
+                                Some(crate::semantic::TypeKind::Interface(_))
+                            ) {
+                                diagnostics.push(Diagnostic::error(
+                                    receiver.span,
+                                    "interface receivers cannot declare concrete methods",
+                                ));
+                                continue;
+                            }
                             let key = (receiver_name.to_string(), decl.name.name.clone());
                             if seen_methods.insert(key, decl.name.span).is_some() {
                                 diagnostics.push(Diagnostic::error(

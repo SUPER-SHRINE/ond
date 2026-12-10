@@ -4,6 +4,7 @@ use ond_protocol::debug::{DebugInfo, DebugObject, DebugRange, FunctionDebug, Unw
 use std::collections::BTreeMap;
 mod executable;
 mod gc;
+pub(crate) mod interface_tables;
 mod symbols;
 pub use executable::self_boot_prefix;
 #[cfg(test)]
@@ -86,11 +87,15 @@ fn link_with_ownership(
     executable_prefix: Option<u32>,
 ) -> Result<LinkedOutput, LinkError> {
     validate::validate(objects)?;
-    let mut with_gc = Vec::new();
-    let objects = if let Some(directory) = gc::directory(objects, plan)? {
-        with_gc.extend_from_slice(objects);
-        with_gc.push(directory);
-        &with_gc
+    let directory = gc::directory(objects, plan)?;
+    let uses_gc = directory.is_some();
+    let selectors = interface_tables::selectors(objects, plan)?;
+    let mut with_metadata = Vec::new();
+    let objects = if uses_gc || selectors.is_some() {
+        with_metadata.extend_from_slice(objects);
+        with_metadata.extend(directory);
+        with_metadata.extend(selectors);
+        &with_metadata
     } else {
         objects
     };
@@ -245,7 +250,7 @@ fn link_with_ownership(
         plan,
         load_cursor,
         stack_bottom,
-        (!with_gc.is_empty()).then_some(memory_end),
+        uses_gc.then_some(memory_end),
     )?;
     let mut slot_interiors = Vec::new();
     for (i, o) in objects.iter().enumerate() {

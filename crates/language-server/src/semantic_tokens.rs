@@ -316,18 +316,35 @@ fn collect_indexed_type(ty: &ast::Type, styles: &mut HashMap<String, Option<Sema
         }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
-                insert_indexed_style(styles, &field.name.name, SemanticStyle::Field);
+                if !field.embedded {
+                    insert_indexed_style(styles, &field.name.name, SemanticStyle::Field);
+                }
                 collect_indexed_type(&field.ty, styles);
             }
         }
-        ast::Type::Func { signature, .. } => {
-            for param in &signature.params {
-                collect_indexed_type(&param.ty, styles);
-            }
-            for result in &signature.results {
-                collect_indexed_type(result, styles);
+        ast::Type::Func { signature, .. } => collect_indexed_signature(signature, styles),
+        ast::Type::Interface { members, .. } => {
+            for member in members {
+                if let ast::InterfaceMember::Method(name, signature) = member {
+                    insert_indexed_style(styles, &name.name, SemanticStyle::Method);
+                    collect_indexed_signature(signature, styles);
+                }
             }
         }
+    }
+}
+
+fn collect_indexed_signature(
+    signature: &ast::TypeSignature,
+    styles: &mut HashMap<String, Option<SemanticStyle>>,
+) {
+    for ty in signature
+        .params
+        .iter()
+        .map(|param| &param.ty)
+        .chain(&signature.results)
+    {
+        collect_indexed_type(ty, styles);
     }
 }
 
@@ -492,21 +509,36 @@ fn collect_type(ty: &ast::Type, declarations: &mut HashMap<Span, SemanticStyle>)
         }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
-                declarations.insert(field.name.span, SemanticStyle::Field);
+                if !field.embedded {
+                    declarations.insert(field.name.span, SemanticStyle::Field);
+                }
                 collect_type(&field.ty, declarations);
             }
         }
-        ast::Type::Func { signature, .. } => {
-            for param in &signature.params {
-                if let Some(name) = &param.name {
-                    declarations.insert(name.span, SemanticStyle::Parameter);
+        ast::Type::Func { signature, .. } => collect_signature(signature, declarations),
+        ast::Type::Interface { members, .. } => {
+            for member in members {
+                if let ast::InterfaceMember::Method(name, signature) = member {
+                    declarations.insert(name.span, SemanticStyle::Method);
+                    collect_signature(signature, declarations);
                 }
-                collect_type(&param.ty, declarations);
-            }
-            for result in &signature.results {
-                collect_type(result, declarations);
             }
         }
+    }
+}
+
+fn collect_signature(
+    signature: &ast::TypeSignature,
+    declarations: &mut HashMap<Span, SemanticStyle>,
+) {
+    for param in &signature.params {
+        if let Some(name) = &param.name {
+            declarations.insert(name.span, SemanticStyle::Parameter);
+        }
+        collect_type(&param.ty, declarations);
+    }
+    for result in &signature.results {
+        collect_type(result, declarations);
     }
 }
 

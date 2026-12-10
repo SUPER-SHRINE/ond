@@ -478,7 +478,7 @@ impl Context<'_> {
         use mir::InstructionKind as I;
         match &i.kind {
             I::Constant(c) => {
-                if let mir::Constant::Zero(ty) = c {
+                if let mir::Constant::Zero(ty) | mir::Constant::Nil(ty) = c {
                     if layout::copy_by_leaves(&self.p.types, *ty) {
                         memory::address(self.e, 5, self.frame.value(i.results[0]));
                         for (offset, s) in layout::leaves(&self.p.types, *ty, i.span)? {
@@ -516,6 +516,27 @@ impl Context<'_> {
             I::SliceMeasure { slice, capacity } => {
                 self.load_word(*slice, if *capacity { 3 } else { 2 }, 1)
             }
+            I::InterfacePack {
+                value,
+                by_reference,
+                table,
+                ..
+            } => {
+                return self.interface_pack(i, *value, *by_reference, table);
+            }
+            I::InterfaceNarrow { value } => {
+                return self.copy_slots(
+                    self.frame.value(*value),
+                    self.frame.value(i.results[0]),
+                    self.ty(i.results[0]),
+                    i.span,
+                );
+            }
+            I::InterfaceReceiver { value } => {
+                self.load_word(*value, 0, 1);
+                self.load_word(*value, 1, 2);
+            }
+            I::InterfaceLookup { value, key } => self.interface_lookup(i, *value, key)?,
             I::AddressOf(p) => {
                 self.reference(p, i.span)?;
             }

@@ -221,7 +221,7 @@ fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
             declaration_in_type(element, offset)
         }
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|field| {
-            contains(field.name.span, offset)
+            (!field.embedded && contains(field.name.span, offset))
                 .then_some((field.name.span, field.span))
                 .or_else(|| declaration_in_type(&field.ty, offset))
         }),
@@ -232,8 +232,27 @@ fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
                 .and_then(|name| contains(name.span, offset).then_some((name.span, field.span)))
                 .or_else(|| declaration_in_type(&field.ty, offset))
         }),
+        ast::Type::Interface { members, .. } => members.iter().find_map(|member| {
+            let ast::InterfaceMember::Method(name, signature) = member else {
+                return None;
+            };
+            contains(name.span, offset)
+                .then_some((name.span, interface_method_span(name, signature)))
+                .or_else(|| {
+                    signature
+                        .params
+                        .iter()
+                        .map(|param| &param.ty)
+                        .chain(&signature.results)
+                        .find_map(|ty| declaration_in_type(ty, offset))
+                })
+        }),
         ast::Type::Named(_) => None,
     }
+}
+
+fn interface_method_span(name: &ast::Ident, signature: &ast::TypeSignature) -> Span {
+    Span::new(name.span.file, name.span.start, signature.span.end)
 }
 
 fn ident_in(names: &[ast::Ident], full: Span, offset: usize) -> Option<(Span, Span)> {
@@ -386,6 +405,21 @@ fn full_in_type(ty: &ast::Type, selection: Span) -> Option<Span> {
             .iter()
             .find(|f| f.name.as_ref().is_some_and(|name| name.span == selection))
             .map(|f| f.span),
+        ast::Type::Interface { members, .. } => members.iter().find_map(|member| {
+            let ast::InterfaceMember::Method(name, signature) = member else {
+                return None;
+            };
+            (name.span == selection)
+                .then_some(interface_method_span(name, signature))
+                .or_else(|| {
+                    signature
+                        .params
+                        .iter()
+                        .map(|param| &param.ty)
+                        .chain(&signature.results)
+                        .find_map(|ty| full_in_type(ty, selection))
+                })
+        }),
         ast::Type::Named(_) => None,
     }
 }
@@ -477,6 +511,26 @@ mod tests {
                 definition_for_file(&file, &sources, &position(text, "Value", occurrence)).unwrap(),
             );
             assert_eq!(target["targetSelectionRange"]["start"]["line"], 1);
+        }
+    }
+
+    #[test]
+    fn resolves_embedded_and_interface_signature_type_names() {
+        let text = "package main\ntype Item struct {}\ntype Base interface { Read(Item) -> Item }\ntype Both interface { Base }\ntype Wrapper struct { Item }\n";
+        let mut sources = SourceDb::default();
+        let id = sources.add_file(test_path("composition.ond"), text.to_string());
+        let file = compiler::parse_source_file(id, text).unwrap();
+
+        for (name, occurrence, line) in [
+            ("Item", 1, 1),
+            ("Item", 2, 1),
+            ("Item", 3, 1),
+            ("Base", 1, 2),
+        ] {
+            let target = link(
+                definition_for_file(&file, &sources, &position(text, name, occurrence)).unwrap(),
+            );
+            assert_eq!(target["targetSelectionRange"]["start"]["line"], line);
         }
     }
 

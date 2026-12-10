@@ -26,8 +26,19 @@ pub fn read_artifact(reference: &ArtifactRef) -> DriverResult<PackageArtifact> {
             reference.package
         )]);
     }
-    let artifact: PackageArtifact =
-        serde_json::from_slice(&bytes).map_err(|e| vec![e.to_string()])?;
+    let artifact: PackageArtifact = serde_json::from_slice(&bytes).map_err(|error| {
+        #[derive(serde::Deserialize)]
+        struct Header {
+            contract: ond_protocol::Contract,
+        }
+        // Older revisions can fail to deserialize today's nested schema. Keep
+        // the compatibility diagnostic when their contract header is readable.
+        let message = serde_json::from_slice::<Header>(&bytes)
+            .ok()
+            .and_then(|header| header.contract.validate().err())
+            .unwrap_or_else(|| error.to_string());
+        vec![message]
+    })?;
     artifact.contract.validate().map_err(|e| vec![e])?;
     let valid_hash = |value: &str| {
         value.len() == 64

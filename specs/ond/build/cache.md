@@ -74,15 +74,17 @@ primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`�
 | `{"Slice":TypeExpr}` | slice要素型 |
 | `{"Function":NormalizedSignature}` | source-visible signature |
 | `{"Struct":NormalizedField[]}` | 宣言順field列 |
+| `{"Interface":NormalizedInterfaceMethod[]}` | 合成後のinterface method集合を[公開interface](../artifacts.md#公開interface)と同じkey順に並べた列 |
 | `{"Defined":NominalId}` | sourceで宣言したすべての名前付き型のidentity参照 |
 
 | 型 | Field |
 | --- | --- |
 | NormalizedSignature | `parameters: TypeExpr[]`, `returns: TypeExpr[]` |
-| NormalizedField | `name: string`, `ty: TypeExpr`, `private_owner: string or null` |
+| NormalizedField | `name: string`, `ty: TypeExpr`, `private_owner: string or null`, `embedded: bool` |
+| NormalizedInterfaceMethod | `name: string`, `private_owner: string or null`, `signature: NormalizedSignature` |
 | NominalId | `package: string`, `name: string` |
 | Nominal | `identity: NominalId`, `underlying: TypeExpr`, `methods: NormalizedMethod[]` |
-| NormalizedMethod | `name: string`, `signature: NormalizedSignature`, `pointer_receiver: bool`, `identity: DeclarationId` |
+| NormalizedMethod | `name: string`, `signature: NormalizedSignature`, `pointer_receiver: bool`, `identity: DeclarationId`, `private_owner: string or null` |
 | OwnedConstant | `owner: DeclarationId`, `value: NormalizedValue` |
 | NormalizedValue | `ty: TypeExpr`, `kind: NormalizedValueKind` |
 | NormalizedInterface | `package: string`, `exports: map<string,NormalizedExport>` |
@@ -101,14 +103,14 @@ operator tokenとreceiverを含むoperand_countは[operator宣言](../language/v
 signature.parametersはreceiverを除くsource-visible列である。
 
 Generation.typesの母集団は当該packageの全宣言とし、その宣言型、function signature自体のFunction型、parameter/result、receiver、field、local宣言、各source式に確定した型を集合として収録する。\
-この集合をPointer/RawPointerの参照先、Array/Sliceの要素、Functionのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
+この集合をPointer/RawPointerの参照先、Array/Sliceの要素、FunctionおよびInterface methodのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
 言語の明示変換とreceiver調整後の型も含める。\
 型構文内の配列長式は確定したArray.lengthにだけ反映し、その式のoperand/演算結果型は独立したtypes要素へ加えない。\
 NominalIdを参照する位置ではunderlyingを展開せず、Generation.nominalsへsignature、本体型、公開interfaceから到達するnominalの閉包を各identityにつき1個収録する。\
 すべての名前付き型はDefined参照で表し、underlyingはNominal表だけで展開する。\
 宣言型それ自体とそこで使う構成型もtypes/nominalsへ収録し、type宣言内の配列長等は型構造に含めてconstantsへ重複収録しない。\
 これによりpointer経由の再帰も有限な参照で表す。\
-nominalのmethodsは、その型の公開methodをname順に並べ、物理symbol名をNormalizedMethod.identityへ置換する。
+nominalのmethodsは、その型が宣言したconcrete methodをname順に並べ、物理symbol名をNormalizedMethod.identityへ置換する。
 
 Generation.constantsは全function/method/operator/global/const宣言を母集団とし、次のsource値抽出で得る最大の定数部分式と静的aggregate/文字列実体を、ownerと型付き確定値の組として収録する。\
 型構文内の配列長式を除くsource値式の親子関係を用い、他の値式を親に持たない各式を根とする。\
