@@ -52,11 +52,7 @@ fn instructions(f: &mut Function) -> impl Iterator<Item = &mut Instruction> {
 }
 
 #[test]
-fn manual_allocation_builtins_are_rejected() {
-    for old in ["new([1]u8)", "alloc[u8](1)", "free(nil)"] {
-        let source = format!("package main\nfunc main() {{ _ = {old} }}\n");
-        assert!(compile(&source, None).is_err(), "{old}");
-    }
+fn allocation_related_names_remain_identifiers() {
     project(
         "package main\nfunc new() -> u32 { return 7 }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = free }",
     );

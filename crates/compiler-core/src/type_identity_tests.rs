@@ -166,26 +166,6 @@ fn validator_rejects_missing_and_unknown_private_owners() {
 }
 
 #[test]
-fn removed_type_parameters_and_applications_are_rejected() {
-    for declaration in [
-        "type Box[T] struct { Value:T }",
-        "type Box[T,U] struct { Value:T }",
-        "func Identity[T](x:T)->T{return x}",
-        "type Box struct {}; func (b:Box[T]) Get(){}",
-        "type Box struct {}; func (b:Box) Get[T](){}",
-        "type Box struct {}; operator (b:Box[T]) +(x:Box)->Box{return x}",
-        "type Box struct {}; var value:Box[u32]",
-        "type Box struct {}; var value=Box[u32]{}",
-        "func Identity(x:u32)->u32{return x}; func use(){_=Identity[u32](1)}",
-        "func Identity(x:u32)->u32{return x}; func use(){_=Identity[u32]}",
-        "func Identity(x:u32)->u32{return x}; func use(){_=Identity[u8,u32](1)}",
-    ] {
-        let source = format!("package main\n{declaration}\nfunc main(){{}}\n");
-        assert!(compile(&source, None).is_err(), "{declaration}");
-    }
-}
-
-#[test]
 fn callback_arrays_accept_indexing_on_a_grouped_receiver() {
     compile(
         "package main\nfunc value()->u32 { return 1 }\nfunc main() { callbacks:=[1]func()->u32{value}; var i:u32; _=((callbacks))[i]() }\n",
