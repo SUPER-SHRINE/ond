@@ -145,19 +145,10 @@ impl BodyLowerer<'_> {
         let element_ty = if let Some(getter) = &getter {
             *getter.signature.returns.first()?
         } else {
-            match self.types.underlying_kind(base_place.ty) {
-                Some(
-                    TypeKind::Array { element, .. }
-                    | TypeKind::Pointer(element)
-                    | TypeKind::RawPointer(element),
-                ) => *element,
-                _ => {
-                    return self.fail(
-                        span,
-                        "indexing requires an array, pointer, or matching operator",
-                    );
-                }
-            }
+            let Some((element, _)) = self.builtin_index_type(base_place.ty) else {
+                return self.fail(span, "indexing requires an array, pointer to array, raw pointer, or matching operator");
+            };
+            element
         };
         // Type the arithmetic using the same expression path as ordinary binary expressions.
         // The getter's result is bound below, after capturing both adjusted receivers.
@@ -230,7 +221,11 @@ impl BodyLowerer<'_> {
             Some(index) => index,
             None => self.lower_value(
                 source_index,
-                write_index.or_else(|| pointer_base.then_some(TypeId::U32)),
+                write_index.or_else(|| {
+                    self.types
+                        .is_raw_pointer(base_place.ty)
+                        .then_some(TypeId::U32)
+                }),
             )?,
         };
         // Validate the final shared index on every builtin read, including when

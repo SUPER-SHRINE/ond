@@ -288,7 +288,7 @@ type Buffer [1]u32
 var Trace:u32
 operator (self:*Buffer) [](i:u32)->u32{Trace=Trace*10+1;return 100}
 func rhs()->u32{Trace=Trace*10+2;return 1}
-func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,((&b) as u32 as *u32)[0]}
+func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,(b as [1]u32)[0]}
 func main(){}
 "###,
     );
@@ -303,7 +303,7 @@ type Buffer [1]u32
 var Trace:u32
 operator (self:*Buffer) [](i:u32)->u32{Trace=Trace*10+1;return 100}
 func rhs()->u32{Trace=Trace*10+2;return 1}
-func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,((&b) as u32 as *u32)[0]}
+func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,(b as [1]u32)[0]}
 func main(){}
 "###,
     );
@@ -316,9 +316,9 @@ fn eval_02_builtin_read_custom_write() {
         r###"package main
 type Buffer [1]u32
 var Trace:u32
-operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(self as u32 as *u32)[i]=value+10}
+operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(*self)[i as u64]=value+10}
 func rhs()->u32{Trace=Trace*10+1;return 1}
-func observe()->(u32,u32){var b:Buffer;((&b) as u32 as *u32)[0]=7;b[0]+=rhs();return Trace,((&b) as u32 as *u32)[0]}
+func observe()->(u32,u32){var b:Buffer;b[0 as u64]=7;b[0]+=rhs();return Trace,(b as [1]u32)[0]}
 func main(){}
 "###,
     );
@@ -331,8 +331,8 @@ fn op_01_shared_index_context_reject() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
-func observe()->u32{var b:Buffer;b[0]+=1;return ((&b) as u32 as *u32)[0]}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
+func observe()->u32{var b:Buffer;b[0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"b[0]+=1"###,
@@ -346,8 +346,8 @@ fn op_01_typed_index_independent() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
-func observe()->u32{var b:Buffer;b[0 as u8]+=1;return ((&b) as u32 as *u32)[0]}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
+func observe()->u32{var b:Buffer;b[0 as u8]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
     );
@@ -360,9 +360,9 @@ fn op_01_typed_index_expression() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[i+0]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[i+0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
     );
@@ -375,9 +375,9 @@ fn op_01_call_index_expression() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[index()+0]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[index()+0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
     );
@@ -390,9 +390,9 @@ fn op_01_untyped_index_expression() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[0+0]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[0+0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"b[0+0]+=1"###,
@@ -406,9 +406,9 @@ fn op_01_cast_index_expression() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[(i+0) as u8]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[(i+0) as u8]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
     );

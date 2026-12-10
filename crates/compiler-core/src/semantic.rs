@@ -4,14 +4,6 @@ use std::hash::{Hash, Hasher};
 use crate::project::PackageId;
 use crate::source::Span;
 
-/// Target-neutral runtime operations; allocation layout is resolved downstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Intrinsic {
-    New(TypeId),
-    Alloc(TypeId),
-    Free,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeId(pub u32);
 
@@ -310,11 +302,16 @@ impl TypeTable {
                     | TypeKind::I32
                     | TypeKind::F32
                     | TypeKind::Q16
-                    | TypeKind::Pointer(_)
                     | TypeKind::RawPointer(_)
                     | TypeKind::Function(_),
                 ) => Ok((4, 4)),
-                Some(TypeKind::U64 | TypeKind::I64 | TypeKind::F64 | TypeKind::Q32) => Ok((8, 4)),
+                Some(
+                    TypeKind::U64
+                    | TypeKind::I64
+                    | TypeKind::F64
+                    | TypeKind::Q32
+                    | TypeKind::Pointer(_),
+                ) => Ok((8, 4)),
                 Some(TypeKind::Array { length, element }) => {
                     let (size, alignment) = visit(table, *element, depth + 1)?;
                     Ok((

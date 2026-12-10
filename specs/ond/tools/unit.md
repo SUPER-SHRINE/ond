@@ -63,9 +63,9 @@ source の選択と可視性は [Ond role 構文と可視性](../language/v1/rol
 compile 成果物の Contract は [Ond artifacts 仕様の版識別と互換条件](../artifacts.md#版識別と互換条件) に従う。\
 ONDX の形式、版識別、ロードおよび配置契約は [Ond artifacts 仕様](../artifacts.md) に従う。
 
-実行対象は Ond target `kagura-v1` とし、ABI は `ond-kagura-v2` とする。\
+実行対象は Ond target `kagura-v1` とし、ABI は `ond-kagura-v3` とする。\
 CPU と bus は [Kagura target README](../targets/kagura-v1/README.md) が参照する Kagura 規範仕様 1.0.0 に従う。\
-ABI 契約は [ond-kagura-v2 ABI 仕様](../targets/kagura-v1/abi.md) に従う。\
+ABI 契約は [ond-kagura-v3 ABI 仕様](../targets/kagura-v1/abi.md) に従う。\
 fault の意味分類とメモリ契約は [Kagura machine 仕様](../targets/kagura-v1/machine.md) に従う。\
 debug metadata の形式と lookup は §9 の外部規範を定義元とする。
 
@@ -74,9 +74,9 @@ debug metadata の形式と lookup は §9 の外部規範を定義元とする�
 
 物理 RAM はアドレス 0 から連続する `N = vm.ram_size` byte とする。\
 実行に ROM を使用せず、ONDX 全体を RAM に配置して外部起動する。\
-グローバル初期化と `main()` 呼出しは通常の実行時処理とし、nil の物理的な対応も通常の target 規則に従う。
+グローバル初期化と `main()` 呼出しは通常の実行時処理とする。
 
-起動引数領域は物理 RAM 末尾の半開区間 `[N - 8, N)` に置く、8-byte aligned の 8 byte とする。\
+起動引数領域は物理 RAM 末尾の半開区間 `[N - 8, N)` に置く、4-byte aligned の 8 byte とする。\
 通常の link に渡す RAM は base 0、size `N - 8` とし、stack 予約量には `vm.stack_size` を渡す。\
 プログラム、グローバル、ヒープ、およびスタックの配置は、この通常 link 対象範囲内で §4 の配置契約に従う。\
 SP とエントリには、その link 結果の ONDX ヘッダ値を使用し、ホスト、link、および生成ソースは同じ起動引数領域を使用する。
@@ -241,7 +241,7 @@ CLI のケース選択にかかわらず、全ファイルと全登録ケース�
 | root | `case_files` | §11.6 の子ファイル path を表す非空 string の配列、空列も可 | `cases` と少なくとも一方を明示、省略時は空列 |
 | `project` | `path` | 非空 string、§3 の対象条件を満たす Ond project の directory path | 必須 |
 | `project` | `role` | 非空 string、§3 の選択 role | 省略時の構成は §3 |
-| `vm` | `ram_size` | integer、物理 RAM の byte 容量、§5 の配置条件を満たす `8 < N <= 2^32`、8 の倍数 | 必須、既定値なし |
+| `vm` | `ram_size` | integer、物理 RAM の byte 容量、§5 の配置条件を満たす `8 < N <= 2^32`、4 の倍数 | 必須、既定値なし |
 | `vm` | `stack_size` | integer、通常 link 対象 RAM の stack 予約 byte 数、§4 の配置契約に適合 | 必須、既定値なし |
 | `mmio` の各要素 | `name` | 非空 string、共通 device の一意な名前 | 必須 |
 | `mmio` の各要素 | `base` | integer、`0..0xFFFF_FFFF` の絶対 byte address | 必須 |

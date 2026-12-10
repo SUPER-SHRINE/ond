@@ -1,6 +1,5 @@
 //! Operation-specific contracts and resolved function symbols.
 use super::*;
-use crate::semantic::Intrinsic;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn cast_valid(types: &TypeTable, from: TypeId, to: TypeId) -> bool {
@@ -10,12 +9,6 @@ fn cast_valid(types: &TypeTable, from: TypeId, to: TypeId) -> bool {
     let numeric = |ty| types.is_numeric(ty);
     (types.underlying_id(from).is_some() && types.underlying_id(from) == types.underlying_id(to))
         || (numeric(from) && numeric(to))
-        || (types.is_integer(from)
-            && matches!(types.underlying_kind(to), Some(TypeKind::Pointer(_))))
-        || (matches!(types.underlying_kind(from), Some(TypeKind::Pointer(_)))
-            && types.is_integer(to))
-        || (matches!(types.underlying_kind(from), Some(TypeKind::Pointer(_)))
-            && matches!(types.underlying_kind(to), Some(TypeKind::Pointer(_))))
 }
 
 pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> {
@@ -156,12 +149,6 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                 InstructionKind::Check(Check::Bounds { length, .. }) => {
                     ty(*length) == Some(TypeId::U32)
                 }
-                InstructionKind::Call {
-                    callee: Callee::Intrinsic(op),
-                    signature,
-                    effects,
-                    ..
-                } => intrinsic(types, *op, signature) && *effects == CallEffects::Unknown,
                 _ => true,
             };
             if !valid {
@@ -173,28 +160,6 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
         }
     }
     errors
-}
-
-fn intrinsic(types: &TypeTable, op: Intrinsic, sig: &FunctionType) -> bool {
-    let pointer = |ty| matches!(types.underlying_kind(ty), Some(TypeKind::Pointer(_)));
-    let ptr_to = |ty, element| matches!(types.underlying_kind(ty), Some(TypeKind::Pointer(actual)) if *actual == element);
-    match op {
-        Intrinsic::New(element) => {
-            types.get(element).is_some()
-                && sig.parameters.is_empty()
-                && sig.returns.len() == 1
-                && ptr_to(sig.returns[0], element)
-        }
-        Intrinsic::Alloc(element) => {
-            sig.parameters == [TypeId::U32]
-                && sig.returns.len() == 1
-                && types.get(element).is_some()
-                && ptr_to(sig.returns[0], element)
-        }
-        Intrinsic::Free => {
-            sig.parameters.len() == 1 && pointer(sig.parameters[0]) && sig.returns.is_empty()
-        }
-    }
 }
 
 pub(super) fn project(project: &Project) -> Vec<ValidationError> {

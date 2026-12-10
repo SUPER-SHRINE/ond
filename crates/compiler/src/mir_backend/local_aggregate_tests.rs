@@ -39,8 +39,8 @@ fn private_aggregate_copies_keep_snapshots_and_exact_stack_boundary() {
     let output = codegen_raw(&p).unwrap();
     let mut objects = vec![crate::test_support::startup_object(&[], "main.main")];
     objects.extend(output.objects);
-    // The original frame reservations leave exactly 576 bytes at the second call.
-    for (stack_size, fits) in [(688, true), (680, false)] {
+    // The caller and the larger callee fit in exactly 680 bytes.
+    for (stack_size, fits) in [(680, true), (676, false)] {
         let linked = crate::linker::link_objects_with_debug(
             &objects,
             &output.debug,
@@ -56,9 +56,9 @@ fn private_aggregate_copies_keep_snapshots_and_exact_stack_boundary() {
         )
         .unwrap();
         for (name, expected) in [
-            ("main.structs", 544),
-            ("main.arrays", 576),
-            ("main.main", 112),
+            ("main.structs", 540),
+            ("main.arrays", 572),
+            ("main.main", 108),
         ] {
             let f = linked
                 .debug
@@ -88,7 +88,7 @@ fn private_aggregate_copies_keep_snapshots_and_exact_stack_boundary() {
                         && r.operation == DebugOperation::StackOverflow
                         && r.function == "main.arrays"
                 }));
-                assert_eq!(cpu.reg(14), top - 112);
+                assert_eq!(cpu.reg(14), top - 108);
                 completed = true;
                 break;
             }
@@ -124,12 +124,12 @@ func mixed(input: f32) -> (f32, f32, u32) {
     b = b
     return b.bits, zero.bits, (b.code as u32) + ((b.small as i32) + (b.medium as i32) + 32896) as u32
 }
-func main() {
-    var bits, zero, code = mixed(*(536870912 as *f32))
-    *(536871168 as *f32) = bits
-    *(536871172 as *f32) = zero
-    *(536871176 as *u32) = code
-}"#,
+func main() { unsafe {
+    var bits, zero, code = mixed(*(536870912 as raw *f32))
+    *(536871168 as raw *f32) = bits
+    *(536871172 as raw *f32) = zero
+    *(536871176 as raw *u32) = code
+ } }"#,
     );
     assert!(eligible(&fixture.core(), "mixed"));
     let image = crate::test_support::compile_image(&fixture.0).unwrap();

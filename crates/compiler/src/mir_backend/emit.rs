@@ -8,6 +8,8 @@ pub(super) struct Emitter {
     labels: Vec<Option<usize>>,
     branches: Vec<(usize, usize, Span, bool)>,
     relocations: Vec<Relocation>,
+    pub gc: super::gc::Tables,
+    pub noescape: super::gc::escape::NoEscape,
 }
 impl Emitter {
     pub fn offset(&self, span: Span) -> Result<u32, Diagnostic> {
@@ -186,30 +188,7 @@ impl Emitter {
         self.emit(12, 0, reg, 0, 1);
         self.trap();
     }
-    pub fn can_append(&self, resolved: &Self) -> bool {
-        self.words
-            .len()
-            .checked_add(resolved.words.len())
-            .is_some_and(|len| len <= (u32::MAX / 4) as usize)
-    }
-
-    // Relative fixups have already been applied to this function. Relocations
-    // still use section offsets and must be rebased when concatenating.
-    pub fn append_resolved(&mut self, mut resolved: Self, span: Span) -> Result<(), Diagnostic> {
-        debug_assert!(resolved.branches.is_empty());
-        let start = self.offset(span)?;
-        if !self.can_append(&resolved) {
-            return Err(error(span, "text exceeds 32-bit size"));
-        }
-        for relocation in &mut resolved.relocations {
-            relocation.offset += start;
-        }
-        self.words.append(&mut resolved.words);
-        self.relocations.append(&mut resolved.relocations);
-        Ok(())
-    }
-
-    pub fn resolve(mut self) -> Result<Self, Diagnostic> {
+    fn resolve(mut self) -> Result<Self, Diagnostic> {
         self.offset(Span::synthetic())?;
         for (at, target, span, near) in self.branches.drain(..) {
             let target = self.labels[target].ok_or_else(|| error(span, "unbound block label"))?;

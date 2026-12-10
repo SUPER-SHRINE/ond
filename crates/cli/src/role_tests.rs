@@ -91,10 +91,10 @@ fn role_07_optional_role_input_and_complete_unconfigured_input() {
     f.put("ond.toml", "[project]\nname = \"main\"\n");
     let result = f.compile();
     let input = cache::encode(&empty_input(&f, None, "main")).unwrap();
-    assert_eq!(input.len(), 525, "ROLE-07.unconfigured-hash");
+    assert_eq!(input.len(), 526, "ROLE-07.unconfigured-hash");
     assert_eq!(
         cache::hash(&input),
-        "70f4a96fe3eb6db07296defc57092e568ba5aecb118d75974a1edcdc03e13809"
+        "790f0e88720d80f74da823b64002f4a48081bf713a85acf16464839886af3081"
     );
     assert_eq!(result.manifest.packages[0].build_id, cache::hash(&input));
 }

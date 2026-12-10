@@ -812,8 +812,8 @@ mod tests {
     }
 
     #[test]
-    fn highlights_alloc_element_type() {
-        let source = "package main\ntype Element u32\nfunc Allocate(count: u32) -> *Element { return alloc[Element](count) }\n";
+    fn highlights_addressable_literal_type() {
+        let source = "package main\ntype Element struct { value:u32 }\nfunc Allocate(count: u32) -> *Element { return &Element{value:count} }\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,

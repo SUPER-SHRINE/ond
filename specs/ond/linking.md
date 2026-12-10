@@ -29,17 +29,19 @@ Objectは[成果物schema](./artifacts.md#object)に従う。\
 Local symbolはそのObject内で解決する。\
 Exported symbolは共有namespaceを形成する。\
 undefined import、重複export、不正symbol range、invalid alignment、overlap patch site、branch slot内部への参照はlink errorを返す。\
-LinkPlanのRAM baseとstack_sizeは4-byte aligned、checked計算したRAM_ENDは8-byte alignedで、`0 < stack_size < memory_size`を満たす。\
+LinkPlanのRAM base、checked計算したRAM_END、stack_sizeは4-byte alignedで、`0 < stack_size < memory_size`を満たす。\
 read_onlyは正のsize、4-byte alignedなbase/endを持ち、RAMと分離する。\
 LinkPlanがRAM base/size、stack reservation、optional read-only region、entry/heap/stack境界symbolを指定し、section配置とaddress/offset arithmeticはchecked範囲で行う。\
 容量不足は指定RAM/stack容量に対するlink errorとなる。\
 同kindのsectionは入力Object順に結合し、各Objectの開始を`max(alignment, 4)`へ揃える。\
 同kindの結合sectionのalignmentは入力の`max(alignment, 4)`の最大値とする。\
 read_only領域を指定した場合はText/Rodataをそこへ、Data/BssをRAMへ配置し、両領域は分離する。\
+このときRAM上の配置開始下限は[ROM指定時の配置契約](./artifacts.md#配置容量と出力範囲)を適用する。\
 entry_symbol、heap_base_symbol、stack_bottom_symbolは非空で互いに異なる。\
 heap/stack境界名と入力ObjectのLocal/Exported定義との衝突はlink errorとなる。\
 entryはExported Functionであり、branch relocationの解決先は実行可能なText内である。\
 reserved runtime symbolとの衝突、不正なimport定義、checked address overflowもlink errorとなる。\
+GC metadataを含むObjectには[GCのlink時検査](./targets/kagura-v1/gc.md#link時のmetadata検査)を適用する。\
 解決結果は最終load address、patch済みinitialized bytes、section memory size、entry point、heap/stack boundaries、resolved symbolsを含む。
 
 ## 最終配置とstartup

@@ -18,12 +18,12 @@ func main() {
 `*pointer`はpointerが指す`u32`値です。\
 例では代入後に`value`が9になります。
 
-## 読み書きの前提
+## 配列への参照とnil
 
-dereferenceには有効な指し先が必要です。\
-nil確認と領域の寿命管理は呼び出し側で行います。
+`p: *[N]T`では、`p[i]`と`(*p)[i]`のどちらでも同じ要素を読み書きできます。\
+`&p[i]`はその要素への参照を作ります。\
+nilの参照外しや、実行時に判明する範囲外の添字はtrapで停止します。
 
-Kaguraで`*u64`などの64ビット値を参照外しで読み書きすると、32ビットのバスアクセスが2回発生します。\
-アクセスの順序や途中でフォルトした場合の動作は[raw pointerアクセス仕様](../../../../specs/ond/targets/kagura-v1/machine.md#6-raw-pointer-access)に定められています。
+Kaguraのアクセス幅と順序は[Data Layout](../../../../specs/ond/targets/kagura-v1/machine.md#5-data-layout)を参照してください。
 
 共通manifestとcompile/linkは[最初のプログラム](../../getting-started/first-program.md)、pointer accessの条件は[型仕様](../../../../specs/ond/language/v1/types.md#nilとpointer)を参照してください。

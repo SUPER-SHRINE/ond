@@ -130,7 +130,7 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
                 visit(value);
             }
         }
-        InstructionKind::Constant(_) => {}
+        InstructionKind::Constant(_) | InstructionKind::LocalStorageLive(_) => {}
         InstructionKind::Unary { operand, .. } | InstructionKind::Cast { value: operand, .. } => {
             visit(operand);
         }

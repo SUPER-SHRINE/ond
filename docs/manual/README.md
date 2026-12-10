@@ -39,7 +39,7 @@
 - 制御フロー: [if](language-tour/control-flow/if.md)、[for](language-tour/control-flow/for.md)、[break](language-tour/control-flow/break.md)、[continue](language-tour/control-flow/continue.md)、[defer](language-tour/control-flow/defer.md)、[trap](language-tour/control-flow/trap.md)
 - 関数: [宣言](language-tour/functions/declarations.md)、[呼び出し](language-tour/functions/calls.md)、[return](language-tour/functions/return.md)、[複数戻り値](language-tour/functions/multiple-results.md)、[関数型](language-tour/functions/types.md)、[関数ポインター](language-tour/functions/pointers.md)、[メソッド](language-tour/functions/methods.md)
 - データ構造: [配列](language-tour/data/arrays.md)、[struct](language-tour/data/structs.md)、[field access](language-tour/data/field-access.md)、[index access](language-tour/data/index-access.md)
-- メモリ: [pointer型](language-tour/memory/pointers.md)、[address-of &](language-tour/memory/address-of.md)、[dereference *](language-tour/memory/dereference.md)、[alloc](language-tour/memory/alloc.md)、[new](language-tour/memory/new.md)、[free](language-tour/memory/free.md)
+- メモリ: [pointer型](language-tour/memory/pointers.md)、[address-of &](language-tour/memory/address-of.md)、[dereference *](language-tour/memory/dereference.md)
 - 組み込み: [len](language-tour/builtins/len.md)、[sizeof](language-tour/builtins/sizeof.md)、[alignof](language-tour/builtins/alignof.md)、[thisFile](language-tour/builtins/this-file.md)、[thisLine](language-tour/builtins/this-line.md)
 - パッケージ: [package](language-tour/packages/package.md)、[import](language-tour/packages/import.md)、[scope](language-tour/packages/scope.md)、[visibility](language-tour/packages/visibility.md)
 - 構成: [role](language-tour/configuration/roles.md)

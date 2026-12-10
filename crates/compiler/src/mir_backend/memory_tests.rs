@@ -18,7 +18,7 @@ fn pointer_locals_narrow_accesses_and_offsets_execute() {
         (-123i32) as u32,
     );
     run(
-        "func calc() -> u32 { var a = [3]u16{10,20,30}; var p = &a[0]; p[1] = 500; return a[0] as u32 + a[1] as u32 + p[2] as u32 }",
+        "func calc() -> u32 { var a = [3]u16{10,20,30}; var p = &a; p[1] = 500; return a[0] as u32 + a[1] as u32 + p[2] as u32 }",
         "calc()",
         540,
     );
@@ -37,17 +37,17 @@ fn pointer_locals_narrow_accesses_and_offsets_execute() {
 #[test]
 fn natural_struct_layout_nested_arrays_and_byte_literals_execute() {
     run(
-        "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var a:[2]S; a[1].b=1234; var p=&a[0]; var q=&a[1]; return (q as u32 - p as u32)*10000 + a[1].b as u32 }",
+        "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var a:[2]S; a[1].b=1234; var p=&a[0]; var q=&a[1]; if p==q { return 0 }; return sizeof(S)*10000 + q.b as u32 }",
         "calc()",
         61234,
     );
     run(
-        "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var s:S; return (((&s.b) as u32)-((&s.a) as u32))*10+(((&s.c) as u32)-((&s.a) as u32)) }",
+        "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var s:S; var b=&s.b; var c=&s.c; *b=2; *c=4; return s.b as u32*10+s.c as u32 }",
         "calc()",
         24,
     );
     run(
-        "func calc() -> u32 { var text = \"abc\"; var p=&text[0]; p[1]=90; return text[0] as u32 + text[1] as u32 + text[2] as u32 }",
+        "func calc() -> u32 { var text = \"abc\"; var p=&text; p[1]=90; return text[0] as u32 + text[1] as u32 + text[2] as u32 }",
         "calc()",
         286,
     );
@@ -152,7 +152,7 @@ fn zero_size_storage_is_non_nil_and_layout_remains_zero() {
 #[test]
 fn bounds_fault_precedes_destination_write() {
     let f = Fixture::new(
-        "package main\nfunc set(i:u32){var a=[2]u8{1,2};a[i]=99;*(4294934608 as u32 as *u32) = 123}\nfunc main(){set(2)}",
+        "package main\nfunc set(i:u32){ unsafe { var a=[2]u8{1,2};a[i]=99;*(4294934608 as u32 as raw *u32) = 123 } }\nfunc main(){set(2)}",
     );
     let bytes = crate::test_support::compile_image(&f.0).unwrap();
     let (mut cpu, mut bus, _) = machine(&bytes);
@@ -258,7 +258,7 @@ fn signed_array_indices_trap_with_u32_max_zero_size_length() {
 fn assignment_bounds_check_follows_rhs_effects() {
     for index in ["2", "-1"] {
         let f = Fixture::new(&format!(
-            "package main\nfunc rhs()->u32{{*(4294934608 as u32 as *u32)=123;return 99}}\nfunc main(){{var a:[2]u32;var i:i32={index};a[i]=rhs()}}"
+            "package main\nfunc rhs()->u32{{ unsafe {{ *(4294934608 as u32 as raw *u32)=123;return 99 }} }}\nfunc main(){{var a:[2]u32;var i:i32={index};a[i]=rhs()}}"
         ));
         let image = crate::test_support::compile_image(&f.0).unwrap();
         let (mut bus, _) = assignment_fault(&image);
@@ -269,7 +269,7 @@ fn assignment_bounds_check_follows_rhs_effects() {
 #[test]
 fn assignment_bounds_check_preserves_earlier_stores() {
     let f = Fixture::new(
-        "package main\nvar A:[2]u32\nvar Later:u32\nfunc rhs()->u32{*(4294934608 as u32 as *u32)=123;return 99}\nfunc main(){var i:u32=2;A[0],A[i],Later=7,rhs(),8}",
+        "package main\nvar A:[2]u32\nvar Later:u32\nfunc rhs()->u32{ unsafe { *(4294934608 as u32 as raw *u32)=123;return 99 } }\nfunc main(){var i:u32=2;A[0],A[i],Later=7,rhs(),8}",
     );
     let image = crate::test_support::compile_image(&f.0).unwrap();
     let (mut bus, _) = assignment_fault(&image);
@@ -281,7 +281,7 @@ fn assignment_bounds_check_preserves_earlier_stores() {
 #[test]
 fn assignment_bounds_check_follows_all_lhs_operands_and_rhs_values() {
     let f = Fixture::new(
-        "package main\nvar Trace:u32\nvar A:[2]u32\nfunc index(tag:u32,i:u32)->u32{Trace=Trace*10+tag;return i}\nfunc pointer()->*u32{Trace=Trace*10+2;return &A[0]}\nfunc rhs(tag:u32)->u32{Trace=Trace*10+tag;*(4294934608 as u32 as *u32)=Trace;return tag}\nfunc main(){A[index(1,2)],*pointer()=rhs(3),rhs(4)}",
+        "package main\nvar Trace:u32\nvar A:[2]u32\nfunc index(tag:u32,i:u32)->u32{Trace=Trace*10+tag;return i}\nfunc pointer()->*u32{Trace=Trace*10+2;return &A[0]}\nfunc rhs(tag:u32)->u32{ unsafe { Trace=Trace*10+tag;*(4294934608 as u32 as raw *u32)=Trace;return tag } }\nfunc main(){A[index(1,2)],*pointer()=rhs(3),rhs(4)}",
     );
     let image = crate::test_support::compile_image(&f.0).unwrap();
     let (mut bus, _) = assignment_fault(&image);
@@ -293,7 +293,7 @@ fn assignment_bounds_check_follows_all_lhs_operands_and_rhs_values() {
 fn assignment_bounds_check_defers_nested_destination_projections() {
     for (outer, inner) in [(2, 1), (1, 2)] {
         let f = Fixture::new(&format!(
-            "package main\ntype S struct{{values:[2]u32}}\nvar Trace:u32\nfunc index(tag:u32,i:u32)->u32{{Trace=Trace*10+tag;return i}}\nfunc rhs()->u32{{Trace=Trace*10+3;*(4294934608 as u32 as *u32)=Trace;return 99}}\nfunc main(){{var a:[2]S;a[index(1,{outer})].values[index(2,{inner})]=rhs()}}"
+            "package main\ntype S struct{{values:[2]u32}}\nvar Trace:u32\nfunc index(tag:u32,i:u32)->u32{{Trace=Trace*10+tag;return i}}\nfunc rhs()->u32{{ unsafe {{ Trace=Trace*10+3;*(4294934608 as u32 as raw *u32)=Trace;return 99 }} }}\nfunc main(){{var a:[2]S;a[index(1,{outer})].values[index(2,{inner})]=rhs()}}"
         ));
         let image = crate::test_support::compile_image(&f.0).unwrap();
         let (mut bus, _) = assignment_fault(&image);
@@ -304,7 +304,7 @@ fn assignment_bounds_check_defers_nested_destination_projections() {
 #[test]
 fn assignment_bounds_check_precedes_rhs_for_compound_assignment() {
     let f = Fixture::new(
-        "package main\nfunc rhs()->u32{*(4294934608 as u32 as *u32)=123;return 99}\nfunc main(){var a:[2]u32;var i:u32=2;a[i]+=rhs()}",
+        "package main\nfunc rhs()->u32{ unsafe { *(4294934608 as u32 as raw *u32)=123;return 99 } }\nfunc main(){var a:[2]u32;var i:u32=2;a[i]+=rhs()}",
     );
     let image = crate::test_support::compile_image(&f.0).unwrap();
     let (mut bus, _) = assignment_fault(&image);
@@ -320,7 +320,7 @@ fn assignment_bounds_check_remains_immediate_in_lhs_operand_reads() {
         "var a:[2]u32;var i:u32=2;a[0],a[1]=a[i],rhs()",
     ] {
         let f = Fixture::new(&format!(
-            "package main\nfunc rhs()->u32{{*(4294934608 as u32 as *u32)=123;return 99}}\nfunc main(){{{body}}}"
+            "package main\nfunc rhs()->u32{{ unsafe {{ *(4294934608 as u32 as raw *u32)=123;return 99 }} }}\nfunc main(){{{body}}}"
         ));
         let image = crate::test_support::compile_image(&f.0).unwrap();
         let (mut bus, _) = assignment_fault(&image);
@@ -396,8 +396,8 @@ fn layout_and_abi_have_independent_fixed_expectations() {
         ]
     );
     assert_eq!(plan.stack_bytes, 8);
-    assert_eq!(plan.return_offsets, vec![0, 4, 8]);
-    assert_eq!(plan.return_bytes, 12);
+    assert_eq!(plan.return_offsets, vec![0, 1, 4]);
+    assert_eq!(plan.return_bytes, 6);
     let byte = types.intern(
         mir::TypeKind::Array {
             length: 1,
@@ -414,8 +414,8 @@ fn layout_and_abi_have_independent_fixed_expectations() {
         span,
     )
     .unwrap();
-    assert_eq!(plan.return_offsets, vec![0, 1, 6, 12]);
-    assert_eq!(plan.return_bytes, 16);
+    assert_eq!(plan.return_offsets, vec![0, 1, 2, 4]);
+    assert_eq!(plan.return_bytes, 8);
     let huge = types.intern(
         mir::TypeKind::Array {
             length: u32::MAX,
@@ -434,7 +434,7 @@ fn layout_and_abi_have_independent_fixed_expectations() {
     );
     let p = f.core();
     let main = &p.packages[0].functions[0];
-    for (name, size, align, fields) in [("s", 6, 2, vec![0, 2, 4]), ("n", 8, 4, vec![0, 4])] {
+    for (name, size, align, fields) in [("s", 6, 2, vec![0, 2, 4]), ("n", 12, 4, vec![0, 4])] {
         let l = main
             .locals
             .iter()
@@ -448,7 +448,7 @@ fn layout_and_abi_have_independent_fixed_expectations() {
 #[test]
 fn compound_index_reference_receiver_checks_bounds_before_rhs() {
     let f = Fixture::new(
-        "package main\ntype N struct{Value:u32}\noperator(n:*N)+(v:u32)->N{return *n}\nfunc rhs()->u32{*(4294934608 as u32 as *u32)=123;return 1}\nfunc main(){var a:[1]N;var i:u32=1;a[i]+=rhs()}",
+        "package main\ntype N struct{Value:u32}\noperator(n:*N)+(v:u32)->N{return *n}\nfunc rhs()->u32{ unsafe { *(4294934608 as u32 as raw *u32)=123;return 1 } }\nfunc main(){var a:[1]N;var i:u32=1;a[i]+=rhs()}",
     );
     let image = crate::test_support::compile_image(&f.0).unwrap();
     let (mut bus, _) = assignment_fault(&image);

@@ -44,7 +44,7 @@ fn runtime_global_initializers_are_rejected() {
     for declaration in [
         "var Value = make()",
         "var A = 1\nvar B = A",
-        "var Value = new(i32)",
+        "var Value = &[1]u8{}",
         "var A, B = pair()",
     ] {
         let source = format!(

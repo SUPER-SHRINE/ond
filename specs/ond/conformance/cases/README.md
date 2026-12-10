@@ -81,7 +81,8 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [字句](./lexical-observations.md)
 - [言語回帰の外部観測](./regression-observations.md)
 - [Kagura回帰の外部観測](./kagura-regression-observations.md)
-- [Stackとstartup storageの外部観測](./memory-placement.md)
+- [Managed storageの生存期間](./memory-placement.md)
+- [Managed reference](./managed-reference.md)
 - [cacheとlink](./build-observations.md)
 - [Roleの設定・選択・可視性・補完・cache](./roles.md)
 

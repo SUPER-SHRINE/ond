@@ -264,9 +264,9 @@ fn non_call_expression_statements_and_missing_separators_are_rejected() {
             "true",
         ),
         (
-            "new(i32)",
+            "&[1]u8{}",
             "expression statement must be a function call",
-            "new(i32)",
+            "&[1]u8{}",
         ),
         (
             "f() + 1",

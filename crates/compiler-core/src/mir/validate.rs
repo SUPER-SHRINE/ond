@@ -306,6 +306,15 @@ impl Validator<'_> {
                 self.value_type(block, *value);
                 self.expect_result_type(block, instruction, 0, to);
             }
+            InstructionKind::LocalStorageLive(local) => {
+                self.expect_results(block, instruction, 0);
+                if self.local(*local).is_none_or(|local| !local.address_taken) {
+                    self.error(
+                        Some(block),
+                        "storage_live requires an address-taken local".into(),
+                    );
+                }
+            }
             InstructionKind::AddressOf(place) => {
                 self.expect_results(block, instruction, 1);
                 self.validate_place(block, place);

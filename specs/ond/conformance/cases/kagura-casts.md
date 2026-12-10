@@ -18,7 +18,7 @@ sourceのTYPEは表のsource整数型または変換先整数型とし、[bit転
 ```ond
 package main
 BITS_FUNCTIONS
-func main(){var address:u32=536870912;var input=address as *u32;var a=(*input) as TYPE;*(536871168 as u32 as *u32)=bits(a as f32)}
+func main(){unsafe{var address:u32=536870912;var input=address as raw *u32;var a=(*input) as TYPE;*(536871168 as u32 as raw *u32)=bits(a as f32)}}
 ```
 
 f32から整数は次のtemplateを使う。\
@@ -27,7 +27,7 @@ BITS_FUNCTIONSは上記2関数の宣言で置換し、命令上限は両方向�
 ```ond
 package main
 BITS_FUNCTIONS
-func main(){var address:u32=536870912;var input=address as *u32;var a=frombits(*input);var p=536871168 as *TYPE;*p=a as TYPE}
+func main(){unsafe{var address:u32=536870912;var input=address as raw *u32;var a=frombits(*input);var p=536871168 as raw *TYPE;*p=a as TYPE}}
 ```
 
 | Case ID | source型 | 変換先型 | INPUT word | 期待OUTPUT word | 期待停止 |
@@ -137,7 +137,7 @@ RAMは`[0x1000,0x11000)`をmapし、初期SPは`0x11000`とする。
 ```ond
 package main
 func roundtrip(x:TYPE)->TYPE{return (x as f32) as TYPE}
-func main(){var x=(*(536870912 as u32 as *u32)) as TYPE;*(536871168 as u32 as *u32)=roundtrip(x) as u32}
+func main(){unsafe{var x=(*(536870912 as u32 as raw *u32)) as TYPE;*(536871168 as u32 as raw *u32)=roundtrip(x) as u32}}
 ```
 
 表の`TYPE`で3箇所の型名と`main`の変換先型を置換する。\

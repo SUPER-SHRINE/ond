@@ -82,7 +82,7 @@ fn link01_call_opcode_reject() {
 #[test]
 fn link01_ram_end_align() {
     let (o, mut p) = fixture();
-    p.memory_size = 65540;
+    p.memory_size = 65538;
     assert!(link_objects(&[o], &p).is_err(), "LINK-01.ram-end-align");
 }
 #[test]

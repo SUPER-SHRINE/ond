@@ -48,13 +48,13 @@ func main(){}
 ## Indexの独立したread/write解決
 <!-- ond-spec-id: conformance/operator-contracts/mixed-index -->
 
-各入力はmain.ond全文とし、要件EVAL-02/OP-01、定義元は[compound代入](../../language/v1/statements.md#静的成立条件)である。各呼出しはMemoryVmのfresh状態を使い、raw pointerによるstorage読取りを通常のbuiltinアクセスとして行う。
+各入力はmain.ond全文とし、要件EVAL-02/OP-01、定義元は[compound代入](../../language/v1/statements.md#静的成立条件)である。各呼出しはMemoryVmのfresh状態を使い、custom parameter型と異なる整数型のindexを使い、storageへのbuiltinアクセスを選ぶ。
 
 | Case ID | main.ond全文 | 操作・期待 |
 | --- | --- | --- |
-| EVAL-02.custom-read-builtin-write | <code>package main<br>type Buffer [1]u32<br>var Trace:u32<br>operator (self:*Buffer) [](i:u32)-&gt;u32{Trace=Trace*10+1;return 100}<br>func rhs()-&gt;u32{Trace=Trace*10+2;return 1}<br>func observe(i:u32)-&gt;(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,((&amp;b) as u32 as *u32)[0]}<br>func main(){}<br></code> | main.observe([0]) -> [12,101] |
-| EVAL-02.custom-read-write-bounds | <code>package main<br>type Buffer [1]u32<br>var Trace:u32<br>operator (self:*Buffer) [](i:u32)-&gt;u32{Trace=Trace*10+1;return 100}<br>func rhs()-&gt;u32{Trace=Trace*10+2;return 1}<br>func observe(i:u32)-&gt;(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,((&amp;b) as u32 as *u32)[0]}<br>func main(){}<br></code> | main.observe([1]) -> bounds fault、完了済みTrace=12 |
-| EVAL-02.builtin-read-custom-write | <code>package main<br>type Buffer [1]u32<br>var Trace:u32<br>operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(self as u32 as *u32)[i]=value+10}<br>func rhs()-&gt;u32{Trace=Trace*10+1;return 1}<br>func observe()-&gt;(u32,u32){var b:Buffer;((&amp;b) as u32 as *u32)[0]=7;b[0]+=rhs();return Trace,((&amp;b) as u32 as *u32)[0]}<br>func main(){}<br></code> | main.observe([]) -> [12,18] |
+| EVAL-02.custom-read-builtin-write | <code>package main<br>type Buffer [1]u32<br>var Trace:u32<br>operator (self:*Buffer) [](i:u32)-&gt;u32{Trace=Trace*10+1;return 100}<br>func rhs()-&gt;u32{Trace=Trace*10+2;return 1}<br>func observe(i:u32)-&gt;(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,b[0 as i32]}<br>func main(){}<br></code> | main.observe([0]) -> [12,101] |
+| EVAL-02.custom-read-write-bounds | <code>package main<br>type Buffer [1]u32<br>var Trace:u32<br>operator (self:*Buffer) [](i:u32)-&gt;u32{Trace=Trace*10+1;return 100}<br>func rhs()-&gt;u32{Trace=Trace*10+2;return 1}<br>func observe(i:u32)-&gt;(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,b[0 as i32]}<br>func main(){}<br></code> | main.observe([1]) -> bounds fault、完了済みTrace=12 |
+| EVAL-02.builtin-read-custom-write | <code>package main<br>type Buffer [1]u32<br>var Trace:u32<br>operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(*self)[i as i32]=value+10}<br>func rhs()-&gt;u32{Trace=Trace*10+1;return 1}<br>func observe()-&gt;(u32,u32){var b:Buffer;b[0 as i32]=7;b[0]+=rhs();return Trace,b[0 as i32]}<br>func main(){}<br></code> | main.observe([]) -> [12,18] |
 
 次のtemplateは同じ未注釈indexへ複数customの文脈が課される境界を表す。INDEXを行ごとに置換し、各projectを独立に検査する。
 
@@ -62,8 +62,8 @@ func main(){}
 package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
-func observe()->u32{var b:Buffer;b[INDEX]+=1;return ((&b) as u32 as *u32)[0]}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as i32]=value+10}
+func observe()->u32{var b:Buffer;b[INDEX]+=1;return b[0 as i32]}
 func main(){}
 ```
 
@@ -79,9 +79,9 @@ manifestとMemoryVmのfresh状態は共通case契約に従い、要件は`OP-01`
 package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as i32]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[INDEX]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[INDEX]+=1;return b[0 as i32]}
 func main(){}
 ```
 

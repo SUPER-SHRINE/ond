@@ -23,9 +23,9 @@ pub fn scalar(
         Some(I32) => (4, true, false),
         Some(F32) => (4, false, false),
         Some(Q16) => (4, true, false),
-        Some(U64 | F64) => (8, false, false),
+        Some(U64 | F64 | Pointer(_)) => (8, false, false),
         Some(I64 | Q32) => (8, true, false),
-        Some(Pointer(_) | RawPointer(_) | Function(_)) => (4, false, false),
+        Some(RawPointer(_) | Function(_)) => (4, false, false),
         _ => {
             return Err(error(
                 span,
@@ -72,45 +72,40 @@ pub fn abi(
     let mut return_offsets = Vec::new();
     let mut return_bytes = 0;
     if memory {
+        let mut alignment = 1;
         for ty in &signature.returns {
             let d = data(types, *ty, span)?;
+            alignment = alignment.max(d.alignment);
             return_bytes = align(return_bytes, d.alignment, span)?;
             return_offsets.push(return_bytes);
             return_bytes = return_bytes
-                .checked_add(if aggregate(types, *ty) {
-                    d.size
-                } else {
-                    d.size.max(4)
-                })
+                .checked_add(d.size)
                 .ok_or_else(|| error(span, "return area overflow"))?;
         }
-        return_bytes = align(return_bytes, 4, span)?;
+        return_bytes = align(return_bytes, alignment, span)?;
     }
-    let word = |i: usize| {
-        if i < 6 {
-            Argument::Register(i as u8 + 1)
+    let mut registers = if memory { 2 } else { 1 };
+    let mut stack_bytes = 0u32;
+    let mut arguments = Vec::new();
+    for ty in &signature.parameters {
+        let count = words(types, *ty);
+        if registers + count <= 7 {
+            arguments.extend((registers..registers + count).map(|r| Argument::Register(r as u8)));
+            registers += count;
         } else {
-            Argument::Stack((i as u32 - 6) * 4)
+            registers = 7;
+            let end = stack_bytes
+                .checked_add(count * 4)
+                .ok_or_else(|| error(span, "argument area too large"))?;
+            arguments.extend((stack_bytes..end).step_by(4).map(Argument::Stack));
+            stack_bytes = end;
         }
-    };
-    let argument_words = signature.parameters.iter().try_fold(0usize, |n, ty| {
-        n.checked_add(words(types, *ty) as usize)
-            .ok_or_else(|| error(span, "argument area too large"))
-    })?;
-    let extra = (argument_words + usize::from(memory)).saturating_sub(6);
-    let bytes = u32::try_from(extra)
-        .ok()
-        .and_then(|n| n.checked_mul(4))
-        .and_then(|n| n.checked_add(7))
-        .map(|n| n & !7)
-        .ok_or_else(|| error(span, "argument area too large"))?;
+    }
     Ok(AbiPlan {
-        arguments: (0..argument_words)
-            .map(|i| word(i + usize::from(memory)))
-            .collect(),
-        stack_bytes: bytes,
+        arguments,
+        stack_bytes,
         result: (!memory && !signature.returns.is_empty()).then_some(1),
-        hidden: memory.then_some(word(0)),
+        hidden: memory.then_some(Argument::Register(1)),
         return_offsets,
         return_bytes,
     })
@@ -125,7 +120,13 @@ pub struct DataLayout {
 pub(super) fn words(types: &mir::TypeTable, ty: mir::TypeId) -> u32 {
     if matches!(
         types.underlying_kind(ty),
-        Some(mir::TypeKind::U64 | mir::TypeKind::I64 | mir::TypeKind::F64 | mir::TypeKind::Q32)
+        Some(
+            mir::TypeKind::U64
+                | mir::TypeKind::I64
+                | mir::TypeKind::F64
+                | mir::TypeKind::Q32
+                | mir::TypeKind::Pointer(_)
+        )
     ) {
         2
     } else {

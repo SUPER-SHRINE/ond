@@ -404,7 +404,8 @@ fn serialized_packages_link_identically_to_full_codegen_without_runtime_initiali
         cache::encode(&first).unwrap(),
         cache::encode(&second).unwrap()
     );
-    let full = ond_compiler_core::compile_project(&f.0).unwrap();
+    let loaded = crate::input::load(&f.request()).unwrap();
+    let (full, _) = ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
     let metadata = ond_compiler::program::ProgramMetadata::from_mir(&full.mir).unwrap();
     assert_eq!(cold.manifest.program.initializers, metadata.initializers);
     let mut objects = vec![ond_compiler::program::program_startup(

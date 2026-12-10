@@ -20,7 +20,6 @@
 <!-- ond-spec-id: language/v1-expressions-conditions -->
 
 - `Index`の角括弧内は式として検査する。`callbacks[index]()`はindex accessで得た値を呼び出す。
-- `AllocExpr`の角括弧内は型として検査し、引数と結果には[allocの成立条件](./builtins.md#2-alloc)を適用する。
 
 ## 文
 <!-- ond-spec-id: language/v1-statements-conditions -->
@@ -30,7 +29,7 @@
 - defer blockの制御構文は[defer規則](./statements.md#defer)に従う
 - `ExpressionStmt`はcall expressionで構成し、それ以外の単独式はcompile errorとなる
 - `TrapStmt`のoperandは[builtin trapの成立条件](./builtins.md#8-trap)に従う
-- `UnsafeStmt`は通常のlexical blockを開始し、`unsafe`内だけでraw pointer操作とinline assemblyを許可する
+- `UnsafeStmt`は通常のlexical blockを開始する。`unsafe`内だけでraw pointer操作とinline assemblyを許可する
 - `AsmStmt`は`unsafe`内に置き、[inline assembly](./inline-assembly.md)の構文、名前解決、型、評価、出力代入に従う
 - `for init; cond; post {}` の `init` と `post` に使えるのは `SimpleStmt` のうち `ExpressionStmt`、`Assignment`、`IncDecStmt`、`ShortVarDecl` である
   - 空欄は省略を表す
@@ -38,7 +37,7 @@
 - 文法上 `Expression` は任意の式を許すが、型検査で `if` と条件付き `for` の条件は `bool` に制限する
 - multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、`ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
-- assignmentの左辺は`_`、書き込み可能な変数・参照外し・builtin配列/raw pointerのindex・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
+- assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するbuiltin index・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
 - 代入の評価順、書込み時のbounds check、および各段階のfault動作は[実行時動作](./runtime-behavior.md#代入評価)に従う。
 - custom setterのreceiver、index、valueの型は選択済み`[]=`宣言へ完全一致することを成立条件とする
 
@@ -48,7 +47,7 @@ getterは[operator解決](./expressions.md#user-defined-operator)で選んだind
 - compound assignmentの左辺は`_`以外の代入先1個、右辺は式1個とし、実行順は[実行時動作](./runtime-behavior.md#代入評価)に従う
   - 対応二項演算の結果型は通常storageの型と完全一致することを要求する
   - getter、二項演算、setterがすべて静的に成立し、二項演算結果型がsetterの要求するvalue型と完全一致することを要求する
-  - builtin setterのvalue型は配列/raw pointerの要素型とする
+  - builtin setterのvalue型は対象storageの要素型とする
 - index式の型は[operatorの型決定順](./expressions.md#user-defined-operator)で確定し、単純代入ではsetter、compoundではgetterとsetterへ同じindex値を適用する
   - 残る未確定のliteralとliteralからなる式には、必要なcustom parameter文脈を照合する
 - `++`と`--`は後置statementの構文である
@@ -68,9 +67,9 @@ RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従�
 ## 型
 <!-- ond-spec-id: language/v1-types-conditions -->
 
-- `raw *T`は`*T`と別の型constructorであり、`raw`は型構文内でのみraw pointer型を導入するcontextual keywordである。両者は異なる型で、相互の暗黙変換をしない
-- raw pointer型への変換、dereference、index load/storeは`unsafe` block内に限る。raw pointer値の宣言、copy、引数渡し、返却、保存はblock外でも許可する。raw pointerの比較演算は定義しない
-- raw pointerの`*p`と`p[i]`は要素型scalar accessに限る。`&*p`および`&p[i]`は不成立
+- `raw`は`raw *T`の型構文でraw pointer型を導入するcontextual keywordとし、他の位置では通常のidentifierとする
+- raw pointerを含む明示変換、参照外し、builtin index load/storeは`unsafe` block内に限る。raw pointer値の宣言、copy、引数渡し、返却、保存はblock外でも許可する。raw pointerの比較演算は定義しない
+- builtin raw pointer indexは型`u32`のindexを要求する
 - raw pointerを含む明示`as`変換は、`u32`と`raw *T`の間、および同じ`raw *T`をunderlying型とする型の間で成立する。変換はaddressを保つ。unsuffixed integer literalは変換元文脈の`u32`として解釈する
 - builtin raw dereference/indexは`bool`、幅32bit以下の整数、`f32`、`q16`、およびそれらをunderlying型とするdefined typeに限る
 - `NamedType` と `QualifiedIdent` は type 名としても value 名としても文脈で解釈する
@@ -90,14 +89,17 @@ const適格性は式全体を検査し、通常callを含むconst initializerは
 v1 は次の式を持つ。
 
 - 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、struct の literal
-- 関数 call、method call、配列 index、raw pointer index、struct field access
-- addressable な変数、配列要素、struct field に対する `&value` と、`*pointer` による参照外し
+- 関数 call、method call、配列と配列へのmanaged referenceのindex、raw pointer index、struct field access
+- `&value`はaddressableな型`T`のstorageを対象とし、結果型を`*T`とする
+  - addressableなstorageには変数、managed referenceの指し先、addressableな配列の要素とstruct fieldを含む
+  - `&T{...}`では型`T`のcomposite literalを対象とし、結果型を`*T`とする
+- `*p`はmanaged referenceまたは[型の条件](#型)を満たすraw pointerの参照外しとし、結果型はその参照先の型とする
 - integer の単項 `+`, `-`, `^`
 - 浮動小数点型、固定小数点型の単項 `+`, `-`
 - integer の `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `&^`, `<<`, `>>`
 - 浮動小数点型の `+`, `-`, `*`, `/`
 - 固定小数点型の `+`, `-`, `*`, `/`, `%`
-- 同じ integer 型、`bool`、同じlegacy `*T`型、同じ function pointer 型に対する `==`, `!=`
+- 同じ integer 型、`bool`、同一のmanaged reference型、同じ function pointer 型に対する `==`, `!=`
 - 同じ浮動小数点型または同じ固定小数点型に対する `==`, `!=`, `<`, `<=`, `>`, `>=`
 - integer に対する `<`, `<=`, `>`, `>=`
 - `bool` に対する `!`, `&&`, `||`

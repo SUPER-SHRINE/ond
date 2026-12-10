@@ -52,8 +52,7 @@ fn scalar_compound_assignment_applies_custom_priority_and_result_type() {
 
 #[test]
 fn custom_setter_cannot_assign_through_a_constant_root() {
-    let prefix =
-        "package main\ntype B [1]u32\noperator(b:*B) []=(i:u32,x:u32){(b as u32 as *u32)[i]=x}\n";
+    let prefix = "package main\ntype B [1]u32\noperator(b:*B) []=(i:u32,x:u32){(*b)[i as u64]=x}\n";
     assert!(
         test_support::compile(
             &format!("{prefix}const X=B{{1}}\nfunc main(){{X[0]=9}}\n"),
@@ -183,7 +182,7 @@ fn builtin_index_does_not_take_context_from_inapplicable_setter() {
 
 #[test]
 fn compound_index_literal_is_checked_only_in_final_context() {
-    test_support::compile("package main\ntype B *u32\noperator(b:B) []=(i:u32,v:u32){}\nfunc main(){var b:B;b[2147483648]+=1}\n",None).expect("u32 context accepts a literal beyond i32");
+    test_support::compile("package main\ntype B [1]u32\noperator(b:*B) [](i:u32)->u32{return 0}\noperator(b:*B) []=(i:u32,v:u32){}\nfunc main(){var b:B;b[2147483648]+=1}\n",None).expect("u32 context accepts a literal beyond i32");
     let source = "package main\ntype B [1]u32\noperator(b:*B) []=(i:u32,v:u32){}\nfunc main(){var b:B;b[2147483648]+=1}\n";
     let error = test_support::compile(source, None).unwrap_err();
     assert!(
@@ -193,7 +192,7 @@ fn compound_index_literal_is_checked_only_in_final_context() {
     let source = "package main\ntype B *u32\noperator(b:B) []=(i:u8,v:u32){}\nfunc main(){var b:B;b[0]+=1}\n";
     assert!(
         test_support::compile(source, None).is_err(),
-        "builtin pointer read requires u32 even with custom setter"
+        "scalar managed pointers have no builtin index operation"
     );
 }
 
@@ -241,7 +240,7 @@ fn indexed_float_updates_use_the_selected_numeric_one() {
     for body in [
         "var a:[1]f32;a[0]++;a[0]--",
         "var a:[1]F;a[0]++;a[0]--",
-        "var a:[1]f32;var p:*f32=&a[0];p[0]++;p[0]--",
+        "var a:[1]f32;var p:*[1]f32=&a;p[0]++;p[0]--",
     ] {
         test_support::compile(
             &format!("package main\ntype F f32\nfunc main(){{{body}}}\n"),

@@ -7,7 +7,8 @@ package main
 
 func main() {
     var sourcePath: *u8 = thisFile()
-    _ = sourcePath
+    var firstByte = *sourcePath
+    _ = firstByte
 }
 ```
 

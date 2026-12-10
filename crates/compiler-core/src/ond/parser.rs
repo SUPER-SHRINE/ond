@@ -694,18 +694,6 @@ impl Parser {
                 }
                 TokenKind::LBracket => {
                     let start = expr.span();
-                    // A grouped name is an ordinary expression followed by an index.
-                    if self.tokens[self.cursor - 1].kind == TokenKind::Identifier
-                        && matches!(&expr, ast::Expr::Name(path) if matches!(path.segments.as_slice(), [name] if name.name == "alloc"))
-                        && let Some(ty) = self.try_alloc_type()
-                    {
-                        let end = self.tokens[self.cursor - 1].span;
-                        expr = ast::Expr::AllocType {
-                            ty,
-                            span: join_spans(start, end),
-                        };
-                        continue;
-                    }
                     self.bump();
                     let index = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
                     let end = self.expect(TokenKind::RBracket, "`]`")?;
@@ -758,20 +746,6 @@ impl Parser {
         }
         let end = self.expect(TokenKind::RParen, "`)`")?;
         Ok((args, end))
-    }
-
-    fn try_alloc_type(&mut self) -> Option<ast::Type> {
-        let open = self.cursor;
-        self.bump();
-        if let Ok(ty) = self.parse_type()
-            && self.at(TokenKind::RBracket)
-            && self.peek_kind(1) == Some(TokenKind::LParen)
-        {
-            self.bump();
-            return Some(ty);
-        }
-        self.cursor = open;
-        None
     }
 
     fn parse_primary_expr(&mut self) -> Result<ast::Expr, Diagnostics> {
@@ -832,16 +806,6 @@ impl Parser {
                 let expr = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
                 self.expect(TokenKind::RParen, "`)`")?;
                 Ok(expr)
-            }
-            TokenKind::New => {
-                let start = self.bump().span;
-                self.expect(TokenKind::LParen, "`(`")?;
-                let ty = self.parse_type()?;
-                let end = self.expect(TokenKind::RParen, "`)`")?;
-                Ok(ast::Expr::New {
-                    span: join_spans(start, end),
-                    ty,
-                })
             }
             TokenKind::LBracket => {
                 let ty = self.parse_type()?;

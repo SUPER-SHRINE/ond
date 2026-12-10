@@ -166,22 +166,23 @@ fn type_length_contributes_only_to_type_shape() {
 }
 
 #[test]
-fn intrinsic_call_results_are_source_types_in_all_value_contexts() {
+fn managed_address_results_are_source_types_in_value_contexts() {
     let mut expected = vec![
         json!("U8"),
-        json!("U32"),
-        json!({"Pointer":"U8"}),
+        array(1, json!("U8")),
+        json!({"Pointer":array(1, json!("U8"))}),
+        json!({"Function":{"parameters":[{"Pointer":array(1, json!("U8"))}],"returns":[]}}),
         json!({"Function":{"parameters":[],"returns":[]}}),
     ];
     expected.sort_by_key(Value::to_string);
     for (label, body) in [
-        ("discard", "_=alloc[u8](1)"),
-        ("statement", "alloc[u8](1)"),
-        ("declaration", "var p=alloc[u8](1);_=p"),
+        ("discard", "_=&[1]u8{}"),
+        ("argument", "accept(&[1]u8{})"),
+        ("declaration", "var p=&[1]u8{};_=p"),
     ] {
         let g = generations(
-            &format!("generation-alloc-{label}"),
-            &format!("package main\nfunc main(){{{body}}}\n"),
+            &format!("generation-managed-address-{label}"),
+            &format!("package main\nfunc accept(p:*[1]u8){{}}\nfunc main(){{{body}}}\n"),
             None,
         )
         .remove("main")

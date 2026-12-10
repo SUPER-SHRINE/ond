@@ -263,8 +263,8 @@ impl Config {
             nonempty(role, "project.role")?;
         }
         let n = self.vm.ram_size;
-        if n <= 8 || n > SPACE || !n.is_multiple_of(8) {
-            return Err("ram_size は8より大きい2^32以下の8の倍数が必要です".into());
+        if n <= 8 || n > SPACE || !n.is_multiple_of(4) {
+            return Err("ram_size は8より大きい2^32以下の4の倍数が必要です".into());
         }
         let stack = self.vm.stack_size;
         if stack == 0 || stack >= n - 8 || !stack.is_multiple_of(4) {

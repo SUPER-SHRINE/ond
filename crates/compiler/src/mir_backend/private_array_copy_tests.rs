@@ -39,7 +39,8 @@ impl Comparison {
             &compiled.mir,
             &selected,
             Some((&compiled.loaded.sources, &paths)),
-            raw_induction::lower_without_private_array_copies,
+            &Default::default(),
+            function::lower_without_private_array_copies,
         )
         .unwrap();
         let before = runtime::supply_with_debug(raw.objects, raw.debug).unwrap();
@@ -97,7 +98,7 @@ impl Comparison {
         assert!(super::local_aggregate::LocalAggregates::new(types, f, &abi).is_none());
         let after = private_array_copy::Plan::new(types, f, &abi);
         (
-            [&before, &after].map(|p| Frame::new(f, types, &abi, p).unwrap()),
+            [&before, &after].map(|p| Frame::new(f, types, &abi, p, &Default::default()).unwrap()),
             after,
         )
     }
@@ -246,7 +247,7 @@ func calc(input: u32) -> u32 {{
     a[0] = 19
     {large}
 }}
-func main() {{ *({OUTPUT} as u32 as *u32) = calc(42) }}"#,
+func main() {{ unsafe {{  *({OUTPUT} as u32 as raw *u32) = calc(42)  }} }}"#,
         ));
         let ([base_frame, new_frame], plan) = comparison.frames(CALC);
         assert_eq!(plan.copies.len(), 3);
@@ -303,6 +304,8 @@ func main() {{ *({OUTPUT} as u32 as *u32) = calc(42) }}"#,
 fn private_array_copy_preserves_parallel_and_self_snapshots_and_typed_bits() {
     let comparison = Comparison::compile(&format!(
         r#"package main
+var WideInput:f64
+var WideOutput:f64
 func calc(input: bool) -> u32 {{
     var a: [5]bool
     var b: [5]bool
@@ -324,15 +327,13 @@ func wide(input: f64) -> f64 {{
     var second = first
     return second[1]
 }}
-func main() {{
-    *({} as u32 as *f32) = narrow(*({} as u32 as *f32))
-    *({} as u32 as *f64) = wide(*({} as u32 as *f64))
-    *({OUTPUT} as u32 as *u32) = calc(*({IO} as u32 as *bool))
-}}"#,
+func main() {{ unsafe {{
+    *({} as u32 as raw *f32) = narrow(*({} as u32 as raw *f32))
+    WideOutput = wide(WideInput)
+    *({OUTPUT} as u32 as raw *u32) = calc(*({IO} as u32 as raw *bool))
+ }} }}"#,
         IO + 16,
         IO + 4,
-        IO + 20,
-        IO + 8,
     ));
     for name in [CALC, "main.narrow", "main.wide"] {
         let ([before, after], plan) = comparison.frames(name);
@@ -350,13 +351,15 @@ func main() {{
             let (obs, mut bus) = run(&linked, |bus| {
                 bus.write8(IO, 0x80).unwrap();
                 bus.write32(IO + 4, narrow).unwrap();
-                bus.write32(IO + 8, low).unwrap();
-                bus.write32(IO + 12, high).unwrap();
+                let input = linked.image.symbols["main.WideInput"];
+                bus.write32(input, low).unwrap();
+                bus.write32(input + 4, high).unwrap();
             });
             assert_return(&linked, &obs, 42);
             assert_eq!(bus.read32(IO + 16).unwrap(), narrow);
-            assert_eq!(bus.read32(IO + 20).unwrap(), low);
-            assert_eq!(bus.read32(IO + 24).unwrap(), high);
+            let output = linked.image.symbols["main.WideOutput"];
+            assert_eq!(bus.read32(output).unwrap(), low);
+            assert_eq!(bus.read32(output + 4).unwrap(), high);
             // calc is the last call. Check the exact private destination bytes
             // left in its frame after the swap and self-copy.
             let address = obs.sp - debug_function(&linked, "main.main").frame_size - frame.size
@@ -378,7 +381,7 @@ func calc(index: u32) -> u32 {{
     a[0], a[index] = b, b
     return a[0][0] + a[1][0]
 }}
-func main() {{ *({OUTPUT} as u32 as *u32) = calc(*({IO} as u32 as *u32)) }}"#,
+func main() {{ unsafe {{  *({OUTPUT} as u32 as raw *u32) = calc(*({IO} as u32 as raw *u32))  }} }}"#,
     ));
     let (frames, _) = comparison.frames(CALC);
     let a = comparison.local(CALC, "a");
@@ -439,12 +442,12 @@ var First: [5]u32
 var Later: u32
 func index(tag: u32, i: u32) -> u32 {{ Trace = Trace * 10 + tag; return i }}
 func rhs(tag: u32, n: u32) -> [5]u32 {{ Trace = Trace * 10 + tag; return [5]u32{{n}} }}
-func calc(i: u32) {{
+func calc(i: u32) {{ unsafe {{
     var a: [2][5]u32
     First[index(1, 0)], a[index(2, i)], Later = 19, rhs(3, 21), index(4, 7)
-    *({OUTPUT} as u32 as *u32) = a[i][0]
-}}
-func main() {{ calc(*({IO} as u32 as *u32)) }}"#,
+    *({OUTPUT} as u32 as raw *u32) = a[i][0]
+ }} }}
+func main() {{ unsafe {{  calc(*({IO} as u32 as raw *u32))  }} }}"#,
     ));
     let (_, plan) = comparison.frames(CALC);
     assert!(plan.copies.is_empty());
@@ -474,31 +477,34 @@ func main() {{ calc(*({IO} as u32 as *u32)) }}"#,
 
 #[test]
 fn private_array_copy_retains_ordered_array_fault_sources() {
-    let comparison = Comparison::compile(&format!(
+    let comparison = Comparison::compile(
         r#"package main
-func calc(source: u32, destination: u32) {{
-    var p = source as *[3]u8
-    var q = destination as *[3]u8
-    *q = *p
-}}
-func main() {{ calc(*({} as u32 as *u32), *({} as u32 as *u32)) }}"#,
-        IO + 8,
-        IO + 12,
-    ));
+var Source: [3]u8
+var Destination: [3]u8
+func calc(source: *[3]u8, destination: *[3]u8) {
+    *destination = *source
+}
+func main() {
+    var p = &Source
+    var q = &Destination
+    unsafe { if *(536870912 as raw *u32) == 1 { p = nil } else { q = nil } }
+    calc(p, q)
+}"#,
+    );
     comparison.assert_unchanged();
     let linked = comparison.link(&comparison.codes[1], STACK);
-    for (source, destination, operation, observed) in [
-        (IO + 62, IO + 16, DebugOperation::MemoryRead, 0xaa),
-        (IO, IO + 63, DebugOperation::MemoryWrite, 11),
+    for (mode, operation) in [
+        (1, DebugOperation::MemoryRead),
+        (2, DebugOperation::MemoryWrite),
     ] {
+        let destination = linked.image.symbols["main.Destination"];
         let (obs, mut bus) = run(&linked, |bus| {
-            bus.write8(IO, 11).unwrap();
+            bus.write32(IO, mode).unwrap();
+            bus.write8(linked.image.symbols["main.Source"], 11).unwrap();
             bus.write8(destination, 0xaa).unwrap();
-            bus.write32(IO + 8, source).unwrap();
-            bus.write32(IO + 12, destination).unwrap();
         });
         let fault = obs.fault.unwrap();
-        assert_eq!(fault.code(), FaultCode::BusFault);
+        assert_eq!(fault.code(), FaultCode::InvalidInstruction);
         let pc = fault.faulting_pc();
         let range = linked
             .debug
@@ -509,6 +515,6 @@ func main() {{ calc(*({} as u32 as *u32), *({} as u32 as *u32)) }}"#,
         assert_eq!(range.operation, operation);
         assert_eq!(range.function, CALC);
         assert_eq!(range.source.as_ref().unwrap().line, 5);
-        assert_eq!(bus.read8(destination).unwrap(), observed);
+        assert_eq!(bus.read8(destination).unwrap(), 0xaa);
     }
 }

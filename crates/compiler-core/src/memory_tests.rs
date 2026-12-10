@@ -143,7 +143,7 @@ fn arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_not(
 func main() {}
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
 func text(i: i32) -> u8 { return "ab"[i]; }
-func raw(p: *u8, i: u32) -> u8 { return p[i]; }
+func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
 "#,
     );
     assert_eq!(execute(&c.mir, "main.array", &[1]).unwrap(), [0]);
@@ -187,9 +187,9 @@ fn memory_errors_have_source_locations() {
         ("var p = Point{1}", "struct literal requires named fields"),
         ("var p = Point{missing: 1}", "unknown struct field"),
         ("var p: Point\np.missing = 1", "unknown struct field"),
-        ("var p = &Point{x: 1}", "not supported"),
+        ("var p = &Point{x: 1}.x", "addressable expression"),
         ("var x = *1", "requires a pointer"),
-        ("var p: *u8\nvar i: i32\nvar x = p[i]", "type mismatch"),
+        ("var p: *u8\nvar i: i32\nvar x = p[i]", "pointer to array"),
         ("var x = len(1)", "requires an array"),
         ("var x = \"\\q\"", "invalid string escape"),
     ] {

@@ -48,6 +48,23 @@ Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targe
   - builtin配列getterのbounds checkは読取り時、builtin配列setterのbounds checkは書込み時に行う
 - 各代入段階でfaultした場合は後続段階を実行せず、完了済みwriteと他のeffectを保持して停止する
 
+## Managed reference
+<!-- ond-spec-id: expressions/managed-reference -->
+
+`&value`は対象のstorageを指す参照を返す。\
+配列要素・struct fieldの参照は、それを含むstorageと、その先頭から対象までのoffsetを保持する。\
+composite literalの参照取得は[メモリ管理](./execution.md#メモリ管理)に従う。
+
+`*p`の参照外しは、`p`が指すstorageを読み書きまたは参照取得の対象とする。\
+structへの参照のbuiltin selector `p.field`は`(*p).field`と同じ操作とする。\
+[operator解決](./expressions.md#user-defined-operator)がbuiltinを選んだとき、配列への参照`p: *[N]T`の`p[i]`は`(*p)[i]`と同じ操作とする。\
+その要素の読取り、代入、`&p[i]`による参照取得には[配列要素の条件](./types.md#配列とstruct)を適用する。\
+nilのmanaged referenceを参照外ししようとするとtrapで停止する。
+
+同一型のmanaged referenceの`==`は、両値がnilであるか、両値のbaseとoffsetがともに一致するときにtrueとなる。\
+参照先のsizeが0のときもbaseとoffsetを比較する。\
+`!=`は`==`の結果を反転する。
+
 ## Raw pointer access
 <!-- ond-spec-id: expressions/raw-pointer-access -->
 

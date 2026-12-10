@@ -843,7 +843,7 @@ mod tests {
 
     #[test]
     fn resolves_method_hover_for_an_inferred_receiver() {
-        let text = "package main\ntype List struct { length: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList() -> *List { return new(List) }\nfunc f() { l := NewList(); l.push(1) }\n";
+        let text = "package main\ntype List struct { length: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList() -> *List { return &List{} }\nfunc f() { l := NewList(); l.push(1) }\n";
 
         let method = hover_at(text, "push", 1).expect("method hover");
         assert!(
@@ -856,7 +856,7 @@ mod tests {
 
     #[test]
     fn resolves_imported_method_hover_for_an_inferred_receiver() {
-        let library_text = "package model\ntype Box struct {}\nfunc (box: *Box) Read() -> u32 { trap \"unused\" }\nfunc NewBox() -> *Box { return new(Box) }\n";
+        let library_text = "package model\ntype Box struct {}\nfunc (box: *Box) Read() -> u32 { trap \"unused\" }\nfunc NewBox() -> *Box { return &Box{} }\n";
         let usage_text =
             "package main\nimport \"model\"\nfunc f() { box := model.NewBox(); _ = box.Read() }\n";
         let mut sources = SourceDb::default();
@@ -953,7 +953,7 @@ mod tests {
 
     #[test]
     fn resolves_struct_field_hover_with_inferred_type() {
-        let text = "package main\ntype Box struct { value: u32 // stored value\n}\nfunc NewBox() -> *Box { return new(Box) }\nfunc f() { box := NewBox(); _ = box.value }\n";
+        let text = "package main\ntype Box struct { value: u32 // stored value\n}\nfunc NewBox() -> *Box { return &Box{} }\nfunc f() { box := NewBox(); _ = box.value }\n";
 
         let field = hover_at(text, "value", 2).expect("field hover");
         let value = field["contents"]["value"].as_str().unwrap();
@@ -963,7 +963,7 @@ mod tests {
 
     #[test]
     fn resolves_imported_struct_field_hover() {
-        let library_text = "package model\ntype Box struct { Value: u16 // exported value\n}\nfunc NewBox() -> *Box { return new(Box) }\n";
+        let library_text = "package model\ntype Box struct { Value: u16 // exported value\n}\nfunc NewBox() -> *Box { return &Box{} }\n";
         let usage_text =
             "package main\nimport \"model\"\nfunc f() { box := model.NewBox(); _ = box.Value }\n";
         let mut sources = SourceDb::default();
@@ -1001,7 +1001,7 @@ mod tests {
 
     #[test]
     fn displays_declared_and_inferred_local_variable_types() {
-        let text = "package main\ntype List struct {}\nfunc NewList() -> *List { return new(List) }\nfunc f(parameter: u16) { var explicit: u32; inferred := NewList(); _ = parameter; _ = explicit; _ = inferred }\n";
+        let text = "package main\ntype List struct {}\nfunc NewList() -> *List { return &List{} }\nfunc f(parameter: u16) { var explicit: u32; inferred := NewList(); _ = parameter; _ = explicit; _ = inferred }\n";
 
         let parameter = hover_at(text, "parameter", 1).expect("parameter type hover");
         assert!(

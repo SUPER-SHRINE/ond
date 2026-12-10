@@ -159,17 +159,17 @@ fn decode(text: &str) -> Vec<u8> {
 #[test]
 fn hash_01_fixed_binary_vectors() {
     let w = decode(
-        "4f4e4458 01000000 01000000 02000000 54000000 50000010 00010010 02000000 01000000 50000000 04000000 50000010 04000000 04000000 04000000 00000000 00000000 54000010 04000000 04000000 000000c0",
+        "4f4e4458 01000000 01000000 03000000 54000000 50000010 00010010 02000000 01000000 50000000 04000000 50000010 04000000 04000000 04000000 00000000 00000000 54000010 04000000 04000000 000000c0",
     );
     assert_eq!(
         hash(&w),
-        "60b94a75019b353ab0513651ce0283fb2aa6aa12db5d8624ac2d66d6ae254771"
+        "b454850edc195668b47d95d352891526d165e6f141519eedd98f4e4405bb614b"
     );
     let mut prefixed = vec![0; 4];
     prefixed.extend(w);
     assert_eq!(
         hash(&prefixed),
-        "52dbc6ef0dc4527d366ed2f7052529159e4eacd73062c2888863647d578f8fea"
+        "fa59511e57908d89741f6d41723b5ef47448cc7f4d59aec9ecb0626ae27d535a"
     );
 }
 #[test]
@@ -192,7 +192,7 @@ fn bin_03_all_startups_debug_sidecars_and_final_addresses() {
             "main.ond",
             "package main\nvar Counter:u32=3\nfunc main(){}\n",
         );
-        p.put("main_test.ond","package main\nimport \"app/dep\"\nfunc TestOne(){*(536871168 as u32 as *u32)=Counter+dep.Value()}\nfunc TestTwo(){*(536871168 as u32 as *u32)=Counter+1}\n");
+        p.put("main_test.ond","package main\nimport \"app/dep\"\nfunc TestOne(){var value=Counter+dep.Value(); unsafe {*(536871168 as raw *u32)=value}}\nfunc TestTwo(){unsafe {*(536871168 as raw *u32)=Counter+1}}\n");
         p.put(
             "dep/dep.ond",
             "package dep\nvar Seed:u32=7\nfunc Value()->u32{return Seed}\n",

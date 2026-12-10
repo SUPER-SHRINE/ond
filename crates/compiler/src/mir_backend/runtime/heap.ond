@@ -1,61 +1,191 @@
-// Included in runtime. Linker-owned heap state is passed explicitly by the backend.
-// Headers contain total block bytes (multiple of four) and bit 0 = allocated.
-func __ond_alloc(n:u32,base:u32,bottom:u32,state:u32)->u32 {
-    if n==0 || n>4294967288 { return 0 }
-    var need=((n+3)&4294967292)+4
-    var cursor=*(state as *u32)
-    if cursor==0 { cursor=base; *(state as *u32) = cursor }
-    var at=base
-    for at<cursor {
-        var header=*(at as *u32)
-        var size=header&4294967292
-        if (header&1)==0 && size>=need {
-            if size-need>=8 {
-                *(at as *u32) = need|1
-                *((at+need) as *u32) = size-need
-            } else { *(at as *u32) = size|1 }
-            return at+4
+// Compiler-owned exact non-moving collector. A block starts with size and flags,
+// followed by its descriptor address, then its payload. Free blocks only use size.
+func __gc_try(need:u32, descriptor:u32, state:u32) -> u32 {
+    unsafe {
+        var storage = state as raw *u32
+        var cursor = storage[0]
+        var at = storage[1]
+        var bottom = storage[2]
+        if cursor <= bottom && need <= bottom - cursor {
+            var block = cursor as raw *u32
+            block[0] = need | 1
+            block[1] = descriptor
+            storage[0] = cursor + need
+            return cursor + 8
         }
-        at=at+size
-    }
-    if cursor>bottom || need>bottom-cursor { return 0 }
-    *(cursor as *u32) = need|1
-    *(state as *u32) = cursor+need
-    return cursor+4
-}
-func __ond_free(p:u32,base:u32,state:u32) {
-    if p==0 { return }
-    var cursor=*(state as *u32)
-    var at=base
-    var prev:u32
-    for at<cursor {
-        var header=*(at as *u32)
-        var size=header&4294967292
-        if at+4==p {
-            *(at as *u32) = size
-            var next=at+size
-            if next<cursor {
-                var after=*(next as *u32)
-                if (after&1)==0 { size=size+(after&4294967292); *(at as *u32) = size }
+        for at < cursor {
+            var block = at as raw *u32
+            var header = block[0]
+            var size = header & 4294967292
+            if (header & 1) == 0 && size >= need {
+                if size - need >= 12 {
+                    *((at + need) as raw *u32) = size - need
+                    size = need
+                }
+                block[0] = size | 1
+                block[1] = descriptor
+                return at + 8
             }
-            if prev!=0 {
-                var before=*(prev as *u32)
-                if (before&1)==0 { size=size+(before&4294967292); at=prev; *(at as *u32) = size }
-            }
-            if at+size==cursor { *(state as *u32) = at }
-            return
+            at = at + size
         }
-        prev=at
-        at=at+size
+        return 0
     }
 }
-func __ond_new(n:u32,base:u32,bottom:u32,state:u32)->u32 {
-    var payload=n
-    if payload==0 { payload=1 }
-    var p=__ond_alloc(payload,base,bottom,state)
-    if p==0 { return 0 }
-    var bytes=p as *u8
-    var i:u32
-    for i<n { bytes[i]=0; i=i+1 }
-    return p
+
+func __gc_mark(base:u32, state:u32) -> bool {
+    unsafe {
+        var storage = state as raw *u32
+        if base < storage[1] || base >= storage[0] || base - storage[1] < 8 { return false }
+        var flags = (base - 8) as raw *u32
+        if (*flags & 3) != 1 { return false }
+        *flags = *flags | 2
+        return true
+    }
+}
+
+func __gc_trace(address:u32, descriptor:u32, state:u32) -> bool {
+    unsafe {
+        if descriptor == 0 { return __gc_mark(*(address as raw *u32), state) }
+        var layout = descriptor as raw *u32
+        if layout[0] == 1 { return __gc_mark(*(address as raw *u32), state) }
+        var count = layout[1]
+        var marked:bool
+        var i:u32
+        if layout[0] == 2 {
+            var step = layout[2]
+            var element = layout[3]
+            for i < count {
+                if __gc_trace(address + i * step, element, state) { marked = true }
+                i = i + 1
+            }
+        } else {
+            for i < count {
+                var field = 2 + i * 2
+                if __gc_trace(address + layout[field], layout[field + 1], state) { marked = true }
+                i = i + 1
+            }
+        }
+        return marked
+    }
+}
+
+func __gc_frame(directory:u32, pc:u32) -> u32 {
+    unsafe {
+        var tables = directory as raw *u32
+        var count = tables[1]
+        var i:u32
+        for i < count {
+            var table = tables[2 + i]
+            var packageTable = table as raw *u32
+            if packageTable[0] != 1 { trap "invalid GC package table version" }
+            var remaining = packageTable[2]
+            var address = table + 12 + packageTable[1] * 8
+            for remaining > 0 {
+                var site = address as raw *u32
+                if site[0] + 4 == pc { return address }
+                address = address + 16 + site[3] * 8
+                remaining = remaining - 1
+            }
+            i = i + 1
+        }
+        trap "GC safepoint is missing"
+    }
+}
+
+func __gc_roots(directory:u32, state:u32, sp:u32, pc:u32) {
+    unsafe {
+        var tables = directory as raw *u32
+        if tables[0] != 1 { trap "invalid GC directory version" }
+        var count = tables[1]
+        var i:u32
+        for i < count {
+            var table = tables[2 + i] as raw *u32
+            var remaining = table[1]
+            var root:u32 = 3
+            for remaining > 0 {
+                __gc_trace(table[root], table[root + 1], state)
+                root = root + 2
+                remaining = remaining - 1
+            }
+            i = i + 1
+        }
+        var fp = sp
+        var sitePC = pc
+        var top = (state as raw *u32)[3]
+        for fp < top {
+            var site = __gc_frame(directory, sitePC) as raw *u32
+            if site[1] > top - fp { trap "invalid GC stack frame" }
+            var rootCount = site[3]
+            var root:u32 = 4
+            for rootCount > 0 {
+                __gc_trace(fp + site[root], site[root + 1], state)
+                root = root + 2
+                rootCount = rootCount - 1
+            }
+            sitePC = *((fp + site[2]) as raw *u32)
+            fp = fp + site[1]
+        }
+    }
+}
+
+func __gc_collect(directory:u32, state:u32, sp:u32, pc:u32) {
+    __gc_roots(directory, state, sp, pc)
+    unsafe {
+        var storage = state as raw *u32
+        var cursor = storage[0]
+        var base = storage[1]
+        // ponytail: repeated mark walks keep the work list out of the target stack and heap.
+        var changed = true
+        for changed {
+            changed = false
+            var at = base
+            for at < cursor {
+                var block = at as raw *u32
+                var header = block[0]
+                if (header & 3) == 3 && block[1] != 0 {
+                    if __gc_trace(at + 8, block[1], state) { changed = true }
+                }
+                at = at + (header & 4294967292)
+            }
+        }
+        var at = base
+        var freeStart:u32
+        for at < cursor {
+            var block = at as raw *u32
+            var header = block[0]
+            var size = header & 4294967292
+            if (header & 3) == 3 {
+                if freeStart != 0 {
+                    *(freeStart as raw *u32) = at - freeStart
+                    freeStart = 0
+                }
+                block[0] = size | 1
+            } else {
+                if freeStart == 0 { freeStart = at }
+            }
+            at = at + size
+        }
+        if freeStart != 0 { storage[0] = freeStart }
+    }
+}
+
+func __ond_gc_alloc(size:u32, descriptor:u32, sp:u32, pc:u32, directory:u32, state:u32) -> u32 {
+    if size > 4294967284 { trap "managed allocation size overflow" }
+    var need = ((size + 3) & 4294967292) + 8
+    if need == 8 { need = 12 }
+    var result = __gc_try(need, descriptor, state)
+    if result == 0 {
+        __gc_collect(directory, state, sp, pc)
+        result = __gc_try(need, descriptor, state)
+        if result == 0 { trap "managed allocation failed" }
+    }
+    unsafe {
+        var at = result
+        var end = result + need - 8
+        for at < end {
+            *(at as raw *u32) = 0
+            at = at + 4
+        }
+    }
+    return result
 }

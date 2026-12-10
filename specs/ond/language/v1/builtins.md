@@ -11,8 +11,6 @@
 
 | Name | Signature                                                         | Summary |
 | --- |-------------------------------------------------------------------| --- |
-| `alloc` | `alloc[T](count: u32) -> *T` | 型付きの未初期化 heap 領域を確保する |
-| `free` | `free(pointer: *T)` 相当                                            | `alloc` / `new` が返した領域を解放する |
 | `thisFile` | `thisFile() -> *u8` | 現在の論理source pathを返す |
 | `thisLine` | `thisLine() -> u32` | 現在のsource行番号を返す |
 
@@ -21,36 +19,11 @@
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| `new` | `new(T)` | 型 `T` 1 個分の zero-initialized heap 領域を確保する |
 | 配列長 `len` | `len(value)`（`value: [N]T`） | 配列長を compile-time constant `u32` として返す |
 | layout | `sizeof(T)`, `alignof(T)` | 型の size / alignment を `u32` で返す |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
 
-`len`、`sizeof`、`alignof`、`new`、`alloc[T]` が参照する型の size の制約は [Data Layout](../../targets/kagura-v1/machine.md#5-data-layout) に従う。
-
-## 2. `alloc`
-<!-- ond-spec-id: builtins/alloc -->
-
-```ond
-var ptr: *Actor = alloc[Actor](4 as u32)
-```
-
-- 引数は 1 個だけ必要
-- 返り値は `*T`
-- `count` は `u32`
-- 確保領域、alignment、初期状態、失敗とzero-sizeの結果は[メモリ管理](./execution.md#メモリ管理)に従う
-
-## 3. `free`
-<!-- ond-spec-id: builtins/free -->
-
-```ond
-free(ptr)
-free(nil)
-```
-
-- 引数は 1 個だけ必要
-- 返り値はない
-- 有効な引数と解放結果は[メモリ管理](./execution.md#メモリ管理)に従う
+`len`、`sizeof`、`alignof` が参照する型の size の制約は [Data Layout](../../targets/kagura-v1/machine.md#5-data-layout) に従う。
 
 ## 4. `len`
 <!-- ond-spec-id: builtins/len -->
@@ -79,18 +52,6 @@ operand 内で評価される定数変換は範囲検査の対象となり、表
 custom宣言のsignatureと結果型は[operator宣言](./expressions.md#user-defined-operator)を定義元とする。\
 custom宣言もbuiltin配列lenも成立しない入力はcompile errorとなる。
 
-## 5. `new`
-<!-- ond-spec-id: builtins/new -->
-
-```ond
-var ptr: *[4]u8 = new([4]u8)
-```
-
-- `new(T)` は関数ではなく専用構文
-- 返り値は `*T`
-- `new([4]u8)`の返り値は`*[4]u8`であり、assignment等では通常の型同一性を検査する
-- 確保領域、初期化、失敗とzero-sizeの結果は[メモリ管理](./execution.md#メモリ管理)に従う
-
 ## 6. `thisFile`
 <!-- ond-spec-id: builtins/this-file -->
 
@@ -99,7 +60,8 @@ report(thisFile(), thisLine())
 ```
 
 - 引数は0個
-- `thisFile()` 自身を含むsource fileの論理pathを、null終端された読み取り専用byte列への`*u8`として返す
+- `thisFile()` 自身を含むsource fileの論理pathをUTF-8の読み取り専用byte列に格納し、先頭byteを指す`*u8`を返す
+  - `*thisFile()`は先頭byteを読み取る。storageの末尾にnull byteを置く
 - project所有のfileはproject rootからの相対pathを使う
 root直下のfileはfile名だけとなり、subpackageでもproject名を含めない
 - 依存projectから渡されるfileは、そのpackageのlogical import pathとfile名を`/`で連結する
@@ -142,7 +104,7 @@ field名等のmember名には組み込み名の綴りを使える。
 ## 10. 入力の成立条件
 <!-- ond-spec-id: builtins/compile-errors -->
 
-引数の個数・型・結果は各組み込みの[alloc](#2-alloc)、[free](#3-free)、[len](#4-len)、[new](#5-new)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
+引数の個数・型・結果は各組み込みの[len](#4-len)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
 custom lenのsignatureは[operator宣言](./expressions.md#user-defined-operator)、trapのoperandは[trap](#8-trap)を定義元とし、不成立の入力はcompile errorとなる。
 
 ## 11. 関連仕様

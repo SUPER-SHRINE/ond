@@ -100,11 +100,6 @@ fn invalid_inference_is_a_source_error() {
             "[...]u8",
         ),
         (
-            "var x = new([...]u8)",
-            "inferred array length requires a composite literal",
-            "[...]u8",
-        ),
-        (
             "var x = [...][...]u8{[...]u8{1}}",
             "inferred array length requires a composite literal",
             "[...]u8",

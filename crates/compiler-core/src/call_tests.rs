@@ -73,7 +73,6 @@ fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>
                 } => {
                     assert_eq!(*effects, CallEffects::Unknown);
                     let target = match callee {
-                        Callee::Intrinsic(_) => panic!("intrinsic outside test subset"),
                         Callee::Direct(name) => name.as_str(),
                         Callee::Indirect(id) => {
                             let pointer = values[id.0 as usize];

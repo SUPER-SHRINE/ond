@@ -39,7 +39,8 @@ fn image(frontend: &Compilation, stack_size: u32, omit: bool) -> LinkedOutput {
             project,
             &selected,
             sources,
-            raw_induction::lower_with_discarded_call_results,
+            &Default::default(),
+            function::lower_with_discarded_call_results,
         )
     }
     .unwrap();
@@ -103,8 +104,8 @@ fn run(linked: &LinkedOutput, frame: &Frame, results: &[mir::ValueId]) -> Run {
                 (cpu.reg(2), cpu.reg(3), cpu.reg(4), cpu.reg(5)),
                 (1, 2, 3, 4)
             );
-            assert_eq!(cpu.reg(6), 0x55667788);
-            assert_eq!(bus.read32(sp).unwrap(), 0x11223344);
+            assert_eq!(bus.read32(sp).unwrap(), 0x55667788);
+            assert_eq!(bus.read32(sp + 4).unwrap(), 0x11223344);
             let return_pc = cpu.reg(15);
             let range = linked
                 .debug
@@ -232,7 +233,14 @@ fn discarded_call_results_preserve_abi_defer_debug_and_stack() {
         main.span,
     )
     .unwrap();
-    let frame = Frame::new(main, &project.types, &abi, &Default::default()).unwrap();
+    let frame = Frame::new(
+        main,
+        &project.types,
+        &abi,
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
     let call = main
         .blocks
         .iter()
@@ -386,10 +394,11 @@ func main() {
             }
             if let Some((address, end, record)) = return_pc {
                 if pc == address {
-                    // Discarded and used results alike retain their padded ABI slots.
-                    let words: [u32; 5] =
-                        std::array::from_fn(|i| bus.read32(record + 4 * i as u32).unwrap());
-                    assert_eq!(words, [1, 171, 0xedcc, 0x3fa00000, 99]);
+                    assert_eq!(bus.read8(record).unwrap(), 1);
+                    assert_eq!(bus.read8(record + 1).unwrap(), 171);
+                    assert_eq!(bus.read16(record + 2).unwrap(), 0xedcc);
+                    assert_eq!(bus.read32(record + 4).unwrap(), 0x3fa00000);
+                    assert_eq!(bus.read32(record + 8).unwrap(), 99);
                 }
                 if (address..end).contains(&pc) {
                     let word = bus.read32(pc).unwrap();
@@ -405,7 +414,7 @@ func main() {
                             .wrapping_add(reg(16))
                             .wrapping_add_signed(i32::from(word as i16))
                             .wrapping_sub(record);
-                        if offset < 20 {
+                        if offset < 12 {
                             reads.push((offset, width));
                         }
                     }
@@ -417,7 +426,7 @@ func main() {
                 assert_eq!(bus.read16(results["main.narrow"]).unwrap(), 0xedcc);
                 assert_eq!(bus.read32(results["main.bits"]).unwrap(), 0x3fa00000);
                 assert_eq!(bus.read32(results["main.count"]).unwrap(), 99);
-                assert_eq!(reads, [(0, 1), (4, 1), (8, 2), (12, 4), (16, 4)]);
+                assert_eq!(reads, [(0, 1), (1, 1), (2, 2), (4, 4), (8, 4)]);
                 steps.push(step);
                 break;
             }

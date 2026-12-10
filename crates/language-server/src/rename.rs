@@ -694,7 +694,6 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(arg, spans);
             }
         }
-        ast::Expr::AllocType { ty, .. } => collect_type_identifier_spans(ty, spans),
         ast::Expr::Selector { base, field, .. } => {
             collect_expr_identifier_spans(base, spans);
             spans.push(field.span);
@@ -716,7 +715,6 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(&element.value, spans);
             }
         }
-        ast::Expr::New { ty, .. } => collect_type_identifier_spans(ty, spans),
         ast::Expr::LayoutQuery { ty, .. } => collect_type_identifier_spans(ty, spans),
     }
 }

@@ -13,6 +13,7 @@ impl Symbols {
         plan: &LinkPlan,
         heap: u32,
         stack: u32,
+        top: Option<u32>,
     ) -> Result<Self, LinkError> {
         if plan.entry_symbol.is_empty()
             || plan.heap_base_symbol.is_empty()
@@ -20,6 +21,13 @@ impl Symbols {
             || plan.heap_base_symbol == plan.stack_bottom_symbol
             || plan.entry_symbol == plan.heap_base_symbol
             || plan.entry_symbol == plan.stack_bottom_symbol
+            || [
+                &plan.heap_base_symbol,
+                &plan.stack_bottom_symbol,
+                &plan.entry_symbol,
+            ]
+            .into_iter()
+            .any(|symbol| symbol.as_str() == crate::mir_backend::gc::STACK_TOP)
         {
             return Err(link_error("invalid plan symbol names"));
         }
@@ -30,12 +38,20 @@ impl Symbols {
             ]),
             locals: vec![BTreeMap::new(); objects.len()],
         };
+        if let Some(top) = top {
+            result
+                .exports
+                .insert(crate::mir_backend::gc::STACK_TOP.to_string(), top);
+        }
         for (index, o) in objects.iter().enumerate() {
             for s in &o.symbols {
                 if s.binding == SymbolBinding::Imported {
                     continue;
                 }
-                if s.name == plan.heap_base_symbol || s.name == plan.stack_bottom_symbol {
+                if s.name == plan.heap_base_symbol
+                    || s.name == plan.stack_bottom_symbol
+                    || s.name == crate::mir_backend::gc::STACK_TOP
+                {
                     return Err(link_error(format!("reserved symbol collision: {}", s.name)));
                 }
                 let k = s

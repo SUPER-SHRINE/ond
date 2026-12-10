@@ -189,7 +189,7 @@ fn run(
         .flat_map(|p| p.functions.iter().chain(p.initializer.iter()))
         .find(|f| f.name == name)
         .unwrap();
-    let locals = function
+    let mut locals = function
         .locals
         .iter()
         .map(|local| Rc::new(RefCell::new(zero(&project.types, local.ty))))
@@ -218,6 +218,11 @@ fn run(
                     vec![Value::Number(u64::from(*value))]
                 }
                 InstructionKind::Constant(Constant::Nil(_)) => vec![Value::Number(0)],
+                InstructionKind::LocalStorageLive(id) => {
+                    let ty = function.locals[id.0 as usize].ty;
+                    locals[id.0 as usize] = Rc::new(RefCell::new(zero(&project.types, ty)));
+                    vec![]
+                }
                 InstructionKind::AddressOf(place) => {
                     let (cell, path) = address(place, &locals, globals, &values);
                     vec![Value::Pointer(cell, path)]

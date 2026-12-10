@@ -46,9 +46,7 @@ Selector      = "." identifier .
 Index         = "[" Expression "]" .
 Arguments     = "(" [ ExpressionList [ "," ] ] ")" .
 Conversion    = "as" Type .
-Operand       = Literal | AllocExpr | NewExpr | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
-AllocExpr     = "alloc" "[" Type "]" Arguments .
-NewExpr       = "new" "(" Type ")" .
+Operand       = Literal | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
 LayoutExpr    = ( "sizeof" | "alignof" ) "(" Type ")" .
 Literal       = BasicLit | CompositeLit .
 BasicLit      = int_lit | float_lit | string_lit | "true" | "false" | "nil" .
@@ -60,7 +58,7 @@ Element       = [ Key ":" ] Expression .
 Key           = Expression .
 ExpressionList= Expression { "," Expression } .
 ConstExpression = Expression .
-CallExpr      = PrimaryExpr Arguments | AllocExpr .
+CallExpr      = PrimaryExpr Arguments .
 ```
 
 ## 文

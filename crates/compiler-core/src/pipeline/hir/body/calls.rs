@@ -278,16 +278,6 @@ impl BodyLowerer<'_> {
         let ast::Expr::Call { callee, args, span } = source else {
             return None;
         };
-        if let ast::Expr::AllocType { ty, .. } = callee.as_ref() {
-            let element = self.resolve_type(ty)?;
-            return self.lower_typed_alloc(element, args, *span);
-        }
-        if let Some(name @ ("alloc" | "free")) = self.builtin_name(source) {
-            if name == "alloc" {
-                return self.fail(*span, "alloc requires a type argument: alloc[T](count)");
-            }
-            return self.lower_intrinsic(name, args, *span);
-        }
         match callee.as_ref() {
             ast::Expr::Selector { base, field, .. } => {
                 if let Some(call) = self.lower_method_call(base, &field.name, args, *span) {

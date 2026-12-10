@@ -80,7 +80,13 @@ impl Validator<'_> {
                     actual
                 }
                 Projection::Offset { index } => {
-                    if position != 0 || !matches!(place.base, PlaceBase::Pointer(_)) {
+                    let raw = match place.base {
+                        PlaceBase::Pointer(value) => self
+                            .value_type(block, value)
+                            .is_some_and(|ty| self.types.is_raw_pointer(ty)),
+                        _ => false,
+                    };
+                    if position != 0 || !raw {
                         self.error(Some(block), "raw offset requires a pointer base".into());
                     }
                     if self

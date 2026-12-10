@@ -41,7 +41,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 
 - 浮動小数点型 `f32`、`f64`
 - `bool`
-- `*T`
+- managed reference `*T`、raw pointer `raw *T`
 - `func(T1, T2) -> R`
 - `[N]T`
 - `struct`
@@ -66,7 +66,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - 無名のstruct型はfieldの個数・順序・名前・型が一致する場合に同一となる
   - 非公開fieldの名前には宣言packageの同一性も含める
   - 公開fieldの名前はpackageに依存しない
-- 配列型は長さと要素型、pointer型は参照先の型が一致する場合に同一となる
+- 配列型は長さと要素型、managed reference型とraw pointer型はそれぞれ同じconstructorを用い、かつ参照先の型が一致する場合に同一となる
   - 推論長配列も長さ確定後は同じ規則を使う
 - 関数型の同一性はparameter型の列と戻り値型の列により定まる
 - 要素型・field型・参照先型・parameter型・戻り値型の比較では、defined typeの区別を維持する
@@ -93,10 +93,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 この条件は異なるpackageで宣言した型にも適用する。構成型に含まれるdefined typeの宣言identityと非公開fieldの所属packageは、型同一性の比較に含める。\
 raw pointer型が関わる変換には[unsafeと変換の条件](./static-checking.md#型)を適用する。
 
-次の変換には明示的な型変換が必要である。
-
-- 異なる数値型（整数、浮動小数点、固定小数点）の間
-- 整数型とlegacy `*T`の間（[targetのaddress変換](../../targets/kagura-v1/machine.md#6-raw-pointer-access)）
+異なる数値型（整数、浮動小数点、固定小数点）の間は明示変換で変換する。
 
 評価される定数変換の結果を表現できない場合はコンパイルエラーとする。\
 短絡評価により値が評価されない部分では、定数変換の範囲検査も省略する。\
@@ -139,18 +136,15 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 ## `nil`とpointer
 <!-- ond-spec-id: type-system/nil-and-pointers -->
 
-`*T`は既存のpointer型、`raw *T`は明示的なaddress操作を表す別型である。両者は構造的に異なり、暗黙変換と相互castの対象にならない。`raw`はこの型形式でのみcontextual keywordとして解釈し、それ以外では通常identifierとする。
+`*T`は型`T`のstorageを指すmanaged referenceであり、`raw *T`は型`T`のaccessに使うバスaddressを保持するraw pointerである。\
+managed referenceが関わる明示変換は、両型のunderlying typeが同じ`*T`である場合に成立する。\
+raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)に従う。
 
-`raw *T`値の宣言、copy、引数渡し、返却、保存は許可する。`u32`との`as`変換とbuiltin load/storeは[unsafe block](./static-checking.md#型)内でのみ行う。load/storeは許可されたscalar要素に限り、index型は`u32`とする。`&*p`と`&p[i]`によるraw address取得は成立しない。
+`nil`はmanaged reference型とfunction pointer型のzero valueを表す。\
+代入、引数、return、比較などで対応する型文脈を必要とし、型文脈を得ない入力はcompile errorとなる。
 
-- `nil` は任意の `*T`、function pointer に代入できる。`raw *T`には代入できない
-- `nil`はpointerまたはfunction型を与える文脈を成立条件とし、`value := nil`のように型文脈がない入力はcompile errorとなる
-- `*pointer` で参照外しを行う
-- [operator解決](./expressions.md#user-defined-operator)でbuiltin raw pointer indexを選んだ場合、`*T`の`pointer[index]`はindexをu32とするunchecked element accessである
-- pointerの有効領域と生存期間は利用側が管理し、access結果は[targetのraw pointer規則](../../targets/kagura-v1/machine.md#6-raw-pointer-access)で定まる
-- 配列要素と struct field へのアクセスに必要なアドレス計算はコンパイラが生成する
-
-`*T`はaddress値であり、allocationの所有と解放は[実行契約](./execution.md#メモリ管理)に従い利用側が管理する。
+managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
+Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
 
 ## 配列とstruct
 <!-- ond-spec-id: type-system/arrays-and-structs -->
@@ -191,8 +185,7 @@ inferred := [...]u32{10, 20, 30}
 - 指定されなかった field と要素は zero value とする
 - 初期化式は source 上の左から右へ 1 回ずつ評価する
 - nested composite literalもそれぞれ型を明示する
-- composite literalは指定型の値を生成し、[heap確保](./execution.md#メモリ管理)は`new`/`alloc`の形式で行う
-- address取得の対象はaddressableなstorageを持つ値であり、`&T{...}`はcompile errorとなる
+- composite literalは指定型の値を生成し、`&T{...}`の参照先は[メモリ管理](./execution.md#メモリ管理)に従い生成する
 
 ### Method
 <!-- ond-spec-id: type-system/methods -->
@@ -211,7 +204,7 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
   - method呼出しでは完全一致、addressableなreceiverの1段のaddress取得、pointer receiverの1段の参照外しの順で候補を選ぶ
   - 通常のfieldアクセスと明示変換はそれぞれの規則で解決する
 - `nil`のpointer receiverも呼び出せる
-  - 呼出し自体はfaultせず、method内でそのpointerを参照外しした時点で通常のraw pointer規則を適用する
+  - 呼出し自体はfaultせず、method内でそのpointerを参照外しした時点で[managed referenceの参照外し](./runtime-behavior.md#managed-reference)を適用する
 - 同じbase named typeではvalue/pointer receiverを通してmethod名を一意とする
   - field名とmethod名は相異なる
   - method名のnamespaceはtop-level関数名のnamespaceから独立する

@@ -90,22 +90,20 @@
 | ID | 要件の要約 | 規範定義元 | 対応するcase入力・期待 |
 | --- | --- | --- | --- |
 | AGG-01 | 固定長・定数長・推論長、key/穴/重複 | [AGG-01の定義元](../language/v1/types.md#配列とstruct) | [length_is_maximum_index_plus_one_not_last_indexの入力・期待](./implementation-index.md#既存回帰と要件) |
-| AGG-02 | field名付きliteral、nested型明記、非addressable | [AGG-02の定義元](../language/v1/types.md#配列とstruct) | [memory_errors_have_source_locationsの入力・期待](./implementation-index.md#既存回帰と要件) |
+| AGG-02 | field名付きliteral、nested型明記 | [AGG-02の定義元](../language/v1/types.md#配列とstruct) | [memory_errors_have_source_locationsの入力・期待](./implementation-index.md#既存回帰と要件) |
 | AGG-03 | aggregate値コピーとsource順・1回評価 | [AGG-03の定義元](../language/v1/types.md#配列とstruct) | [nested_aggregates_copy_by_value_and_pointers_alias_storageの入力・期待](./implementation-index.md#既存回帰と要件) |
 | BOUND-01 | arrayの定数境界拒否、動的bounds check | [BOUND-01の定義元](../language/v1/types.md#配列とstruct) | [arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_notの入力・期待](./implementation-index.md#既存回帰と要件) |
-| PTR-01 | managed pointerの&local/field/index、deref | [PTR-01の定義元](../language/v1/types.md#nilとpointer) | [nested_aggregates_copy_by_value_and_pointers_alias_storageの入力・期待](./implementation-index.md#既存回帰と要件) |
+| PTR-01 | managed referenceの取得、参照外し、配列index、等値比較、nilと境界違反 | [型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#managed-reference) | [Managed reference](./cases/managed-reference.md) |
 | PTR-02 | distinct raw *T、unsafe限定、u32 index wrap、scalarの型幅・回数・順序 | [raw pointer型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#raw-pointer-access)、[Kagura access](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw-pointer](./cases/raw-pointer.md) |
 | STR-01 | UTF-8・emoji・任意byte escapeとbyte len、raw string | [STR-01の定義元](../language/v1/expressions.md#文字列リテラル) | [static-seed](./cases/static-seed.md) |
 | STR-02 | `[N]u8`型、完全長一致、copy/mutation/addressability、pointer非変換 | [STR-02の定義元](../language/v1/expressions.md#文字列リテラル) | [string_literals_are_mutable_byte_array_values_and_copy_independentlyの入力・期待](./implementation-index.md#既存回帰と要件) |
 | LEN-01 | builtin配列lenは定数u32を返しoperandを1回評価 | [LEN-01の定義元](../language/v1/builtins.md#41-配列に対する-len) | [array_len_preserves_one_operand_side_effect_and_runtime_faultsの入力・期待](./implementation-index.md#既存回帰と要件) |
-| BI-01 | alloc/free/newの型・arity・戻り値 | [BI-01の定義元](../language/v1/builtins.md#1-一覧) | [boundaries-builtins](./cases/boundaries-builtins.md) |
 | BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
-| BI-03 | thisFile/thisLineの型・arity・論理位置 | [BI-03の定義元](../language/v1/builtins.md#6-thisfile) | [boundaries-builtins](./cases/boundaries-builtins.md) |
+| BI-03 | thisFile/thisLineの型・arity・論理位置 | [BI-03の定義元](../language/v1/builtins.md#6-thisfile) | [boundaries-builtins](./cases/boundaries-builtins.md)、[thisFileの参照外し](./cases/managed-reference.md#論理source-pathの先頭byte) |
 | BI-04 | sizeof/alignofの型operandとlayout値 | [BI-04の定義元](../language/v1/builtins.md#組み込み構文) | [layout-operators](./cases/layout-operators.md) |
-| MEM-01 | new zero/alignment、alloc failure/0、free nil等 | [MEM-01の定義元](../language/v1/execution.md#メモリ管理) | [failed_allocation_and_overflow_preserve_existing_memoryの入力・期待](./implementation-index.md#既存回帰と要件) |
-| MEM-02 | stack/startup配置、escapeしても暗黙heap化なし | [MEM-02の定義元](../language/v1/execution.md#メモリ管理) | [memory-placement](./cases/memory-placement.md) |
 | MEM-03 | bounds check失敗のnon-return/fault契約 | [MEM-03の定義元](../language/v1/execution.md#メモリ管理) | [bounds_fault_precedes_destination_writeの入力・期待](./implementation-index.md#既存回帰と要件) |
-| MEM-04 | raw pointerの有効領域・寿命・free入力を利用側が管理 | [MEM-04の定義元](../language/v1/execution.md#メモリ管理) | [arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_notの入力・期待](./implementation-index.md#既存回帰と要件)、[グローバル配列のraw pointer走査](./cases/kagura-regression-observations.md#グローバル配列のraw-pointer走査) |
+| MEM-04 | raw pointerの有効領域と寿命を利用側が管理 | [MEM-04の定義元](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw pointer](./cases/raw-pointer.md) |
+| MEM-05 | 関数を越えて到達可能なmanaged storageの参照先と値を保持 | [メモリ管理](../language/v1/execution.md#メモリ管理) | [Managed storageの生存期間](./cases/memory-placement.md) |
 
 ## 制御フロー・関数・起動
 <!-- ond-spec-id: conformance/requirements-flow-entry -->

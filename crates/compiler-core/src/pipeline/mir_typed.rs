@@ -252,10 +252,88 @@ fn lower_function(
         entry: mir::BlockId(0),
         blocks: builder.blocks,
     };
+    for block in &mut lowered.blocks {
+        block.instructions.retain(|instruction| {
+            !matches!(instruction.kind, mir::InstructionKind::LocalStorageLive(id)
+                if !lowered.locals[id.0 as usize].address_taken)
+        });
+    }
+    prepare_address_taken_parameters(&mut lowered, builder.next_instruction);
+    for (id, instruction) in lowered
+        .blocks
+        .iter_mut()
+        .flat_map(|block| &mut block.instructions)
+        .enumerate()
+    {
+        instruction.id = mir::InstructionId(id as u32);
+    }
     if let Some(direct_float_casts) = builder.direct_float_casts {
         mir::elide_narrow_f32_roundtrips(&mut lowered, &direct_float_casts);
     }
     Ok(lowered)
+}
+
+fn prepare_address_taken_parameters(function: &mut mir::Function, mut next_id: u32) {
+    use mir::{AccessKind, Instruction, InstructionKind, LocalKind, Place, PlaceBase};
+    let mut setup = Vec::new();
+    for parameter in &mut function.parameters {
+        let local = &mut function.locals[parameter.0 as usize];
+        if !local.address_taken {
+            continue;
+        }
+        local.kind = LocalKind::User;
+        let (id, ty, span) = (local.id, local.ty, local.span);
+        let incoming = mir::LocalId(function.locals.len() as u32);
+        function.locals.push(mir::Local {
+            id: incoming,
+            name: None,
+            ty,
+            kind: LocalKind::Parameter,
+            address_taken: false,
+            span,
+        });
+        *parameter = incoming;
+        let place = |id| Place {
+            base: PlaceBase::Local(id),
+            projections: vec![],
+            ty,
+        };
+        let value = mir::ValueId(function.values.len() as u32);
+        function.values.push(mir::Value {
+            id: value,
+            ty,
+            span,
+        });
+        for (kind, results) in [
+            (
+                InstructionKind::Load {
+                    place: place(incoming),
+                    access: AccessKind::Local,
+                },
+                vec![value],
+            ),
+            (InstructionKind::LocalStorageLive(id), vec![]),
+            (
+                InstructionKind::Store {
+                    place: place(id),
+                    value,
+                    access: AccessKind::Local,
+                },
+                vec![],
+            ),
+        ] {
+            setup.push(Instruction {
+                id: mir::InstructionId(next_id),
+                results,
+                kind,
+                span,
+            });
+            next_id += 1;
+        }
+    }
+    function.blocks[function.entry.0 as usize]
+        .instructions
+        .splice(..0, setup);
 }
 
 struct FunctionBuilder<'a> {
@@ -307,6 +385,10 @@ impl FunctionBuilder<'_> {
                             projections: Vec::new(),
                             ty,
                         };
+                        self.emit_effect(
+                            mir::InstructionKind::LocalStorageLive(mir::LocalId(local.0)),
+                            *span,
+                        );
                         self.store_value(place, value, *span);
                     }
                 }
@@ -622,7 +704,6 @@ impl FunctionBuilder<'_> {
 
     fn lower_expr(&mut self, expr: &hir::Expr) -> Option<mir::ValueId> {
         let kind = match &expr.kind {
-            hir::ExprKind::Intrinsic(_) => return None, // only legal as a call target
             hir::ExprKind::Global(_)
             | hir::ExprKind::Dereference(_)
             | hir::ExprKind::AddressOf(_)
@@ -832,7 +913,6 @@ impl FunctionBuilder<'_> {
         // Evaluate the callee first, then arguments left to right. A direct
         // function reference has no evaluation effects of its own.
         let callee = match &call.callee.kind {
-            hir::ExprKind::Intrinsic(op) => mir::Callee::Intrinsic(*op),
             hir::ExprKind::Function(symbol) => mir::Callee::Direct(symbol.clone()),
             _ => mir::Callee::Indirect(self.lower_expr(&call.callee)?),
         };

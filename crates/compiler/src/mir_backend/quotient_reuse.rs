@@ -106,6 +106,7 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 // Calls, assembly and indirect/compound accesses may observe
                 // or modify storage, including frame slots via raw addresses.
                 I::Call { .. }
+                | I::LocalStorageLive(_)
                 | I::InlineAssembly { .. }
                 | I::AddressOf(_)
                 | I::Load { .. }
