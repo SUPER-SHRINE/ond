@@ -7,7 +7,7 @@
 ## 入力と初期状態
 <!-- ond-spec-id: conformance/memory-placement/input -->
 
-Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v3`を適用する。\
+Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v4`を適用する。\
 manifest、build、LinkPlan、fresh RAM/CPU、OUTPUTと正常終了命令は[Kagura共通実行契約](./kagura-integers.md)に従う。\
 依存projectを持たない`main.ond`の全文を次に示す。
 
@@ -20,20 +20,14 @@ var Trace: u32
 func nested(parent: *u32) {
     var child: u32 = 11
     Child = &child
-    defer {
-        *Child += 1
-        Trace = Trace * 10 + 2
-    }
+    defer func(p: *u32) { *p += 1; Trace = Trace * 10 + 2 }(Child)
     *parent += child
     Trace = Trace * 10 + 1
 }
 func visit() -> u32 {
     var local: u32 = 7
     Escaped = &local
-    defer {
-        *Escaped += 1
-        Trace = Trace * 10 + 4
-    }
+    defer func(p: *u32) { *p += 1; Trace = Trace * 10 + 4 }(Escaped)
     nested(&local)
     Trace = Trace * 10 + 3
     return local

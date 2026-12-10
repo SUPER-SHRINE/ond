@@ -37,6 +37,7 @@ impl<'de> Deserialize<'de> for Kind {
                 "F64" => Kind::F64,
                 "Q16" => Kind::Q16,
                 "Q32" => Kind::Q32,
+                "String" => Kind::String,
                 _ => return Err(D::Error::custom("invalid primitive type variant")),
             },
             Wire::Payload(payload) => match payload {
@@ -63,6 +64,7 @@ impl<'de> Deserialize<'de> for ValueKind {
             Fixed16(u32),
             Fixed32(u64),
             Bool(bool),
+            String(Vec<u8>),
             Composite(Vec<(u32, Value)>),
         }
         #[derive(Deserialize)]
@@ -84,6 +86,7 @@ impl<'de> Deserialize<'de> for ValueKind {
                 Payload::Fixed16(value) => ValueKind::Fixed16(value),
                 Payload::Fixed32(value) => ValueKind::Fixed32(value),
                 Payload::Bool(value) => ValueKind::Bool(value),
+                Payload::String(value) => ValueKind::String(value),
                 Payload::Composite(value) => ValueKind::Composite(value),
             },
         })

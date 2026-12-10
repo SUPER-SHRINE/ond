@@ -362,7 +362,11 @@ fn collect_indexed_block(block: &ast::Block, styles: &mut HashMap<String, Option
             ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
                 collect_indexed_block(block, styles)
             }
-            ast::Stmt::Defer(stmt) => collect_indexed_block(&stmt.block, styles),
+            ast::Stmt::Defer(stmt) => {
+                if let Some(body) = crate::util::deferred_lambda(stmt) {
+                    collect_indexed_block(body, styles);
+                }
+            }
             ast::Stmt::If(stmt) => {
                 if let Some(init) = stmt.init.as_deref() {
                     collect_indexed_stmt(init, styles);
@@ -399,7 +403,11 @@ fn collect_indexed_stmt(stmt: &ast::Stmt, styles: &mut HashMap<String, Option<Se
             }
         }
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => collect_indexed_block(block, styles),
-        ast::Stmt::Defer(defer) => collect_indexed_block(&defer.block, styles),
+        ast::Stmt::Defer(defer) => {
+            if let Some(body) = crate::util::deferred_lambda(defer) {
+                collect_indexed_block(body, styles);
+            }
+        }
         ast::Stmt::If(stmt) => {
             collect_indexed_block(&stmt.then_block, styles);
             if let Some(other) = stmt.else_branch.as_deref() {
@@ -568,7 +576,11 @@ fn collect_stmt(stmt: &ast::Stmt, declarations: &mut HashMap<Span, SemanticStyle
             }
         }
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => collect_block(block, declarations),
-        ast::Stmt::Defer(stmt) => collect_block(&stmt.block, declarations),
+        ast::Stmt::Defer(stmt) => {
+            if let Some(body) = crate::util::deferred_lambda(stmt) {
+                collect_block(body, declarations);
+            }
+        }
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
                 collect_stmt(init, declarations);

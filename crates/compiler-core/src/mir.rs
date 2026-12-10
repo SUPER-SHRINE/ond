@@ -50,7 +50,6 @@ pub struct Static {
     pub value: StaticValue,
     pub exported: bool,
     /// The logical value excludes the trailing zero stored in read-only data.
-    pub null_terminated: bool,
     pub span: Span,
 }
 
@@ -68,6 +67,7 @@ pub enum StaticValueKind {
     NumericBits(u64),
     Bool(bool),
     Nil,
+    StringBytes(Vec<u8>),
     Function {
         symbol: String,
         signature: FunctionType,
@@ -136,6 +136,13 @@ pub enum InstructionKind {
         outputs: Vec<(crate::inline_asm::Register, TypeId)>,
     },
     Constant(Constant),
+    PackClosure {
+        symbol: String,
+        environment: ValueId,
+    },
+    CaptureEnvironment {
+        base: ValueId,
+    },
     Unary {
         op: UnaryOp,
         operand: ValueId,
@@ -168,6 +175,21 @@ pub enum InstructionKind {
     SliceMeasure {
         slice: ValueId,
         capacity: bool,
+    },
+    StringIndex {
+        base: ValueId,
+        index: ValueId,
+    },
+    StringConcat {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    StringEqual {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    StringConvert {
+        value: ValueId,
     },
     InterfacePack {
         value: ValueId,
@@ -231,6 +253,8 @@ impl InstructionKind {
                 calls: false,
             },
             Self::Constant(_)
+            | Self::PackClosure { .. }
+            | Self::CaptureEnvironment { .. }
             | Self::Unary { .. }
             | Self::SliceMeasure { .. }
             | Self::InterfacePack {
@@ -251,10 +275,23 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::SliceMake { .. } | Self::SliceAppend { .. } => Effects {
+            Self::SliceMake { .. }
+            | Self::SliceAppend { .. }
+            | Self::StringConvert { .. }
+            | Self::StringConcat { .. } => Effects {
                 memory: MemoryEffect::ReadWrite,
                 may_trap: true,
                 calls: true,
+            },
+            Self::StringEqual { .. } => Effects {
+                memory: MemoryEffect::Read,
+                may_trap: false,
+                calls: false,
+            },
+            Self::StringIndex { .. } => Effects {
+                memory: MemoryEffect::Read,
+                may_trap: true,
+                calls: false,
             },
             Self::SliceRange { .. } => Effects {
                 memory: MemoryEffect::None,
@@ -387,6 +424,12 @@ pub enum Check {
 pub enum Callee {
     Direct(String),
     Indirect(ValueId),
+}
+
+pub fn environment_signature(signature: &FunctionType) -> FunctionType {
+    let mut signature = signature.clone();
+    signature.parameters.insert(0, TypeId::U32);
+    signature
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -559,6 +602,10 @@ pub enum Constant {
         ty: TypeId,
     },
     Nil(TypeId),
+    StringBytes {
+        bytes: Vec<u8>,
+        ty: TypeId,
+    },
     Function {
         symbol: String,
         signature: FunctionType,
@@ -575,6 +622,7 @@ impl Constant {
             | Self::NumericBits { ty, .. }
             | Self::Bool { ty, .. }
             | Self::Nil(ty)
+            | Self::StringBytes { ty, .. }
             | Self::Function { ty, .. } => *ty,
         }
     }

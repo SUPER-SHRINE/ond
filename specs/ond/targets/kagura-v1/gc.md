@@ -1,7 +1,7 @@
 # Kagura v1のGC
 <!-- ond-spec-id: targets/kagura-v1/gc -->
 
-本書はtarget `kagura-v1`、ABI `ond-kagura-v3`、[成果物Contract revision 12](../../artifacts.md#版識別と互換条件)のmanaged storageとGC metadataを定義する。\
+本書はtarget `kagura-v1`、ABI `ond-kagura-v4`、[成果物Contract revision 13](../../artifacts.md#版識別と互換条件)のmanaged storageとGC metadataを定義する。\
 確保の結果と参照先の生存期間は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)に従う。
 
 ## 回収とsafepoint
@@ -10,7 +10,7 @@
 heap allocationは、その時点で有効なrootから到達するstorageを識別して不要なheap領域を回収できるsafepointとする。\
 rootは参照を含むglobalの値と、実行中の評価および中断中のcallerの継続が必要とするmanaged referenceを含む。\
 配列やstructに格納された参照を辿り、各参照のbase addressが指すstorageをその全体として扱う。\
-interface値はbase wordが指すstorageを生存させ、型記述子を使ってそのstorage内の参照を辿る。\
+interface値と文字列値はbase wordが指すstorageを生存させる。関数値はenvironment wordが指すstorageを生存させる。storage内の参照は型記述子を使って辿る。\
 同じstorageの内側を指す参照も、そのstorageを生存させる。\
 生存しているstorageのアドレスを回収時に移動しない。
 
@@ -51,13 +51,14 @@ global rootではglobal storage address、frame rootではslot address、heap st
 
 | Tag | 後続word | 起点address `A`での走査 |
 | --- | --- | --- |
-| `1` | 0個 | `A`からmanaged reference、sliceまたはinterface値の先頭wordをbase addressとして読む |
+| `1` | 0個 | `A`からmanaged reference、slice、文字列またはinterface値の先頭wordをbase addressとして読む |
 | `2` | 要素数`N`、stride`D`、要素の型記述子address | `0 <= i < N`の各`A + i × D`を要素の型記述子で走査する |
 | `3` | field数`F`、`F`組のfield offsetと型記述子address | 各fieldについて`A + offset`をその型記述子で走査する |
 | `4` | element stride`D`、要素の型記述子address | heapのslice backing payload `A`からcapacity `N`を読み、`0 <= i < N`の各`A + 4 + i × D`を要素の型記述子で走査する |
 
 strideとfield offsetは[Data Layout](./machine.md#5-data-layout)のbyte単位の値とする。\
 fieldの列には、直接または配列・structを介してmanaged referenceを含むfieldを宣言順に置く。\
+関数値の型記述子はtag `3`のfieldを1件持ち、offset `4`にtag `1`を適用する。直接のframe rootとして記録する場合は、関数値のenvironment wordのslotへbase読み取りを適用できる。\
 frame root recordの型記述子fieldが`0`の場合はslotの1 wordをbase addressとして読む。\
 base addressに対応するheap storageが生存している間は、その型記述子に従ってさらに参照を辿る。
 

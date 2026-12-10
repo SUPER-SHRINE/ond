@@ -1663,7 +1663,7 @@ mod tests {
             file["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("thisFile() -> *u8")
+                .contains("thisFile() -> string")
         );
         assert!(
             line["contents"]["value"]

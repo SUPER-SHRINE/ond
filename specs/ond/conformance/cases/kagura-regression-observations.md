@@ -27,18 +27,10 @@ func main(){set(2)}
 
 | main.ond | OUTPUT |
 | --- | --- |
-| <code>package main<br>const Message=&quot;abc&quot;<br>func text()-&gt;*[3]u8{return &amp;Message}<br>func calc()-&gt;u32{var p=text();return p[0] as u32*10000+p[1] as u32*100+p[2] as u32}<br>func main(){unsafe{*(4294934608 as raw *u32)=calc()}}<br></code> | 979899 |
+| <code>package main<br>const Message=&quot;abc&quot;<br>func text()-&gt;string{return Message}<br>func calc()-&gt;u32{var s=text();return s[0] as u32*10000+s[1] as u32*100+s[2] as u32}<br>func main(){unsafe{*(4294934608 as raw *u32)=calc()}}<br></code> | 979899 |
 | <code>package main<br>const Data=[3]u16{10,20,30}<br>func data()-&gt;*[3]u16{return &amp;Data}<br>func calc()-&gt;u32{var p=data();return Data[1] as u32+p[2] as u32}<br>func main(){unsafe{*(4294934608 as raw *u32)=calc()}}<br></code> | 50 |
 
-追加のCore入力は次の`main.ond`とし、Messageの論理値が`[3]u8`、bytes=`61 62 63`であることを照合する。\
-Kagura Objectではこの定数の読み取り専用storageを、対応する定義symbolのsectionとoffsetで特定し、offsetからのbytes=`61 62 63 00`（最後はhidden sentinel）、symbolの論理size=3を照合する。
-
-```ond
-package main
-const Message="abc"
-func pointer()->*u8{return &Message[0]}
-func main(){}
-```
+同じ文字列入力では、Coreで`Message`の型を`string`、論理値をbytes `61 62 63`と比較する。Kagura Objectでは文字列descriptorのbase relocationが示す読み取り専用実体を特定し、その指定範囲がこの3 byte列と一致することを照合する。
 
 ## Managed referenceによるグローバル配列の走査
 <!-- ond-spec-id: conformance/kagura-regression/managed-array-loop -->

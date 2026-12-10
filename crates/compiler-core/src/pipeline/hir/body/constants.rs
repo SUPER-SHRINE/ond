@@ -14,12 +14,7 @@ impl BodyLowerer<'_> {
         )
     }
 
-    pub(super) fn anonymous_static(
-        &mut self,
-        value: hir::Expr,
-        span: Span,
-        null_terminated: bool,
-    ) -> hir::Expr {
+    pub(super) fn anonymous_static(&mut self, value: hir::Expr, span: Span) -> hir::Expr {
         self.record_evaluated(&value);
         let package = self
             .universe
@@ -35,7 +30,6 @@ impl BodyLowerer<'_> {
                 symbol: symbol.clone(),
                 value: value.clone(),
                 exported: false,
-                null_terminated,
                 span,
             });
         }
@@ -108,12 +102,11 @@ impl BodyLowerer<'_> {
         value: hir::Expr,
         expected: Option<crate::semantic::TypeId>,
         span: Span,
-        null_terminated: bool,
     ) -> Option<hir::Expr> {
         let value = self.constant_use(value, expected, span)?;
         self.record_evaluated(&value);
         if self.constant_depth == 0 && self.aggregate_constant(&value) {
-            return Some(self.anonymous_static(value, span, null_terminated));
+            return Some(self.anonymous_static(value, span));
         }
         Some(value)
     }
@@ -156,8 +149,9 @@ impl BodyLowerer<'_> {
         }
         let saved_package = self.package_id;
         let saved_names = std::mem::take(&mut self.names);
+        let outer_names = std::mem::take(&mut self.outer_names);
+        let captures = std::mem::take(&mut self.captures);
         let saved_constants = std::mem::take(&mut self.constants);
-        let saved_null_terminated_constants = std::mem::take(&mut self.null_terminated_constants);
         let in_unsafe = std::mem::take(&mut self.in_unsafe);
         self.package_id = package_id;
         // Validate struct layout at the declaration, before caller substitutions.
@@ -174,8 +168,9 @@ impl BodyLowerer<'_> {
         self.in_unsafe = in_unsafe;
         self.package_id = saved_package;
         self.names = saved_names;
+        self.outer_names = outer_names;
+        self.captures = captures;
         self.constants = saved_constants;
-        self.null_terminated_constants = saved_null_terminated_constants;
         self.const_stack.remove(&key);
         let value = value?;
         let mut recorded = value.clone();

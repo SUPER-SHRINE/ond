@@ -1,7 +1,7 @@
 # Sliceの適合case
 <!-- ond-spec-id: conformance/cases/slices -->
 
-Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v3`を適用する。\
+Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v4`を適用する。\
 規範定義元は[Slice型](../../language/v1/types.md#slice)、[組み込み](../../language/v1/builtins.md#5-slice組み込み)、[評価](../../language/v1/runtime-behavior.md#slice-viewとappend)、[代入評価](../../language/v1/runtime-behavior.md#代入評価)とする。\
 各caseは独立projectとし、共通manifest、build、memory初期状態、出力領域、停止条件は[Kagura共通実行契約](./kagura-integers.md)に従う。
 

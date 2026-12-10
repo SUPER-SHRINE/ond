@@ -108,7 +108,7 @@ fn nil_function_pointer_call_faults() {
         })
         .expect("nil call must fault within step budget");
     assert_eq!(machine.status(), MachineStatus::Running);
-    assert!(matches!(fault, Fault::BusFault { addr: 0, .. }));
+    assert!(matches!(fault, Fault::InvalidInstruction { .. }));
     assert!(machine.debug_output().is_empty());
 }
 

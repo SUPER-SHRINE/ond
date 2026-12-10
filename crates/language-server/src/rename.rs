@@ -422,8 +422,10 @@ fn collect_stmt_declarations(
             collect_block_declarations(block, &nested, records);
         }
         ast::Stmt::Defer(stmt) => {
-            let nested = DeclarationScope::Local(stmt.block.span);
-            collect_block_declarations(&stmt.block, &nested, records);
+            if let Some(block) = crate::util::deferred_lambda(stmt) {
+                let nested = DeclarationScope::Local(block.span);
+                collect_block_declarations(block, &nested, records);
+            }
         }
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
@@ -626,7 +628,7 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             collect_block_identifier_spans(block, spans)
         }
-        ast::Stmt::Defer(stmt) => collect_block_identifier_spans(&stmt.block, spans),
+        ast::Stmt::Defer(stmt) => collect_expr_identifier_spans(&stmt.call, spans),
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
                 collect_stmt_identifier_spans(init, spans);
@@ -714,6 +716,18 @@ fn collect_signature_identifier_spans(signature: &ast::TypeSignature, spans: &mu
 fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
     match expr {
         ast::Expr::Literal(_) => {}
+        ast::Expr::Lambda {
+            signature, body, ..
+        } => {
+            for parameter in &signature.params {
+                spans.push(parameter.name.span);
+                collect_type_identifier_spans(&parameter.ty, spans);
+            }
+            for result in &signature.results {
+                collect_type_identifier_spans(result, spans);
+            }
+            collect_block_identifier_spans(body, spans);
+        }
         ast::Expr::Name(path) => spans.extend(path.segments.iter().map(|ident| ident.span)),
         ast::Expr::Unary { expr, .. } => collect_expr_identifier_spans(expr, spans),
         ast::Expr::Binary { lhs, rhs, .. } => {

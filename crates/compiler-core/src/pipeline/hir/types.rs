@@ -33,6 +33,7 @@ pub(super) struct TypePackage {
     sources: std::sync::Arc<crate::source::SourceDb>,
     pub(super) import_spans: BTreeMap<(FileId, String), Span>,
     pub(super) generation: RefCell<super::generation::Collector>,
+    pub(super) generated_functions: RefCell<BTreeMap<String, hir::FuncItem>>,
     pub(super) id: PackageId,
     pub(super) logical_path: String,
     pub(super) method_owner: String,
@@ -188,6 +189,7 @@ pub(super) fn collect_type_universe(
                 constants,
                 values,
                 functions,
+                generated_functions: RefCell::default(),
                 methods,
                 operators,
                 globals,
@@ -359,6 +361,7 @@ pub(super) fn resolve_type(
                 "f64" => Some(TypeId::F64),
                 "q16" => Some(TypeId::Q16),
                 "q32" => Some(TypeId::Q32),
+                "string" => Some(TypeId::STRING),
                 _ => None,
             };
             if builtin.is_some() {

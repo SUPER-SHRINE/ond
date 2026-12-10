@@ -9,6 +9,7 @@ pub(super) struct Emitter {
     branches: Vec<(usize, usize, Span, bool)>,
     relocations: Vec<Relocation>,
     pub gc: super::gc::Tables,
+    pub strings: super::strings::Literals,
     pub noescape: super::gc::escape::NoEscape,
 }
 impl Emitter {

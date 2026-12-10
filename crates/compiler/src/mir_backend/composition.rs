@@ -156,6 +156,7 @@ impl Context<'_> {
         self.e.bind(missing);
         self.e.trap();
         self.e.bind(done);
+        self.e.immediate(2, 0);
         Ok(())
     }
 }

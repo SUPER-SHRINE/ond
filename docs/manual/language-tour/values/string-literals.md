@@ -1,30 +1,16 @@
 # 文字列リテラル
 
-文字列リテラルはdecode後のbyte列を表し、型は`[N]u8`です。\
-\
-独立した文字列型ではありません。
+文字列リテラルの型は`string`です。文字列が保持するbyte列は変更不可で、長さや添字はbyte単位です。例えば`len("日本語")`の結果は`9`です。`s[lo:hi]`では両端の添字を指定し、元の文字列とstorageを共有する部分を得ます。
 
-```ond title="main.ond"
-package main
-
-func main() {
-    var message: [5]u8 = "hello"
-    _ = message[0]
-}
+```ond
+const Greeting = "hi" + "!"
+var text = Greeting[0:2]
+var first = text[0]
+var same = text == "hi"
 ```
 
-## 引用符とescape
+quoted literalは二重引用符で囲みます。`"a\x00\xff"`には`a`、NUL、`0xff`の3 byteが含まれます。raw literalはバッククォートで囲み、その中のバックスラッシュも入力したとおりのbyteになります。
 
-文字列を二重引用符で囲みます。\
-\
-改行などを値に含めるには`\n`のようなescapeを使います。
+byteを書き換えるには`text as []u8`でコピーします。`bytes as string`も現在のsliceから独立した文字列を作ります。
 
-## byte列として扱う
-
-この例の`"hello"`は5 byteの配列です。\
-\
-長さは表示文字数ではなく、decodeしたbyte数で決まります。
-
-この例の共通manifestとcompile/link手順は[最初のプログラム](../../getting-started/first-program.md)を参照してください。
-
-escapeと値の規則は[字句仕様](../../../../specs/ond/language/v1/lexical.md#source形式)と[式仕様](../../../../specs/ond/language/v1/expressions.md#文字列リテラル)に定義されています。
+escapeは[字句仕様](../../../../specs/ond/language/v1/lexical.md#source形式)、文字列の操作は[文字列型](../../../../specs/ond/language/v1/types.md#文字列型)を参照してください。

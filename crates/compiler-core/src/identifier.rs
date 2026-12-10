@@ -34,6 +34,7 @@ pub(crate) fn builtin_type(name: &str) -> bool {
             | "f64"
             | "q16"
             | "q32"
+            | "string"
     )
 }
 

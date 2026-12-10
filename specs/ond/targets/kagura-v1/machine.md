@@ -94,9 +94,11 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | --- | ---: | ---: |
 | `u8`, `i8`, `bool` | 1 | 1 |
 | `u16`, `i16` | 2 | 2 |
-| `u32`, `i32`, `f32`, `q16`, `raw *T`, function pointer | 4 | 4 |
+| `u32`, `i32`, `f32`, `q16`, `raw *T` | 4 | 4 |
 | `u64`, `i64`, `f64`, `q32` | 8 | 4 |
 | managed reference `*T` | 8 | 4 |
+| 関数値 | 8 | 4 |
+| `string` | 12 | 4 |
 | slice `[]T` | 16 | 4 |
 | interface | 12 | 4 |
 
@@ -113,6 +115,8 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - backing blockのoffset 0にはcapacityをlittle-endian `u32`で置き、要素cellはoffset 4から`sizeof(T)` strideで並べる
   - `s[i]`の実効addressは`base + 4 + (start + i) * sizeof(T)`とする
   - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
+- 関数値はcode addressとenvironment baseをこの順のlittle-endian `u32`で格納する。nil値は両wordを`0`とする。[関数値のABI](./abi.md#9-function-value)を適用する
+- `string`はbacking storageのbase address、start byte index、lengthをこの順のlittle-endian `u32`で格納する。zero valueは3 wordすべてを`0`とする。backing storageは先頭からbyte列を保持し、byte読み取りの実効addressは`base + start + i`とする
 - interface値はreceiverのmanaged storageのbase address、storage先頭からreceiverまでのbyte offset、[interface table](./abi.md#interface-dispatch)の絶対addressをこの順に`u32`で格納する
   - nil interfaceは3 wordすべて0とする
   - backing block size `4 + capacity * sizeof(T)`は数学的整数で検査し、2^32-1 byteを超えない
@@ -178,21 +182,21 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 
 | Ondの条件・観測操作 | Kagura CPU fault | debug operation |
 | --- | --- | --- |
-| builtin配列bounds check失敗 | INVALID_INSTRUCTION | BoundsCheck |
+| builtin配列、sliceまたは文字列のbounds check失敗 | INVALID_INSTRUCTION | BoundsCheck |
 | runtime整数または固定小数点の除数zero | INVALID_INSTRUCTION | DivisionByZero |
 | runtime signed minInt/-1 | INVALID_INSTRUCTION | SignedDivisionOverflow |
 | runtimeの数値変換不成立 | INVALID_INSTRUCTION | InvalidConversion |
 | runtimeの固定小数点算術の範囲外 | INVALID_INSTRUCTION | FixedPointOverflow |
 | [stack確保時の容量不足/underflow](./abi.md#7-stack-overflow) | INVALID_INSTRUCTION | StackOverflow |
 | explicit trap | INVALID_INSTRUCTION | ExplicitTrap |
+| [nilの関数値の呼出し](../../language/v1/runtime-behavior.md#関数呼出し) | INVALID_INSTRUCTION | ExplicitTrap |
 | [nil interfaceのmethod呼出し](../../language/v1/types.md#interface) | INVALID_INSTRUCTION | ExplicitTrap |
 | raw load/storeのalignment違反 | UNALIGNED_ACCESS | MemoryRead/MemoryWrite |
 | fetch/indirect jumpのPC alignment違反 | UNALIGNED_PC | 対応rangeがあればそのoperation |
 | fetch/load/storeでbusがaccessを拒否 | BUS_FAULT | load/storeはMemoryRead/MemoryWrite、fetchは対応rangeのoperation |
 
 nil interfaceのtrapは元のcall式のsource spanに対応し、debug messageを`nil interface method call`とする。\
-nil function pointerのaddressは0であり、call結果は固定CPU規範と実行環境のaddress 0 mappingから定まる。\
-例えばaddress 0がunmappedなら命令fetchがBUS_FAULTとなる。\
+nil関数値のtrapは元のcall式のsource spanに対応し、debug messageを`nil function call`とする。\
 case表の`InvalidInstruction`、`BusFault`はそれぞれINVALID_INSTRUCTION、BUS_FAULTを表す。
 
 faultした命令自身の副作用は固定CPU/bus規範に従い、その前に完了したwriteとMMIO effectは保持する。\

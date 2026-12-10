@@ -85,6 +85,7 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [Managed storageの生存期間](./memory-placement.md)
 - [Managed reference](./managed-reference.md)
 - [Structの埋め込みとInterface](./composition.md)
+- [文字列、ラムダ、defer](./string-lambda-defer.md)
 - [cacheとlink](./build-observations.md)
 - [Roleの設定・選択・可視性・補完・cache](./roles.md)
 

@@ -89,7 +89,7 @@ fn num02_u8_runtime_add_reduced_kagura_observation() {
 
 #[test]
 fn source_line_information_is_stable_in_functions_defer_and_short_circuit() {
-    let source = "package main\nfunc readLine(x:u8)->u32{_=x;return thisLine()}\nfunc delayed(){defer {writeWord(thisLine())}}\nfunc main(){}\n";
+    let source = "package main\nfunc readLine(x:u8)->u32{_=x;return thisLine()}\nfunc delayed(){defer writeWord(thisLine())}\nfunc main(){}\n";
     let mut expected = Vec::new();
     expected.extend(2u32.to_le_bytes());
     expected.extend(3u32.to_le_bytes());

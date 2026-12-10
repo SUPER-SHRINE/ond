@@ -66,7 +66,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | --- | --- | --- |
 | Interface | `package: string`, `types: Type[]`, `exports: map<string,Export>` | 論理package path、型配列、ASCII大文字で始まる公開名からExportへのmap |
 | Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、宣言されたconcrete method |
-| Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32` | primitive型 |
+| Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32`, `String` | primitive型 |
 | Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)` | 参照先型、raw address参照先型、配列長と要素型、slice要素型 |
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]` | source-visibleな引数型列と戻り値型列 |
@@ -75,7 +75,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | ConcreteMethod | `name: string`, `signature: Signature`, `pointer_receiver: bool`, `symbol: string`, `private_owner: string or null` | [method keyとsignature](./language/v1/types.md#interface)、receiver種別とlink symbol |
 | Export | `Type(TypeRef)`, `Constant(Value)`, `Global(TypeRef)`, `Function(Signature)` | 公開宣言の種別と情報 |
 | Value | `ty: TypeRef`, `kind: ValueKind` | 確定型と評価済み値 |
-| ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、疎なindex/field値列 |
+| ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `String(u8[])`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、文字列のbyte列、疎なindex/field値列 |
 
 TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
 公開宣言から到達する型を再帰的に保存し、公開戻り値などから到達する非公開のnamed typeもtypesへ含める。\
@@ -104,6 +104,7 @@ Value.tyがDefinedならunderlyingを辿って値の構造型を解決し、次�
 | Fixed16、Fixed32 | それぞれq16、q32。payloadは格納整数のtwo's-complement bitsを符号なしu32、u64として表した値 |
 | Bool | bool。payloadはbool |
 | Nil | Pointer、FunctionまたはInterface型のnil |
+| String | `String`型。payloadは論理byte順のu8値の配列 |
 | Composite | arrayまたはstruct。indexは配列では0以上length未満、structでは宣言順の0始まりfield index。各子tyは対応する要素/field型と同一で、indexは一意 |
 
 Compositeの省略要素は指定型のzero valueとする。\
@@ -126,8 +127,8 @@ cache再利用は[cache契約](./build/cache.md)に従う。
 | --- | --- | --- | --- |
 | language | sourceの構文・型・意味 | Ond v1 | [language v1](./language/v1/README.md)の入力と規則に適用 |
 | target profile | machine/layout/runtime | `kagura-v1` | languageのtarget委譲を具体化 |
-| ABI | call/register/引数・戻り値 | `ond-kagura-v3` | `kagura-v1`に適用 |
-| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `12`, target `kagura-v1`, abi `ond-kagura-v3` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
+| ABI | call/register/引数・戻り値 | `ond-kagura-v4` | `kagura-v1`に適用 |
+| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `13`, target `kagura-v1`, abi `ond-kagura-v4` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
 | compiler_id | artifact生成元とcache再利用の識別 | 実行executable全体のSHA-256 | CLI linkはmanifest、全artifact、実行linkerの同一値を要求 |
 
 language版、target版、ABI版は対応する規範文書の適用対象を識別する。\
@@ -261,7 +262,7 @@ LinkedImageはruntime addressとpatch済みbytesを表す。\
 ## 実行可能バイナリ
 <!-- ond-spec-id: artifacts/executable-binary-draft -->
 
-本節は、Ond Language v1、target profile `kagura-v1`、ABI `ond-kagura-v3`のbuildを表す実行可能バイナリを定義する。\
+本節は、Ond Language v1、target profile `kagura-v1`、ABI `ond-kagura-v4`のbuildを表す実行可能バイナリを定義する。\
 永続的な配置・起動・終了設定は、projectの[compileとlink設定](./build/packages.md#compileとlink設定)に従う。
 
 中間成果物`.ondpkg`と`.ondbuild`は[PackageArtifactとCompilationManifest](#packageartifactとcompilationmanifest)のJSON wire形式に従う。\
@@ -284,7 +285,7 @@ magic以外の全fieldはlittle-endianのu32とし、offsetとsizeの単位はby
 | 0 | magic | ASCIIの`ONDX`を表す4 byte `4f 4e 44 58` |
 | 4 | version | `1` |
 | 8 | target | `1` = `kagura-v1` |
-| 12 | abi | `3` = `ond-kagura-v3` |
+| 12 | abi | `4` = `ond-kagura-v4` |
 | 16 | image_size | 固定ヘッダから最後のセクションデータ末尾までの標準実行バイナリ全長 |
 | 20 | entry_address | ロード完了後に制御を渡すruntime entryの絶対address |
 | 24 | initial_sp | entryへ制御を渡す際のstack pointer値 |
@@ -398,13 +399,13 @@ ROM容量とRAM容量は配置先の上限であり、容量末尾までのpaddi
 ### RAMコピーのwire例
 <!-- ond-spec-id: artifacts/executable-ram-copy-example -->
 
-次の例は、target `kagura-v1`、ABI `ond-kagura-v3`、startup external、ROM省略、RAM base `0x10000000`、RAM size `0x100`、stack-size `0x40`に対するwire読出しとロードの適合判定を対象とする。\
+次の例は、target `kagura-v1`、ABI `ond-kagura-v4`、startup external、ROM省略、RAM base `0x10000000`、RAM size `0x100`、stack-size `0x40`に対するwire読出しとロードの適合判定を対象とする。\
 観測点はentryへ制御を渡す直前とし、RAMの初期byte値は任意とする。\
 Textの命令列をOnd programとして実行する場合の適合判定は、[言語規則](./language/v1/README.md)と[startup](./targets/kagura-v1/machine.md#4-startup)に従って別に行う。
 
 | ヘッダfield | 値 |
 | --- | --- |
-| magic・version・target・abi | `ONDX`・`1`・`1`・`3` |
+| magic・version・target・abi | `ONDX`・`1`・`1`・`4` |
 | image_size | `0x54` |
 | entry_address | `0x10000050` |
 | initial_sp | `0x10000100` |

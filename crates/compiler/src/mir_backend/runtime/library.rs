@@ -113,7 +113,10 @@ pub(super) fn select(project: &mut mir::Project, roots: &[String]) -> Result<(),
                 }
                 | mir::InstructionKind::Constant(mir::Constant::Function {
                     symbol: name, ..
-                }) => pending.push(name.clone()),
+                })
+                | mir::InstructionKind::PackClosure { symbol: name, .. } => {
+                    pending.push(name.clone())
+                }
                 _ => {}
             }
         }
@@ -140,7 +143,10 @@ pub(super) fn select(project: &mut mir::Project, roots: &[String]) -> Result<(),
                 }
                 | mir::InstructionKind::Constant(mir::Constant::Function {
                     symbol: name, ..
-                }) => *name = names[name].clone(),
+                })
+                | mir::InstructionKind::PackClosure { symbol: name, .. } => {
+                    *name = names[name].clone()
+                }
                 _ => {}
             }
         }

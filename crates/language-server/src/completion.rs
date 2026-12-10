@@ -209,6 +209,7 @@ pub fn append_builtin_type_completion_items(items: &mut Vec<Value>) {
             "64-bit signed fixed-point number with 32 fractional bits",
         ),
         ("bool", "boolean"),
+        ("string", "immutable byte sequence"),
     ]
     .into_iter()
     .for_each(|(name, description)| {
@@ -231,8 +232,8 @@ pub(crate) struct BuiltinInfo {
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
         name: "len",
-        signature: "len(value: [N]T or []T) -> u32",
-        description: "get the length of an array or slice",
+        signature: "len(value: [N]T, []T, or string) -> u32",
+        description: "get the length of an array, slice, or string",
     },
     BuiltinInfo {
         name: "cap",
@@ -251,7 +252,7 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     },
     BuiltinInfo {
         name: "thisFile",
-        signature: "thisFile() -> *u8",
+        signature: "thisFile() -> string",
         description: "get the current logical source path",
     },
     BuiltinInfo {
@@ -541,7 +542,7 @@ fn find_completion_selector_in_stmt<'a>(
             .values
             .iter()
             .find_map(|expr| find_completion_selector_in_expr(expr, marker, function)),
-        ast::Stmt::Defer(stmt) => find_completion_selector_in_block(&stmt.block, marker, function),
+        ast::Stmt::Defer(stmt) => find_completion_selector_in_expr(&stmt.call, marker, function),
         ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => None,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_completion_selector_in_block(block, marker, function)
@@ -592,6 +593,7 @@ fn find_completion_selector_in_expr<'a>(
     function: Option<CompletionScope<'a>>,
 ) -> Option<(ast::Expr, Option<CompletionScope<'a>>)> {
     match expr {
+        ast::Expr::Lambda { body, .. } => find_completion_selector_in_block(body, marker, function),
         ast::Expr::Selector { base, field, .. } => {
             if field.name == marker {
                 Some((base.as_ref().clone(), function))
@@ -1504,16 +1506,20 @@ fn collect_project_completion_local_types<'a>(
                     types,
                 )
             }
-            ast::Stmt::Defer(stmt) if limit <= stmt.block.span.end => {
-                collect_project_completion_local_types(
-                    project,
-                    package,
-                    file,
-                    &stmt.block.statements,
-                    stmt.block.span.start,
-                    limit,
-                    types,
-                )
+            ast::Stmt::Defer(stmt) => {
+                if let Some(block) = crate::util::deferred_lambda(stmt)
+                    && (block.span.start..=block.span.end).contains(&limit)
+                {
+                    collect_project_completion_local_types(
+                        project,
+                        package,
+                        file,
+                        &block.statements,
+                        block.span.start,
+                        limit,
+                        types,
+                    );
+                }
             }
             ast::Stmt::If(stmt) if limit <= stmt.span.end => {
                 if let Some(init) = &stmt.init {
@@ -2135,7 +2141,11 @@ fn collect_completion_local_types(
                 collect_completion_local_types(package, &block.statements, limit, types);
             }
             ast::Stmt::Defer(stmt) => {
-                collect_completion_local_types(package, &stmt.block.statements, limit, types);
+                if let Some(block) = crate::util::deferred_lambda(stmt)
+                    && (block.span.start..=block.span.end).contains(&limit)
+                {
+                    collect_completion_local_types(package, &block.statements, limit, types);
+                }
             }
             ast::Stmt::If(stmt) => {
                 if let Some(init) = &stmt.init {
@@ -2477,8 +2487,10 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
                 }
             }
             ast::Stmt::Defer(stmt) => {
-                if offset >= stmt.block.span.start && offset <= stmt.block.span.end {
-                    append_stmt_completion_items(items, &stmt.block.statements, offset);
+                if let Some(block) = crate::util::deferred_lambda(stmt)
+                    && (block.span.start..=block.span.end).contains(&offset)
+                {
+                    append_stmt_completion_items(items, &block.statements, offset);
                 }
             }
             ast::Stmt::If(stmt) => {
@@ -2648,7 +2660,7 @@ mod tests {
         let mut items = Vec::new();
         append_builtin_function_completion_items(&mut items);
         for (name, signature) in [
-            ("thisFile", "thisFile() -> *u8"),
+            ("thisFile", "thisFile() -> string"),
             ("thisLine", "thisLine() -> u32"),
         ] {
             let item = items

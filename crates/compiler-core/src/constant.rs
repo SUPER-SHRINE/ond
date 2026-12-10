@@ -17,6 +17,7 @@ enum Value {
     Fixed(i128),
     Nil,
     SliceZero,
+    String(Vec<u8>),
     Aggregate(Vec<(u32, Expr)>),
 }
 
@@ -29,13 +30,25 @@ pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
         | ExprKind::Float64(_)
         | ExprKind::Fixed(_)
         | ExprKind::Bool(_)
-        | ExprKind::Nil => true,
+        | ExprKind::Nil
+        | ExprKind::StringBytes(_) => true,
         ExprKind::Composite(values) => values.iter().all(|(_, value)| is_constant(value, types)),
         ExprKind::Field { base, .. } => is_constant(base, types),
         ExprKind::Index { base, index } => {
             !types.is_raw_pointer(base.ty) && is_constant(base, types) && is_constant(index, types)
         }
         ExprKind::EvaluatedLength { value, .. } => is_constant(value, types),
+        ExprKind::SliceMeasure {
+            slice,
+            capacity: false,
+        } if matches!(types.underlying_kind(slice.ty), Some(TypeKind::String)) => {
+            is_constant(slice, types)
+        }
+        ExprKind::SliceRange { base, lo, hi }
+            if matches!(types.underlying_kind(base.ty), Some(TypeKind::String)) =>
+        {
+            is_constant(base, types) && is_constant(lo, types) && is_constant(hi, types)
+        }
         ExprKind::Unary { operand, .. } => is_constant(operand, types),
         ExprKind::Binary { lhs, rhs, .. } => is_constant(lhs, types) && is_constant(rhs, types),
         ExprKind::Cast { value } => {
@@ -88,6 +101,7 @@ pub(crate) fn evaluate(expr: &Expr, types: &TypeTable) -> Result<Expr, String> {
         Value::Nil if types.is_raw_pointer(expr.ty) => ExprKind::Zero,
         Value::Nil => ExprKind::Nil,
         Value::SliceZero => ExprKind::Zero,
+        Value::String(bytes) => ExprKind::StringBytes(bytes),
         Value::Aggregate(values) => ExprKind::Composite(values),
     };
     Ok(Expr {
@@ -119,6 +133,13 @@ fn eval(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
     })
 }
 
+fn string_bytes(expr: &Expr, types: &TypeTable) -> Result<Vec<u8>, String> {
+    match eval(expr, types)? {
+        Value::String(bytes) => Ok(bytes),
+        _ => Err("expected a constant string".into()),
+    }
+}
+
 fn project_integer(value: BigInt, types: &TypeTable, ty: TypeId) -> Result<BigInt, String> {
     let (min, max) = integer_range(types, ty).ok_or("invalid bitwise operand")?;
     let modulus = BigInt::from(max - min + 1);
@@ -146,6 +167,7 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
             *bits as i64 as i128
         }),
         ExprKind::Nil => Value::Nil,
+        ExprKind::StringBytes(bytes) => Value::String(bytes.clone()),
         ExprKind::Zero => match types.underlying_kind(expr.ty) {
             Some(TypeKind::Bool) => Value::Bool(false),
             Some(TypeKind::F32) => Value::Float(0.0),
@@ -158,6 +180,7 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                 | TypeKind::Interface(_),
             ) => Value::Nil,
             Some(TypeKind::Slice(_)) => Value::SliceZero,
+            Some(TypeKind::String) => Value::String(Vec::new()),
             Some(TypeKind::Array { .. } | TypeKind::Struct(_)) => Value::Aggregate(Vec::new()),
             _ if types.is_integer(expr.ty) => Value::Int(BigInt::zero()),
             _ => return Err("invalid constant zero type".into()),
@@ -181,8 +204,34 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                     }
                     member(base, index, expr, types)?
                 }
-                _ => return Err("constant index requires an array".into()),
+                Some(TypeKind::String) => {
+                    let bytes = string_bytes(base, types)?;
+                    Value::Int(BigInt::from(
+                        *bytes
+                            .get(index as usize)
+                            .ok_or("constant index out of bounds")?,
+                    ))
+                }
+                _ => return Err("constant index requires an array or string".into()),
             }
+        }
+        ExprKind::SliceMeasure {
+            slice,
+            capacity: false,
+        } => Value::Int(BigInt::from(string_bytes(slice, types)?.len())),
+        ExprKind::SliceRange { base, lo, hi } => {
+            let bytes = string_bytes(base, types)?;
+            let (Value::Int(lo), Value::Int(hi)) = (eval(lo, types)?, eval(hi, types)?) else {
+                return Err("constant string range requires integer bounds".into());
+            };
+            let lo = lo.to_usize().ok_or("constant string range out of bounds")?;
+            let hi = hi.to_usize().ok_or("constant string range out of bounds")?;
+            Value::String(
+                bytes
+                    .get(lo..hi)
+                    .ok_or("constant string range out of bounds")?
+                    .to_vec(),
+            )
         }
         ExprKind::EvaluatedLength { value, length } => {
             let _ = eval(value, types)?;
@@ -209,6 +258,16 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                 return Ok(Value::Bool(true));
             }
             match (left, eval(rhs, types)?) {
+                (Value::String(mut a), Value::String(b)) => match op {
+                    B::Add => {
+                        a.extend(b);
+                        u32::try_from(a.len()).map_err(|_| "constant string length exceeds u32")?;
+                        Value::String(a)
+                    }
+                    B::Eq => Value::Bool(a == b),
+                    B::Ne => Value::Bool(a != b),
+                    _ => return Err("invalid constant string operator".into()),
+                },
                 (Value::Int(a), Value::Int(b)) => match op {
                     B::Eq => Value::Bool(a == b),
                     B::Ne => Value::Bool(a != b),
@@ -323,6 +382,7 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                         .filter(|v| v.is_finite())
                         .ok_or("constant float conversion overflow")?,
                 ),
+                (Value::String(bytes), Some(TypeKind::String)) => Value::String(bytes),
                 (Value::Float(value), Some(TypeKind::F64)) => Value::Double(f64::from(value)),
                 (Value::Double(value), Some(TypeKind::F32)) => {
                     let result = value as f32;

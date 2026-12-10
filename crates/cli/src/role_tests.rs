@@ -94,7 +94,7 @@ fn role_07_optional_role_input_and_complete_unconfigured_input() {
     assert_eq!(input.len(), 526, "ROLE-07.unconfigured-hash");
     assert_eq!(
         cache::hash(&input),
-        "9756812244215c302b0cafe6c24166618dd0b426e78485daa86a41f928edb1fa"
+        "594a43589761af4d436d9677533b04c3a7cc4c58bac65fc0396bf29e5a43bbf0"
     );
     assert_eq!(result.manifest.packages[0].build_id, cache::hash(&input));
 }

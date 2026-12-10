@@ -100,7 +100,8 @@ fn source_information_calls_add_only_source_types() {
         "{g}"
     );
     assert!(g["types"].as_array().unwrap().contains(&json!("U32")));
-    let g=generations("generation-source-information-contexts","package main\nfunc value(x:u8)->u8{_=thisLine();return x}\nfunc emit(line:u32){}\nfunc main(){_=false&&(thisLine()==0);defer {emit(thisLine())};_=value(1)}\n",None).remove("main").unwrap();
+    assert!(g["types"].as_array().unwrap().contains(&json!("String")));
+    let g=generations("generation-source-information-contexts","package main\nfunc value(x:u8)->u8{_=thisLine();return x}\nfunc emit(line:u32){}\nfunc main(){_=false&&(thisLine()==0);defer emit(thisLine());_=value(1)}\n",None).remove("main").unwrap();
     assert!(
         g["constants"]
             .as_array()
@@ -264,13 +265,9 @@ fn nested_static_and_strings_include_semantic_aggregates() {
     let outer = composite(array(2, inner), vec![a.clone(), b.clone()]);
     let g = generation("generation-grid", "const Grid=[2][1]u8{[1]u8{3},[1]u8{4}}");
     assert_constants(&g, owner("Constant", "Grid"), vec![outer, a, b]);
-    let inner = array(2, json!("U8"));
-    let bytes = composite(
-        inner.clone(),
-        vec![integer(json!("U8"), 97), integer(json!("U8"), 98)],
-    );
-    let outer = composite(array(1, inner), vec![bytes.clone()]);
-    let g = generation("generation-text", "const Text=[1][2]u8{\"ab\"}");
+    let bytes = value(json!("String"), json!({"String":[97,98]}));
+    let outer = composite(array(1, json!("String")), vec![bytes.clone()]);
+    let g = generation("generation-text", "const Text=[1]string{\"ab\"}");
     assert_constants(
         &g,
         owner("Constant", "Text"),
@@ -278,17 +275,14 @@ fn nested_static_and_strings_include_semantic_aggregates() {
     );
     let g = generation(
         "generation-runtime-text",
-        "func value(){var t=[1][2]u8{\"ab\"};_=t}",
+        "func value(){var t=[1]string{\"ab\"};_=t}",
     );
     assert_constants(&g, owner("Function", "value"), vec![outer, bytes]);
 }
 
 #[test]
 fn static_storage_retains_constant_scalar_parents() {
-    let bytes = composite(
-        array(2, json!("U8")),
-        vec![integer(json!("U8"), 97), integer(json!("U8"), 98)],
-    );
+    let bytes = value(json!("String"), json!({"String":[97,98]}));
     let g = generation(
         "generation-static-len",
         "func value()->u32{return len(\"ab\")}",
@@ -388,14 +382,6 @@ fn address_operands_keep_maximal_static_member_values() {
             "field-address",
             "type S struct{Value:u8}\nconst A=S{Value:97}\nfunc observe(){_=&A.Value}",
             vec![],
-        ),
-        (
-            "text-address",
-            "func observe(){_=&\"ab\"[0]}",
-            vec![composite(
-                array(2, json!("U8")),
-                vec![integer(json!("U8"), 97), integer(json!("U8"), 98)],
-            )],
         ),
     ] {
         let g = generation(label, source);

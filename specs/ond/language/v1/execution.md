@@ -18,6 +18,8 @@ size 0の型でも確保に成功するとnon-nilの参照を返す。\
 
 `make`およびpopulated slice literalはslice backing storageを確保し、sliceが到達可能な間その要素を保持する。`append`がcapacityを超える場合も新しいbacking storageを確保し、その要素を参照するmanaged referenceが残る間はold storageを保持する。
 
+文字列値の有効なviewが到達可能な間は、共有するbacking storageを保持する。関数値が到達可能な間はcapture環境とその中のmanaged値を保持する。defer登録の保持値は当該callの完了まで、確定したreturn値は呼出元へ返すまで、それぞれ到達可能な値として扱う。
+
 raw pointerの有効領域と生存期間は[raw pointer access](./runtime-behavior.md#raw-pointer-access)に従う。
 
 bounds checkの失敗は追加のstack frameやheap allocationに依存しない。\

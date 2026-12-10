@@ -10,7 +10,9 @@ fn checked(source: &str, shared: Option<&str>) -> crate::Compilation {
 // independently of the legacy AST backend. Function pointers use table indices.
 fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>) -> Vec<u64> {
     assert!(trace.len() < 100, "unexpected recursion");
-    trace.push(name.to_string());
+    if !name.contains("\u{1f}function-value.") {
+        trace.push(name.to_string());
+    }
     let functions = project
         .packages
         .iter()
@@ -80,9 +82,10 @@ fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>
                             functions[pointer as usize - 1].name.as_str()
                         }
                     };
-                    let arguments = arguments
-                        .iter()
-                        .map(|id| values[id.0 as usize])
+                    let arguments = matches!(callee, Callee::Indirect(_))
+                        .then_some(0)
+                        .into_iter()
+                        .chain(arguments.iter().map(|id| values[id.0 as usize]))
                         .collect::<Vec<_>>();
                     execute(project, target, &arguments, trace)
                 }
@@ -189,6 +192,7 @@ func even(x: i32) -> bool {
     if x == 0 { return true; }
     return odd(x - 1)
 }
+
 func odd(x: i32) -> bool {
     if x == 0 { return false; }
     return even(x - 1)
@@ -199,6 +203,43 @@ func odd(x: i32) -> bool {
     assert_eq!(execute(&c.mir, "main.run", &[], &mut Vec::new()), vec![8]);
     assert_eq!(execute(&c.mir, "main.even", &[4], &mut Vec::new()), vec![1]);
     assert_eq!(execute(&c.mir, "main.even", &[3], &mut Vec::new()), vec![0]);
+}
+
+#[test]
+fn static_function_values_require_an_environment_entry() {
+    let mut compilation = checked(
+        "package main\nvar Callback:func(u32)->u32\nfunc identity(n:u32)->u32 { return n }\nfunc main(){ _=identity }",
+        None,
+    );
+    let project = &mut compilation.mir;
+    let package = &mut project.packages[0];
+    let adapter = package
+        .functions
+        .iter()
+        .find(|function| function.name.contains("function-value."))
+        .unwrap()
+        .name
+        .clone();
+    let ty = package.globals[0].ty;
+    let TypeKind::Function(signature) = project.types.underlying_kind(ty).unwrap() else {
+        unreachable!();
+    };
+    let signature = signature.clone();
+    let static_value = |symbol| StaticValue {
+        ty,
+        kind: StaticValueKind::Function {
+            symbol,
+            signature: signature.clone(),
+        },
+    };
+    package.globals[0].initializer = Some(static_value("main.identity".into()));
+    assert!(validate_project(project).unwrap_err().iter().any(|error| {
+        error
+            .message
+            .contains("static function main.identity has incompatible signature")
+    }));
+    project.packages[0].globals[0].initializer = Some(static_value(adapter));
+    validate_project(project).unwrap();
 }
 
 #[test]

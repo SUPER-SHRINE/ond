@@ -10,13 +10,11 @@ impl BodyLowerer<'_> {
     ) -> Option<hir::Block> {
         let names = self.names.clone();
         let constants = self.constants.clone();
-        let null_terminated_constants = self.null_terminated_constants.clone();
         let poisoned_names = self.poisoned_names.clone();
         let scope = std::mem::take(&mut self.scope_names);
         let result = self.lower_block(block, returns);
         self.names = names;
         self.constants = constants;
-        self.null_terminated_constants = null_terminated_constants;
         self.poisoned_names = poisoned_names;
         self.scope_names = scope;
         result
@@ -43,14 +41,13 @@ impl BodyLowerer<'_> {
         for statement in &block.statements {
             let names = self.names.clone();
             let constants = self.constants.clone();
-            let null_terminated_constants = self.null_terminated_constants.clone();
             let scope_names = self.scope_names.clone();
             let poisoned_names = self.poisoned_names.clone();
             let locals_len = self.locals.len();
             let statics_len = self.statics.len();
             let loop_depth = self.loop_depth;
-            let defer_depth = self.defer_depth;
-            let next_defer_id = self.next_defer_id;
+            let defer_state = self.defer_state.clone();
+            let source_values_len = self.source_values.len();
             let statements_len = statements.len();
             let lowered = (|| -> Option<()> {
                 match statement {
@@ -72,9 +69,7 @@ impl BodyLowerer<'_> {
                             for value in &spec.values {
                                 evaluated.push(self.constant_expr(value, ty)?);
                             }
-                            for ((name, source), value) in
-                                spec.names.iter().zip(&spec.values).zip(evaluated)
-                            {
+                            for (name, value) in spec.names.iter().zip(evaluated) {
                                 if name.name == "_" {
                                     continue;
                                 }
@@ -85,19 +80,6 @@ impl BodyLowerer<'_> {
                                     );
                                 }
                                 self.names.remove(&name.name);
-                                let null_terminated = matches!(
-                                    source,
-                                    ast::Expr::Literal(ast::Literal::String(_, _))
-                                ) || matches!(source, ast::Expr::Name(path)
-                                if path.segments.len() == 1
-                                    && self.null_terminated_constants.contains(
-                                        &path.segments[0].name
-                                    ));
-                                if null_terminated {
-                                    self.null_terminated_constants.insert(name.name.clone());
-                                } else {
-                                    self.null_terminated_constants.remove(&name.name);
-                                }
                                 self.constants.insert(name.name.clone(), value);
                             }
                         }
@@ -301,7 +283,7 @@ impl BodyLowerer<'_> {
                                     return self.fail(path.span, "cannot assign to a constant");
                                 }
                                 if path.segments.len() == 1
-                                    && !self.names.contains_key(&path.segments[0].name)
+                                    && !self.has_local(&path.segments[0].name)
                                 {
                                     let name = &path.segments[0].name;
                                     if let Some(package) = self
@@ -384,12 +366,6 @@ impl BodyLowerer<'_> {
                         }
                     }
                     ast::Stmt::Return(statement) => {
-                        if self.defer_depth > 0 {
-                            return self.fail(
-                                statement.span,
-                                "return is not allowed inside a defer block",
-                            );
-                        }
                         let expected = returns.iter().copied().map(Some).collect::<Vec<_>>();
                         let values = self.lower_values(
                             &statement.values,
@@ -403,22 +379,7 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Defer(statement) => {
-                        if self.defer_depth > 0 {
-                            return self.fail(statement.span, "defer blocks cannot be nested");
-                        }
-                        if self.loop_depth > 0 {
-                            return self.fail(statement.span, "defer is not allowed inside a loop");
-                        }
-                        let id = self.next_defer_id;
-                        self.next_defer_id += 1;
-                        self.defer_depth += 1;
-                        let deferred = self.scoped_block(&statement.block, returns);
-                        self.defer_depth -= 1;
-                        statements.push(hir::Stmt::Defer {
-                            id,
-                            block: deferred?,
-                            span: statement.span,
-                        });
+                        statements.push(self.lower_defer(statement)?);
                     }
                     ast::Stmt::Trap { message, span } => {
                         statements.push(hir::Stmt::Trap {
@@ -554,14 +515,17 @@ impl BodyLowerer<'_> {
             if lowered.is_none() {
                 self.names = names;
                 self.constants = constants;
-                self.null_terminated_constants = null_terminated_constants;
                 self.scope_names = scope_names;
                 self.poisoned_names = poisoned_names;
                 self.locals.truncate(locals_len);
+                self.captures
+                    .retain(|_, local| (local.0 as usize) < locals_len);
+                self.non_addressable_locals
+                    .retain(|local| (local.0 as usize) < locals_len);
                 self.statics.truncate(statics_len);
+                self.source_values.truncate(source_values_len);
                 self.loop_depth = loop_depth;
-                self.defer_depth = defer_depth;
-                self.next_defer_id = next_defer_id;
+                self.defer_state = defer_state;
                 statements.truncate(statements_len);
                 self.recover_failure(statement_span(statement));
                 poison_declared_names(statement, &mut self.poisoned_names);

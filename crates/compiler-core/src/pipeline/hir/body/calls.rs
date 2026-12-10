@@ -347,7 +347,7 @@ impl BodyLowerer<'_> {
         let Some(first) = path.segments.first() else {
             return false;
         };
-        self.names.contains_key(&first.name)
+        self.has_local(&first.name)
             || self.constants.contains_key(&first.name)
             || self
                 .universe

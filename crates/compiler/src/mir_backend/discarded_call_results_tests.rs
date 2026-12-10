@@ -10,7 +10,6 @@ var trace: u32
 var result: u32
 func mark(n:u32)->u32 { trace=trace*10+n; return n }
 func many(a:u32,b:u32,c:u32,d:u32,w:u64)->(u32,u32,u32,u32,u32) {
-    defer { trace=trace*10+6 }
     return a+trace,b+20,((w>>32) as u32)+c,(w as u32)+d,c+d+50
 }
 func main() {
@@ -116,7 +115,7 @@ fn run(linked: &LinkedOutput, frame: &Frame, results: &[mir::ValueId]) -> Run {
                 })
                 .unwrap();
             assert_eq!(range.function, "main.main");
-            assert_eq!(range.source.as_ref().unwrap().line, 10);
+            assert_eq!(range.source.as_ref().unwrap().line, 9);
             call = Some((record, return_pc, range.end, sp, &range.source));
         }
         if let Some((record, return_pc, end, caller_sp, source)) = call
@@ -164,7 +163,7 @@ fn run(linked: &LinkedOutput, frame: &Frame, results: &[mir::ValueId]) -> Run {
         if bus.read32(EXIT).unwrap() == 0 {
             assert_eq!(cpu.reg(14), top);
             assert_eq!(bus.read32(symbols["main.result"]).unwrap(), 0x55667cae);
-            assert_eq!(bus.read32(symbols["main.trace"]).unwrap(), 12346);
+            assert_eq!(bus.read32(symbols["main.trace"]).unwrap(), 1234);
             run.steps = step;
             return run;
         }
@@ -215,7 +214,7 @@ fn assert_stack_overflow(linked: &LinkedOutput) {
 }
 
 #[test]
-fn discarded_call_results_preserve_abi_defer_debug_and_stack() {
+fn discarded_call_results_preserve_abi_debug_and_stack() {
     let fixture = Fixture::new(SOURCE);
     let frontend = ond_compiler_core::compile_project(&fixture.0).unwrap();
     let project = &frontend.mir;

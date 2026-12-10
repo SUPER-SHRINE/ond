@@ -213,7 +213,7 @@ pub mod ast {
 
     #[derive(Debug, Clone)]
     pub struct DeferStmt {
-        pub block: Block,
+        pub call: Expr,
         pub span: Span,
     }
 
@@ -308,6 +308,11 @@ pub mod ast {
     pub enum Expr {
         Literal(Literal),
         Name(Path),
+        Lambda {
+            signature: Signature,
+            body: Box<Block>,
+            span: Span,
+        },
         Unary {
             op: UnaryOp,
             expr: Box<Expr>,
@@ -414,6 +419,7 @@ pub mod ast {
                 Self::Literal(literal) => literal.span(),
                 Self::Name(path) => path.span,
                 Self::Unary { span, .. }
+                | Self::Lambda { span, .. }
                 | Self::Binary { span, .. }
                 | Self::Call { span, .. }
                 | Self::MakeSlice { span, .. }
@@ -514,6 +520,7 @@ pub mod hir {
         pub files: Vec<File>,
         pub items: Vec<Item>,
         pub statics: Vec<Static>,
+        pub generated_functions: Vec<FuncItem>,
         pub initializer: Option<FuncItem>,
     }
 
@@ -523,7 +530,6 @@ pub mod hir {
         pub value: Expr,
         pub exported: bool,
         /// The logical value excludes the trailing zero stored in read-only data.
-        pub null_terminated: bool,
         pub span: Span,
     }
 
@@ -619,6 +625,7 @@ pub mod hir {
     pub struct TypedBody {
         pub locals: Vec<Local>,
         pub block: Block,
+        pub epilogue: Option<Block>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -671,11 +678,6 @@ pub mod hir {
         Call(Call),
         Return {
             values: ValueList,
-            span: Span,
-        },
-        Defer {
-            id: usize,
-            block: Block,
             span: Span,
         },
         Trap {
@@ -793,6 +795,14 @@ pub mod hir {
             capacity: bool,
         },
         Function(String),
+        Closure {
+            symbol: String,
+            environment: Option<Box<Expr>>,
+        },
+        CaptureEnvironment(Box<Expr>),
+        StringBytes(Vec<u8>),
+        SourceFile(Vec<u8>),
+        StringConvert(Box<Expr>),
         InterfaceMethod {
             receiver: Box<Expr>,
             key: crate::semantic::MethodKey,

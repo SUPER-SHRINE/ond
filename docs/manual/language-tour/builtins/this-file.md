@@ -1,25 +1,14 @@
 # thisFile
 
-`thisFile()`は現在の論理source pathを指す`*u8`を返します。
+`thisFile()`は、呼出しを書いたsource fileの論理pathを`string`で返します。
 
-```ond title="main.ond"
-package main
-
+```ond
 func main() {
-    var sourcePath: *u8 = thisFile()
-    var firstByte = *sourcePath
-    _ = firstByte
+    var sourcePath: string = thisFile()
+    var firstByte: u8 = sourcePath[0]
 }
 ```
 
-## source pathを得る
+例えばproject直下の`main.ond`で呼ぶと`"main.ond"`を返します。subpackageのpathには区切りとして`/`を使います。
 
-戻り値は`*u8`です。\
-文字列型や長さ付き配列ではありません。
-
-## 論理path
-
-返されるpathは現在の論理source pathです。\
-host filesystem上の実行時pathとして扱う契約ではありません。
-
-共通manifestとcompile/linkは[最初のプログラム](../../getting-started/first-program.md)、builtinの契約は[組み込み仕様](../../../../specs/ond/language/v1/builtins.md#組み込み関数)を参照してください。
+pathの決定規則は[組み込み仕様](../../../../specs/ond/language/v1/builtins.md#6-thisfile)を参照してください。

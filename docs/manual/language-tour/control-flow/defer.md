@@ -1,35 +1,24 @@
 # defer
 
-`defer`は現在の関数が正常に戻るときに実行する文を登録します。\
-\
-複数登録した文は後入れ先出しで実行されます。
+`defer f(args)`は、現在の関数が正常に戻るときに行うcallを登録します。calleeと引数は`defer`に到達した時点で評価します。登録したcallは、戻り値を評価した後で登録と逆順に呼ばれます。
 
-```ond title="main.ond"
+```ond
 package main
 
-func main() {
-    var first: u32 = 1
-    defer {
-        use(first)
-    }
-    defer {
-        use(first + 1)
+var total: u32
+func add(value: u32) { total = total * 10 + value }
+
+func run() {
+    var i: u32
+    for i = 1; i <= 3; i++ {
+        defer add(i)
     }
 }
 
-func use(value: u32) {
-    _ = value
+func main() {
+    run()
+    if total != 321 { trap "unexpected order" }
 }
 ```
 
-## 実行順
-
-正常にreturnすると、後から登録した`use(first + 1)`が先に実行されます。
-
-## 登録できる文
-
-defer文はloop内に置けず、defer本体にもdefer文を置けません。\
-\
-fault時に後続deferが実行される保証はありません。
-
-共通manifestとcompile/linkは[最初のプログラム](../../getting-started/first-program.md)、deferの動作は[文仕様](../../../../specs/ond/language/v1/statements.md)を参照してください。
+loopの同じ文に繰り返し到達した場合も、そのたびに登録が増えます。methodや関数リテラルのcallも登録できます。実行条件は[defer仕様](../../../../specs/ond/language/v1/statements.md#defer)を参照してください。

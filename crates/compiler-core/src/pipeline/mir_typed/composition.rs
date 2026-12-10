@@ -73,7 +73,8 @@ fn adapter(
 ) -> hir::FuncItem {
     let span = Span::synthetic();
     let signature = hir::Signature {
-        parameters: std::iter::once(pointer)
+        parameters: [mir::TypeId::U32, pointer]
+            .into_iter()
             .chain(method.signature.parameters[1..].iter().copied())
             .enumerate()
             .map(|(index, ty)| hir::Parameter {
@@ -99,6 +100,7 @@ fn adapter(
         .collect::<Vec<_>>();
     let mut arguments = locals
         .iter()
+        .skip(1)
         .map(|local| hir::Expr {
             kind: hir::ExprKind::Local(local.id),
             ty: local.ty,
@@ -157,6 +159,7 @@ fn adapter(
         span,
         body: hir::Body::Typed(hir::TypedBody {
             locals,
+            epilogue: None,
             block: hir::Block {
                 statements: vec![statement],
                 span,

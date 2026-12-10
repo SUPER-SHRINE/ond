@@ -507,7 +507,7 @@ fn private_return_relay_keeps_the_existing_path_when_unproven() {
         (
             "func marker() {}\nfunc child()->[2]u32 { return [2]u32{1,2} }",
             "[2]u32",
-            "defer { marker() }; return child()",
+            "defer marker(); return child()",
         ),
         (
             "func helper()->u32 { return 7 }\nfunc child()->[2]u32 { return [2]u32{helper(),2} }",

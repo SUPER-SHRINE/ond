@@ -88,8 +88,8 @@ func boot() { unsafe {
     for {}
  } }
 func main() { unsafe {
-    defer { *(536871172 as u32 as raw *u32) = 1 }
-    unsafe { asm noreturn (r1 <- boot, r2 <- 536871176, r14 <- 8388608) {
+    defer func() { unsafe { *(536871172 as raw *u32) = 1 } }()
+    unsafe { asm noreturn (r1 <- *(536870912 as raw *u32), r2 <- 536871176, r14 <- 8388608) {
         STW r14, r2, r0, 0
         JZ r0, r0, r1, 0
     } }
@@ -265,6 +265,7 @@ fn asm_07_noreturn_transfer_skips_defer() {
     // ASM-07.noreturn-transfer-skips-defer / ASM-04
     let image = compile(&[("main.ond", ASM_07)]);
     let (mut cpu, mut bus, _) = observed_machine(&image);
+    bus.write32(INPUT, image.symbols["main.boot"]).unwrap();
     for _ in 0..STEP_LIMIT {
         cpu.step(&mut bus).unwrap();
         assert_eq!(
@@ -394,24 +395,22 @@ func main(){ unsafe {
 }
 
 #[test]
-fn asm_defined_types_raw_and_function_pointers_use_scalar_bits() {
+fn asm_defined_types_and_raw_pointers_use_scalar_bits() {
     normal(
         "ASM.extra.defined-pointers",
         &["ASM-01", "ASM-02"],
         r#"package main
 type Number u16
 type Pointer raw *u32
-func answer()->u32{return 23}
 func main(){ unsafe {
  var value:Number=65535 as Number
  var result:Number
  var pointer:Pointer=536871168 as u32 as raw *u32 as Pointer
- var callable:func()->u32
- unsafe { asm(r1<-value,r2->result,r3<->pointer,r4<-answer,r5->callable){ADD r2,r1,r0,2;ADD r3,r3,r0,0;ADD r5,r4,r0,0} }
- *pointer=(result as u32)+callable()
+ unsafe { asm(r1<-value,r2->result,r3<->pointer){ADD r2,r1,r0,2;ADD r3,r3,r0,0} }
+ *pointer=(result as u32)
  } }
 "#,
-        &[24],
+        &[1],
     );
 }
 
@@ -446,7 +445,7 @@ func stack()->u32{return 8388608}
 func main(){
  var padding:[9000]u32
  padding[0]=1
- unsafe { asm noreturn(r14<-stack(),r2<-536871172,r15<-boot,r12<-12,r13<-13){
+ unsafe { asm noreturn(r14<-stack(),r2<-536871172,r15<-*(536870912 as raw *u32),r12<-12,r13<-13){
  STW r14,r2,r0,0
  STW r12,r2,r0,4
  STW r13,r2,r0,8
@@ -456,6 +455,7 @@ func main(){
 "#;
     let image = compile(&[("main.ond", source)]);
     let (mut cpu, mut bus, _) = observed_machine(&image);
+    bus.write32(INPUT, image.symbols["main.boot"]).unwrap();
     for _ in 0..STEP_LIMIT {
         cpu.step(&mut bus).unwrap();
         assert_eq!(bus.read32(EXIT).unwrap(), SENTINEL);
@@ -524,7 +524,7 @@ func main(){ unsafe { var p = 536871168 as raw *u32; *p = 5; var value = *p; uns
 #[test]
 fn asm_noreturn_without_sp_input_keeps_the_current_frame_sp() {
     use super::super::tests::Fixture;
-    let source = "package main\nfunc boot(){ unsafe { *(536871168 as u32 as raw *u32)=42;for{} } }\nfunc main(){unsafe { asm noreturn(r1<-boot,r2<-536871172){STW r14,r2,r0,0;JZ r0,r0,r1,0} }}\n";
+    let source = "package main\nfunc boot(){ unsafe { *(536871168 as u32 as raw *u32)=42;for{} } }\nfunc main(){unsafe { asm noreturn(r1<-*(536870912 as raw *u32),r2<-536871172){STW r14,r2,r0,0;JZ r0,r0,r1,0} }}\n";
     let fixture = Fixture::new(source);
     let compilation = crate::compile_project(&fixture.0).unwrap();
     let frame_size = compilation
@@ -537,6 +537,7 @@ fn asm_noreturn_without_sp_input_keeps_the_current_frame_sp() {
     let image =
         crate::test_support::build_image(&compilation.mir, super::runner::config()).unwrap();
     let (mut cpu, mut bus, _) = observed_machine(&image);
+    bus.write32(INPUT, image.symbols["main.boot"]).unwrap();
     let mut entry_sp = None;
     for _ in 0..STEP_LIMIT {
         if cpu.pc() == image.symbols["main.main"] {

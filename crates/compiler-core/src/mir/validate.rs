@@ -117,7 +117,8 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
             | TypeKind::I64
             | TypeKind::F64
             | TypeKind::Q16
-            | TypeKind::Q32 => {}
+            | TypeKind::Q32
+            | TypeKind::String => {}
         }
     }
     errors
@@ -324,10 +325,16 @@ impl Validator<'_> {
                 self.value_type(block, *value);
                 self.expect_result_type(block, instruction, 0, to);
             }
-            InstructionKind::SliceMake { .. }
+            InstructionKind::PackClosure { .. }
+            | InstructionKind::CaptureEnvironment { .. }
+            | InstructionKind::SliceMake { .. }
             | InstructionKind::SliceAppend { .. }
             | InstructionKind::SliceRange { .. }
             | InstructionKind::SliceMeasure { .. }
+            | InstructionKind::StringIndex { .. }
+            | InstructionKind::StringConcat { .. }
+            | InstructionKind::StringEqual { .. }
+            | InstructionKind::StringConvert { .. }
             | InstructionKind::InterfacePack { .. }
             | InstructionKind::InterfaceNarrow { .. }
             | InstructionKind::InterfaceReceiver { .. }

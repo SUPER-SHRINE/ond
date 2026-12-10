@@ -61,7 +61,7 @@ mod tests {
     #[test]
     fn public_pipeline_uses_mir_for_byte_literals_and_user_defined_str() {
         for source in [
-            "package main\nfunc main() { var text: [3]u8 = \"abc\"; _ = text; }\n",
+            "package main\nfunc main() { var text: string = \"abc\"; _ = text; }\n",
             "package main\ntype str [2]u8\nfunc main() { var value: str; _ = value; }\n",
         ] {
             let root = temp_dir();

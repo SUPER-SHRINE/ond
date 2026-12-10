@@ -1,7 +1,7 @@
 //! ONDX version 1 standard executable wire format.
 use crate::object::SectionKind;
 
-const ABI_ID: u32 = 3;
+const ABI_ID: u32 = 4;
 
 #[derive(Debug, Clone)]
 pub struct Executable {

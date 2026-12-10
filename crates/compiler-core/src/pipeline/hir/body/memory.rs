@@ -20,7 +20,7 @@ impl BodyLowerer<'_> {
                 if self.constants.contains_key(&first.name) {
                     return true;
                 }
-                if self.names.contains_key(&first.name) {
+                if self.has_local(&first.name) {
                     return false;
                 }
                 if self
@@ -45,7 +45,7 @@ impl BodyLowerer<'_> {
             ast::Expr::Selector { base, field, .. } => {
                 if let ast::Expr::Name(path) = base.as_ref()
                     && path.segments.len() == 1
-                    && !self.names.contains_key(&path.segments[0].name)
+                    && !self.has_local(&path.segments[0].name)
                     && !self.constants.contains_key(&path.segments[0].name)
                     && let Some(package_id) =
                         self.imported_package(&path.segments[0].name, path.span)
@@ -108,7 +108,7 @@ impl BodyLowerer<'_> {
         if !self.addressable(&value) {
             return self.fail(
                 source.span(),
-                "assignment target is not addressable (string bytes are read-only)",
+                "assignment target is not addressable (string bytes and captures are read-only)",
             );
         }
         Some(value)
@@ -186,7 +186,7 @@ impl BodyLowerer<'_> {
             .or_else(|| {
                 matches!(
                     self.types.underlying_kind(base.ty),
-                    Some(TypeKind::Slice(_))
+                    Some(TypeKind::Slice(_) | TypeKind::String)
                 )
                 .then_some(TypeId::U32)
             });
@@ -222,6 +222,7 @@ impl BodyLowerer<'_> {
                 _ => None,
             },
             TypeKind::RawPointer(element) | TypeKind::Slice(element) => Some((*element, None)),
+            TypeKind::String => Some((TypeId::U8, None)),
             _ => None,
         }
     }
@@ -235,12 +236,12 @@ impl BodyLowerer<'_> {
         let Some((ty, length)) = self.builtin_index_type(base.ty) else {
             return self.fail(
                 span,
-                "indexing requires an array, slice, pointer to array, raw pointer, or matching operator",
+                "indexing requires an array, slice, string, pointer to array, raw pointer, or matching operator",
             );
         };
         let slice = matches!(
             self.types.underlying_kind(base.ty),
-            Some(TypeKind::Slice(_))
+            Some(TypeKind::Slice(_) | TypeKind::String)
         );
         if length.is_none() {
             if !slice {

@@ -39,7 +39,7 @@ role未指定の構成では共通sourceだけを選択する。\
 選択したRoleDeclはその位置でblock内のSourceItem列へ展開し、順序を保つ。\
 選択したRoleStmtはそのblockを1個の文として実行し、非選択のrole blockはeffectもruntime条件評価も持たない。\
 return到達判定、break/continue、deferの位置と登録には、選択後の文列へ[通常の文規則](./statements.md)を適用する。\
-role構文自体はloopまたはdeferの境界を追加しない。
+role構文自体はloopの境界を追加せず、deferは選択後の各到達で登録する。
 
 実効対象集合が空のrole blockはどのroleでも選択しない。\
 そこでも次節の字句・構文・role名検査を行い、名前解決、補完候補、生成の対象は空とする。

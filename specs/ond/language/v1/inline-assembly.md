@@ -52,7 +52,7 @@ binding型は[ABI分類](../../targets/kagura-v1/abi.md#3-value-classification)�
 バスaddressをbindingする場合は、バスaddressを保持する`raw *T`を用いる。
 
 input valueは[ABIのDirect-1値分類](../../targets/kagura-v1/abi.md#3-value-classification)が定めるbit representationでregister幅に配置する。\
-output integerはregister下位の型幅bitを型の符号で解釈し、boolはzeroをfalse、それ以外をtrue、浮動小数点型と固定小数点型はそれぞれの格納bits、raw pointerとfunction pointerはaddressとして解釈する。\
+output integerはregister下位の型幅bitを型の符号で解釈し、boolはzeroをfalse、それ以外をtrue、浮動小数点型と固定小数点型はそれぞれの格納bits、raw pointerはaddressとして解釈する。\
 defined typeはunderlying typeと同じrepresentationを持つ。
 
 ## 評価と値の受渡し

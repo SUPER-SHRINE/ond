@@ -63,7 +63,8 @@
 | NIL-01 | pointer/function/interface型nil、既定型なし、0とは別 | [NIL-01の定義元](../language/v1/types.md#nilとpointer) | [boundaries-conversions](./cases/boundaries-conversions.md)、[static-seed](./cases/static-seed.md) |
 | COMP-01 | named structの埋め込みと最小深度でのmember選択 | [埋め込みと選択](../language/v1/types.md#structの埋め込み) | [composition](./cases/composition.md) |
 | COMP-02 | method集合、interface合成・明示変換、nil・dispatch | [Interface](../language/v1/types.md#interface)、[ABI](../targets/kagura-v1/abi.md#interface-dispatch) | [composition](./cases/composition.md) |
-| NIL-02 | nil function pointer call | [NIL-02の定義元](../language/v1/declarations.md#関数) | [faults_do_not_execute_following_effects_or_overwrite_destinationの入力・期待](./implementation-index.md#既存回帰と要件) |
+| NIL-02 | 関数値のnil呼出しと引数評価 | [関数呼出し](../language/v1/runtime-behavior.md#関数呼出し) | [引数の副作用](./cases/string-lambda-defer.md#ラムダのcaptureと関数値)、[評価・fault](./cases/kagura-evaluation-combinations.md) |
+| FUNC-01 | 関数リテラル、capture、unsafe境界、関数値のnil比較・asm binding | [関数リテラル](../language/v1/expressions.md#関数リテラル)、[関数型](../language/v1/types.md#関数型)、[asm binding](../language/v1/inline-assembly.md#bindingと型) | [ラムダのcaptureと関数値](./cases/string-lambda-defer.md#ラムダのcaptureと関数値)、[不成立入力](./cases/string-lambda-defer.md#不成立入力) |
 
 ## 数値・演算・評価順序
 <!-- ond-spec-id: conformance/requirements-numeric-evaluation -->
@@ -99,10 +100,10 @@
 | PTR-01 | managed referenceの取得、参照外し、配列index、等値比較、nilと境界違反 | [型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#managed-reference) | [Managed reference](./cases/managed-reference.md) |
 | PTR-02 | distinct raw *T、unsafe限定、u32 index wrap、scalarの型幅・回数・順序 | [raw pointer型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#raw-pointer-access)、[Kagura access](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw-pointer](./cases/raw-pointer.md) |
 | STR-01 | UTF-8・emoji・任意byte escapeとbyte len、raw string | [STR-01の定義元](../language/v1/expressions.md#文字列リテラル) | [static-seed](./cases/static-seed.md) |
-| STR-02 | `[N]u8`型、完全長一致、copy/mutation/addressability、pointer非変換 | [STR-02の定義元](../language/v1/expressions.md#文字列リテラル) | [string_literals_are_mutable_byte_array_values_and_copy_independentlyの入力・期待](./implementation-index.md#既存回帰と要件) |
+| STR-02 | `string`値、byte操作、zero、連結、slice変換、範囲と不変性 | [文字列型](../language/v1/types.md#文字列型) | [文字列の演算と変換](./cases/string-lambda-defer.md#文字列の演算と変換)、[不成立入力](./cases/string-lambda-defer.md#不成立入力) |
 | LEN-01 | builtin配列lenは定数u32を返しoperandを1回評価 | [LEN-01の定義元](../language/v1/builtins.md#41-配列に対する-len) | [array_len_preserves_one_operand_side_effect_and_runtime_faultsの入力・期待](./implementation-index.md#既存回帰と要件) |
 | BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
-| BI-03 | thisFile/thisLineの型・arity・論理位置 | [BI-03の定義元](../language/v1/builtins.md#6-thisfile) | [boundaries-builtins](./cases/boundaries-builtins.md)、[thisFileの参照外し](./cases/managed-reference.md#論理source-pathの先頭byte) |
+| BI-03 | thisFile/thisLineの型・arity・論理位置 | [BI-03の定義元](../language/v1/builtins.md#6-thisfile) | [boundaries-builtins](./cases/boundaries-builtins.md)、[thisFileの先頭byte](./cases/managed-reference.md#論理source-pathの先頭byte) |
 | BI-04 | sizeof/alignofの型operandとlayout値 | [BI-04の定義元](../language/v1/builtins.md#組み込み構文) | [layout-operators](./cases/layout-operators.md) |
 | MEM-03 | bounds check失敗のnon-return/fault契約 | [MEM-03の定義元](../language/v1/execution.md#メモリ管理) | [bounds_fault_precedes_destination_writeの入力・期待](./implementation-index.md#既存回帰と要件) |
 | MEM-04 | raw pointerの有効領域と寿命を利用側が管理 | [MEM-04の定義元](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw pointer](./cases/raw-pointer.md) |
@@ -117,6 +118,7 @@
 | --- | --- | --- | --- |
 | FLOW-01 | if/else-if、for3形式、最内break/continue | [FLOW-01の定義元](../language/v1/statements.md#文と制御構文) | [executes_cfg_scopes_loops_and_short_circuitの入力・期待](./implementation-index.md#既存回帰と要件) |
 | FLOW-02 | bool条件、必須block、loop外break/continue拒否 | [FLOW-02の定義元](../language/v1/statements.md#静的成立条件) | [static-control-headers](./cases/static-control-headers.md)、[static-evaluation](./cases/static-evaluation.md)、[static-flow](./cases/static-flow.md) |
+| DEFER-01 | 遅延call、到達ごとの登録、評価時点と逆順実行、fault時の停止 | [defer](../language/v1/statements.md#defer) | [登録と正常終了](./cases/string-lambda-defer.md#deferの登録と正常終了)、[不成立入力](./cases/string-lambda-defer.md#不成立入力)、[外部移行](./cases/inline-assembly.md#asm-07noreturn-transfer-skips-defer) |
 | FLOW-03 | 全経路return・終端loopの判定 | [FLOW-03の定義元](../language/v1/statements.md#静的成立条件) | [static-evaluation](./cases/static-evaluation.md)、[static-flow](./cases/static-flow.md) |
 | ASM-01 | asm文とbindingの識別・構文・名前境界 | [ASM-01の定義元](../language/v1/inline-assembly.md#構文) | [inline-assembly](./cases/inline-assembly.md) |
 | ASM-02 | binding型、順序付きinput snapshot、register入出力変換 | [ASM-02の定義元](../language/v1/inline-assembly.md#bindingと型)、[評価](../language/v1/inline-assembly.md#評価と値の受渡し) | [inline-assembly](./cases/inline-assembly.md) |

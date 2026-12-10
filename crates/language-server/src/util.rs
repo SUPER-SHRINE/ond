@@ -3,6 +3,17 @@ use std::path::{Path, PathBuf};
 
 use url::Url;
 
+pub fn deferred_lambda(stmt: &compiler::ir::ast::DeferStmt) -> Option<&compiler::ir::ast::Block> {
+    use compiler::ir::ast::Expr;
+    match &stmt.call {
+        Expr::Call { callee, .. } => match callee.as_ref() {
+            Expr::Lambda { body, .. } => Some(body),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub fn render_frontend_error(error: compiler::FrontendError) -> String {
     error
         .diagnostics()

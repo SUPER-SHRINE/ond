@@ -80,20 +80,6 @@ pub(super) fn validate(project: &Project) -> Vec<ValidationError> {
                 &item.value,
                 &mut static_errors,
             );
-            if item.null_terminated
-                && !matches!(
-                    project.types.underlying_kind(item.value.ty),
-                    Some(TypeKind::Array {
-                        element: TypeId::U8,
-                        ..
-                    })
-                )
-            {
-                error(
-                    "<globals>",
-                    format!("null-terminated static {} is not a byte array", item.symbol),
-                );
-            }
         }
     }
     if !project.initialization_order.is_empty() {
@@ -177,26 +163,22 @@ fn validate_static_functions(
                 });
                 return;
             };
-            let erased_receiver = signature
-                .parameters
-                .first()
-                .zip(actual.parameters.first())
-                .is_some_and(|(expected, actual)| {
-                    matches!(
-                        types.underlying_kind(*expected),
-                        Some(TypeKind::Pointer(TypeId::U8))
-                    ) && matches!(types.underlying_kind(*actual), Some(TypeKind::Pointer(_)))
-                });
-            let compatible = signature == actual
-                || (erased_receiver
-                    && signature.parameters.len() == actual.parameters.len()
-                    && signature.parameters[1..] == actual.parameters[1..]
-                    && signature.returns == actual.returns);
-            if !compatible {
+            if environment_signature(signature) != *actual {
                 errors.push(ValidationError {
                     function: owner.into(),
                     block: None,
                     message: format!("static function {symbol} has incompatible signature"),
+                });
+            }
+        }
+        StaticValueKind::StringBytes(bytes) => {
+            if !matches!(types.underlying_kind(value.ty), Some(TypeKind::String))
+                || u32::try_from(bytes.len()).is_err()
+            {
+                errors.push(ValidationError {
+                    function: owner.into(),
+                    block: None,
+                    message: "invalid static string".into(),
                 });
             }
         }

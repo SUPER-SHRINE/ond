@@ -1,31 +1,22 @@
-# 関数ポインター
+# 関数値とラムダ
 
-関数ポインターは関数を値として保持し、変数を通じて呼び出せます。
+トップレベルの関数や関数リテラルは、変数に格納したり、引数や戻り値として渡したりできます。
 
-```ond title="main.ond"
+```ond
 package main
 
-func double(value: u32) -> u32 {
-    return value * 2
+func offsetBy(value: u32) -> func(u32) -> u32 {
+    return func(x: u32) -> u32 { return x + value }
 }
 
 func main() {
-    var handler: func(u32) -> u32 = double
-    var result: u32 = handler(6)
-    _ = result
+    var addTwo = offsetBy(2)
+    var result = addTwo(3)
+    var immediate = func(x: u32) -> u32 { return x * 2 }(result)
+    if immediate != 10 { trap "unexpected result" }
 }
 ```
 
-## 関数を値にする
+関数リテラルは、作成した時点で外側の局所変数の値をコピーします。そのコピーは読み取り専用です。外側の変数を共有するには、外側で`p := &x`とし、関数リテラルから`*p`を読み書きします。
 
-`double`を`handler`に代入して保持します。\
-\
-関数のsignatureは変数型の`func(u32) -> u32`に一致します。
-
-## 値から呼び出す
-
-`handler(6)`は保持した関数を間接呼び出しし、12を返します。\
-\
-function pointerと関数型の詳細は[関数型](types.md)を参照してください。
-
-共通manifestとcompile/linkは[最初のプログラム](../../getting-started/first-program.md)、pointer型の規則は[型仕様](../../../../specs/ond/language/v1/types.md#型同一性)を参照してください。
+関数型のzero valueは`nil`です。`f == nil`または`f != nil`で調べられます。captureと呼出しの詳細は[関数リテラル](../../../../specs/ond/language/v1/expressions.md#関数リテラル)を参照してください。

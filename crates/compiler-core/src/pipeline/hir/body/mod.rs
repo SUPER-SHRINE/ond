@@ -7,11 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::{TypePackage, resolve_type};
 mod calls;
+mod closures;
 mod composites;
 mod composition;
 mod compound_assignment;
 mod compound_index;
 mod constants;
+mod defer;
 mod expressions;
 mod generation;
 mod globals;
@@ -32,35 +34,7 @@ pub(super) fn lower_typed_body(
     sources: &SourceDb,
     diagnostics: &mut Diagnostics,
 ) -> Option<(hir::Body, Vec<hir::Static>)> {
-    let mut lowerer = BodyLowerer {
-        package_id,
-        universe,
-        types,
-        locals: Vec::new(),
-        names: BTreeMap::new(),
-        scope_names: BTreeSet::new(),
-        loop_depth: 0,
-        in_unsafe: false,
-        defer_depth: 0,
-        next_defer_id: 0,
-        constants: BTreeMap::new(),
-        null_terminated_constants: BTreeSet::new(),
-        const_stack: BTreeSet::new(),
-        global_stack: BTreeSet::new(),
-        statics: Vec::new(),
-        static_values: BTreeMap::new(),
-        source_values: Vec::new(),
-        non_addressable_locals: BTreeSet::new(),
-        source_builtin_depth: 0,
-        constant_depth: 0,
-        failure: None,
-        recovered_diagnostics: Diagnostics::new(),
-        value_context: None,
-        poisoned_names: BTreeSet::new(),
-        suppressed_failure: false,
-        defer_value_evaluation: false,
-        sources: Some(sources),
-    };
+    let mut lowerer = BodyLowerer::new_with_sources(package_id, universe, types, sources);
     for parameter in &signature.parameters {
         if lowerer
             .add_local(
@@ -85,15 +59,9 @@ pub(super) fn lower_typed_body(
     let valid = lowerer.recovered_diagnostics.is_empty();
     diagnostics.extend(std::mem::take(&mut lowerer.recovered_diagnostics));
     match (block, valid) {
-        (Some(mut block), true) => {
-            block.statements.splice(0..0, lowerer.source_values);
-            Some((
-                hir::Body::Typed(hir::TypedBody {
-                    locals: lowerer.locals,
-                    block,
-                }),
-                lowerer.statics,
-            ))
+        (Some(block), true) => {
+            let statics = lowerer.take_statics();
+            Some((hir::Body::Typed(lowerer.finish_body(block)), statics))
         }
         (None, true) => {
             diagnostics.push(Diagnostic::error(
@@ -113,20 +81,19 @@ pub(super) struct BodyLowerer<'a> {
     types: &'a mut crate::semantic::TypeTable,
     locals: Vec<hir::Local>,
     names: BTreeMap<String, hir::LocalId>,
+    outer_names: BTreeMap<String, crate::semantic::TypeId>,
+    captures: BTreeMap<String, hir::LocalId>,
     scope_names: BTreeSet<String>,
     loop_depth: usize,
     in_unsafe: bool,
-    defer_depth: usize,
-    next_defer_id: usize,
+    defer_state: Option<defer::DeferState>,
     constants: BTreeMap<String, hir::Expr>,
-    null_terminated_constants: BTreeSet<String>,
     const_stack: BTreeSet<(PackageId, String)>,
     global_stack: BTreeSet<(PackageId, String)>,
     statics: Vec<hir::Static>,
     static_values: BTreeMap<String, hir::Expr>,
     source_values: Vec<hir::Stmt>,
     non_addressable_locals: BTreeSet<hir::LocalId>,
-    source_builtin_depth: usize,
     constant_depth: usize,
     pub(super) failure: Option<Diagnostic>,
     recovered_diagnostics: Diagnostics,
@@ -163,20 +130,19 @@ impl<'a> BodyLowerer<'a> {
             types,
             locals: Vec::new(),
             names: BTreeMap::new(),
+            outer_names: BTreeMap::new(),
+            captures: BTreeMap::new(),
             scope_names: BTreeSet::new(),
             loop_depth: 0,
             in_unsafe: false,
-            defer_depth: 0,
-            next_defer_id: 0,
+            defer_state: None,
             constants: BTreeMap::new(),
-            null_terminated_constants: BTreeSet::new(),
             const_stack: BTreeSet::new(),
             global_stack: BTreeSet::new(),
             statics: Vec::new(),
             static_values: BTreeMap::new(),
             source_values: Vec::new(),
             non_addressable_locals: BTreeSet::new(),
-            source_builtin_depth: 0,
             constant_depth: 0,
             failure: None,
             recovered_diagnostics: Diagnostics::new(),
@@ -201,6 +167,15 @@ impl<'a> BodyLowerer<'a> {
 
     pub(super) fn take_statics(&mut self) -> Vec<hir::Static> {
         std::mem::take(&mut self.statics)
+    }
+
+    fn finish_body(self, mut block: hir::Block) -> hir::TypedBody {
+        block.statements.splice(0..0, self.source_values);
+        hir::TypedBody {
+            locals: self.locals,
+            block,
+            epilogue: self.defer_state.map(|state| state.epilogue),
+        }
     }
     fn fail<T>(&mut self, span: Span, message: impl Into<String>) -> Option<T> {
         if self.failure.is_none() {
@@ -281,7 +256,6 @@ impl<'a> BodyLowerer<'a> {
         if name != "_" {
             self.scope_names.insert(name.clone());
             self.constants.remove(&name);
-            self.null_terminated_constants.remove(&name);
             self.names.insert(name, id);
         }
         Some(id)

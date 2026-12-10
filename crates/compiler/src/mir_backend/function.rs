@@ -209,7 +209,7 @@ fn lower_body_using(
         cfa_sp_offset: frame.size,
         return_address: ReturnAddressLocation::StackOffset(frame.ra),
     });
-    // Deferred bodies can make a local live across paths before its declaration runs.
+    // Control-flow merges can make a root slot live before its first write.
     for offset in &gc_roots.local_slots {
         e.store(0, *offset);
     }
@@ -503,9 +503,30 @@ impl Context<'_> {
                     }
                     mir::Constant::Float32 { bits, .. } => self.e.immediate(1, *bits),
                     mir::Constant::Bool { value, .. } => self.e.immediate(1, u32::from(*value)),
-                    mir::Constant::Function { symbol, .. } => self.e.symbol(1, symbol, i.span)?,
+                    mir::Constant::StringBytes { bytes, .. } => {
+                        return self.string_literal(i, bytes);
+                    }
+                    mir::Constant::Function { symbol, .. } => {
+                        self.e.symbol(1, symbol, i.span)?;
+                        self.e.immediate(2, 0);
+                    }
                 }
             }
+            I::PackClosure {
+                symbol,
+                environment,
+            } => {
+                self.e.symbol(1, symbol, i.span)?;
+                self.load(*environment, 2);
+            }
+            I::CaptureEnvironment { base } => {
+                self.load(*base, 1);
+                self.e.immediate(2, 0);
+            }
+            I::StringConcat { lhs, rhs } => return self.string_concat(i, *lhs, *rhs),
+            I::StringConvert { value } => return self.string_convert(i, *value),
+            I::StringIndex { base, index } => self.string_index(i, *base, *index)?,
+            I::StringEqual { lhs, rhs } => self.string_equal(i, *lhs, *rhs),
             I::SliceMake { length, capacity } => return self.slice_make(i, *length, *capacity),
             I::SliceAppend {
                 slice,

@@ -1,7 +1,7 @@
 # Ond ABI for Kagura v1
 <!-- ond-spec-id: targets/kagura-v1/abi -->
 
-本書は target `kagura-v1` の関数呼び出し規約 `ond-kagura-v3` を定義する。\
+本書は target `kagura-v1` の関数呼び出し規約 `ond-kagura-v4` を定義する。\
 値の memory layout は [Ond for Kagura Machine Profile v1](./machine.md) に従う。
 
 ## 1. Registers
@@ -48,7 +48,6 @@ JZ自身はload/storeを行わず、命令fetchとfaultのbus効果は固定CPU/
 N=15の場合もjump先は書込み前のR15である。\
 間接jump先のalignment違反はUNALIGNED_PCとなり、fault時の状態保持は固定CPUのfault規則に従う。\
 JZのbase register指定r0はPC相対形式を選ぶため、間接callのaddressはr1〜r15に保持する。\
-値0への間接callもこのregisterに0を保持して実行し、その先のfetch結果はmemory mapに従う。\
 call/returnを生成する命令列は本章のABIを満たす。
 
 ## 3. Value Classification
@@ -56,10 +55,11 @@ call/returnを生成する命令列は本章のABIを満たす。
 
 | Class | Values | ABI words |
 | --- | --- | ---: |
-| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T`、function pointer | 1 |
+| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T` | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
 | Direct-2 | managed reference `*T` | 2 |
-| Direct-3 | interface | 3 |
+| Direct-2 | 関数値 | 2 |
+| Direct-3 | `string`、interface | 3 |
 | Direct-4 | slice `[]T` | 4 |
 | Indirect | array, struct | pointer 1 |
 
@@ -68,6 +68,8 @@ Direct-1 のうち integer、`bool`、pointer は値を下位 bit に置き、�
 浮動小数点型と固定小数点型はそれぞれの格納bitsをそのまま渡す。\
 64-bit数値は低位32 bit、高位32 bitの順にword列へ置く。\
 managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。\
+関数値は[Data Layout](./machine.md#5-data-layout)に従うcode address、environment baseの順に2 wordを置く。\
+`string`は同節が定めるbacking base、start byte index、lengthの順に3 wordを置く。\
 interfaceは[Data Layout](./machine.md#5-data-layout)に従うbase、offset、table addressの順に3 wordを置く。\
 sliceは[Data Layout](./machine.md#5-data-layout)に従うbacking base、start element index、length、capacityの順に4 wordを置く。
 
@@ -79,7 +81,12 @@ callerの元の値はcall後も保持する。
 <!-- ond-spec-id: targets/kagura-v1/abi-arguments -->
 
 引数は宣言順に処理し、各値のword列を[値の分類](#3-value-classification)から得る。\
-memory returnではcaller-owned return areaの先頭addressを1 wordのhidden argumentとして置き、その後ろにuser argumentを続ける。
+hidden argumentを使うときは、次の順でuser argumentの前に置く。
+
+1. memory returnのcaller-owned return areaの先頭address、1 word
+2. 間接callのenvironment base、1 word
+
+interface dispatchではenvironment baseに`0`を置き、その直後を[interface dispatch](#interface-dispatch)のreceiverとする。
 
 各引数の全wordが残りの `r1..r6` に収まる間は、順に空いているregisterへ置く。\
 全wordが収まらない最初の引数から最後の引数までは、各値の全wordを順に `CFA + 0`、`CFA + 4`、…へ置く。\
@@ -111,8 +118,7 @@ tableは4-byte alignedで、little-endianの`u32`によるmethod件数と、そ�
 各keyのselector addressは同じlinked image内で一意に対応し、呼出しは静的に決まるkeyのselector addressに対応するadapterへ制御を移す。\
 interface間変換は元のtableを保持し、変換先の各keyに対応する組を用いる。
 
-adapterの通常引数はreceiverのmanaged referenceに続いてmethod signatureの引数を宣言順に並べる。\
-間接戻り値のbufferを用いるときは[引数の規約](#4-arguments)に従い、そのaddressをreceiverより先に渡す。\
+adapterの通常引数はreceiverのmanaged referenceに続いてmethod signatureの引数を宣言順に並べる。hidden argumentは[引数の規約](#4-arguments)に従う。\
 adapterはreceiverの埋め込み経路と宣言されたreceiver種別に応じてconcrete methodへ引数を渡し、[戻り値の規約](#5-return-values)に従って結果を返す。\
 adapterからGC safepointへ到達するcallには[call site record](./gc.md#ディレクトリとpackage-table)を適用する。
 
@@ -166,11 +172,12 @@ stack容量は[非公開ローカル集約値と一時値](./machine.md#34-非�
 bounds checkの失敗は呼び出しを追加せず、その場でCPU trapを実行する。\
 追加のstack frameやheap allocationに依存せず、debug sidecarの対応rangeには`BoundsCheck`を記録する。
 
-## 9. Function Pointer
+## 9. Function Value
 <!-- ond-spec-id: targets/kagura-v1/abi-function-pointer -->
 
-function pointer は 4-byte aligned な 32-bit entry address とする。\
-間接callは[CALLR register, 0](#2-call-boundary)を使い、direct callと同じABIに従う。
+関数値のcode wordは4-byte alignedの32-bit entry addressとする。environment wordはcapture storageのmanaged base addressであり、captureしない関数値では`0`とする。トップレベル関数から得た関数値のcode wordは、引数を通常のdirect call順へ渡すadapterのentry addressとする。関数literalのcalleeは、environmentからcapture storageを参照するときにbaseへoffset `0`を適用する。
+
+関数値の間接callでは[引数の規約](#4-arguments)に従ってhidden environmentを渡し、code addressが非zeroなら[CALLR register, 0](#2-call-boundary)で制御を移す。calleeとargumentsの評価が完了し、code addressがzeroであれば[target fault](./machine.md#faultと観測結果)を発生させる。
 
 ## 10. Stack frame容量
 <!-- ond-spec-id: targets/kagura-v1/large-stack-frame -->

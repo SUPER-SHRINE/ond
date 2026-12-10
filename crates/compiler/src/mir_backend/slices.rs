@@ -9,7 +9,7 @@ const START: u32 = 1;
 const LENGTH: u32 = 2;
 const CAPACITY: u32 = 3;
 // The collector's two-word block header and rounding must also fit.
-const MAX_PAYLOAD: u32 = u32::MAX - 11;
+pub(super) const MAX_PAYLOAD: u32 = u32::MAX - 11;
 
 impl Context<'_> {
     pub(super) fn slice_element_type(&self, ty: TypeId) -> TypeId {
@@ -60,13 +60,27 @@ impl Context<'_> {
         self.load(hi, 2);
         self.load_word(slice, LENGTH, 3);
         self.e.emit(13, 4, 2, 1, 2); // hi < lo
-        self.e.trap_if_nonzero(4);
-        self.e.emit(13, 4, 3, 2, 2); // len < hi
-        self.e.trap_if_nonzero(4);
+        if matches!(
+            self.p.types.underlying_kind(self.ty(slice)),
+            Some(mir::TypeKind::String)
+        ) {
+            self.slice_trap(i, 4, DebugOperation::BoundsCheck, None)?;
+            self.e.emit(13, 4, 3, 2, 2); // len < hi
+            self.slice_trap(i, 4, DebugOperation::BoundsCheck, None)?;
+        } else {
+            self.e.trap_if_nonzero(4);
+            self.e.emit(13, 4, 3, 2, 2); // len < hi
+            self.e.trap_if_nonzero(4);
+        }
         self.e.emit(1, 3, 1, 1, 0);
         self.e.emit(0, 2, 2, 3, 1); // hi - lo
         self.e.store(2, result + 4 * LENGTH);
-        self.e.store(2, result + 4 * CAPACITY);
+        if matches!(
+            self.p.types.underlying_kind(self.ty(slice)),
+            Some(mir::TypeKind::Slice(_))
+        ) {
+            self.e.store(2, result + 4 * CAPACITY);
+        }
         self.load_word(slice, START, 3);
         self.e.emit(0, 3, 3, 1, 0);
         self.e.store(3, result + 4 * START);
@@ -170,7 +184,7 @@ impl Context<'_> {
         self.allocate_backing(i, element)
     }
 
-    fn slice_trap(
+    pub(super) fn slice_trap(
         &mut self,
         i: &Instruction,
         condition: u8,

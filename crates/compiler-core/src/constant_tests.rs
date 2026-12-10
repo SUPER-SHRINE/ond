@@ -1,6 +1,23 @@
 //! Source-to-MIR regression tests for mandatory constant evaluation.
 use crate::{ir::hir, test_support::compile};
 
+#[test]
+fn string_literals_always_have_builtin_string_type() {
+    let declarations = "package main\ntype Address string\nfunc main() {}\n";
+    let source = format!("{declarations}var address:Address=\"a\"\n");
+    crate::test_support::reject(
+        &source,
+        None,
+        "expected `main.Address`, found `string`",
+        "\"a\"",
+    );
+    compile(
+        &format!("{declarations}var address:Address=\"a\" as Address\n"),
+        None,
+    )
+    .unwrap();
+}
+
 fn value(declarations: &str, expression: &str) -> hir::Expr {
     let result = compile(
         &format!("package main\n{declarations}\nconst Result = {expression}\nfunc main() {{}}\n"),
@@ -47,7 +64,7 @@ fn shifts_use_lhs_width_and_exact_left_shift() {
 
 #[test]
 fn nested_aggregate_constants_and_implicit_zeros() {
-    let declarations = "type S struct { xs: [3]u8; label: [3]u8; p: *u8; }\nconst A = S{xs: [3]u8{1: 5 + 2}, label: \"abc\"}";
+    let declarations = "type S struct { xs: [3]u8; label: string; p: *u8; }\nconst A = S{xs: [3]u8{1: 5 + 2}, label: \"abc\"}";
     integer(declarations, "A.xs[1]", 7);
     integer(declarations, "A.xs[0]", 0);
     integer(declarations, "len(A.label)", 3);

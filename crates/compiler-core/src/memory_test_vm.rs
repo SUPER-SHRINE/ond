@@ -6,11 +6,18 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Clone, Debug)]
 enum Value {
     Number(u64),
+    String(Vec<u8>),
     Aggregate(Vec<Value>),
     Pointer(Rc<RefCell<Value>>, Vec<usize>),
 }
 
 impl Value {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::String(bytes) => bytes,
+            _ => panic!("not a string: {self:?}"),
+        }
+    }
     fn number(&self) -> u64 {
         match self {
             Self::Number(value) => *value,
@@ -51,6 +58,7 @@ fn zero(types: &TypeTable, ty: TypeId) -> Value {
                 .map(|field| zero(types, field.ty))
                 .collect(),
         ),
+        TypeKind::String => Value::String(Vec::new()),
         _ => Value::Number(0),
     }
 }
@@ -62,6 +70,7 @@ fn static_value(types: &TypeTable, value: &StaticValue) -> Value {
         StaticValueKind::Float32(bits) => Value::Number(u64::from(*bits)),
         StaticValueKind::NumericBits(bits) => Value::Number(*bits),
         StaticValueKind::Bool(value) => Value::Number(u64::from(*value)),
+        StaticValueKind::StringBytes(bytes) => Value::String(bytes.clone()),
         StaticValueKind::Function { .. } => Value::Number(1),
         StaticValueKind::Composite(items) => {
             let mut result = zero(types, value.ty);
@@ -217,6 +226,20 @@ fn run(
                 }
                 InstructionKind::Constant(Constant::Bool { value, .. }) => {
                     vec![Value::Number(u64::from(*value))]
+                }
+                InstructionKind::Constant(Constant::StringBytes { bytes, .. }) => {
+                    vec![Value::String(bytes.clone())]
+                }
+                InstructionKind::SliceMeasure {
+                    slice,
+                    capacity: false,
+                } => {
+                    vec![Value::Number(values[slice.0 as usize].bytes().len() as u64)]
+                }
+                InstructionKind::StringIndex { base, index } => {
+                    let bytes = values[base.0 as usize].bytes();
+                    let index = values[index.0 as usize].number() as usize;
+                    vec![Value::Number(u64::from(*bytes.get(index).ok_or("bounds")?))]
                 }
                 InstructionKind::Constant(Constant::Nil(_)) => vec![Value::Number(0)],
                 InstructionKind::LocalStorageLive(id) => {

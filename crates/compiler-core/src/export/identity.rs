@@ -85,6 +85,7 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
         TypeKind::F64 => quote("F64"),
         TypeKind::Q16 => quote("Q16"),
         TypeKind::Q32 => quote("Q32"),
+        TypeKind::String => quote("String"),
         TypeKind::Defined { .. } => format!("{{\"Defined\":{}}}", nominal(project, id)?),
         TypeKind::Pointer(inner) => format!("{{\"Pointer\":{}}}", type_expr(project, *inner)?),
         TypeKind::RawPointer(inner) => {

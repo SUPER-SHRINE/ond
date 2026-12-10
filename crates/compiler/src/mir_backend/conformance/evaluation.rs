@@ -92,7 +92,7 @@ fn faults_do_not_execute_following_effects_or_overwrite_destination() {
         (
             "NIL-02.call",
             "var f:func();f()".to_owned(),
-            FaultCode::BusFault,
+            FaultCode::InvalidInstruction,
         ),
         (
             "DECL-03.discard-fault",

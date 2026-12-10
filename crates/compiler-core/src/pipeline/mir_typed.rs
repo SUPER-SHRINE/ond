@@ -1,4 +1,5 @@
 //! Typed HIR to MIR CFG construction.
+mod closures;
 mod composition;
 mod inline_asm;
 mod memory;
@@ -27,6 +28,14 @@ pub(crate) fn lower_to_mir(
                     &mut adapters,
                 )?);
             }
+        }
+        for function in &package.generated_functions {
+            functions.push(lower_function(
+                &hir.types,
+                function,
+                elide_narrow_roundtrips,
+                &mut adapters,
+            )?);
         }
         let initializer = package
             .initializer
@@ -78,7 +87,6 @@ pub(crate) fn lower_to_mir(
                         symbol: item.symbol.clone(),
                         value: lower_static_value(&hir.types, &item.value)?,
                         exported: item.exported,
-                        null_terminated: item.null_terminated,
                         span: item.span,
                     })
                 })
@@ -106,6 +114,7 @@ fn lower_static_value(
         }
         hir::ExprKind::Bool(value) => mir::StaticValueKind::Bool(*value),
         hir::ExprKind::Nil => mir::StaticValueKind::Nil,
+        hir::ExprKind::StringBytes(bytes) => mir::StaticValueKind::StringBytes(bytes.clone()),
         hir::ExprKind::Function(symbol) => {
             let Some(crate::semantic::TypeKind::Function(signature)) =
                 types.underlying_kind(expr.ty)
@@ -170,9 +179,6 @@ fn lower_function(
     };
 
     let hir::Body::Typed(body) = &function.body;
-    let mut defers = Vec::new();
-    collect_defers(&body.block, &mut defers);
-    defers.sort_by_key(|(id, _, _)| *id);
 
     let mut builder = FunctionBuilder {
         types,
@@ -184,43 +190,13 @@ fn lower_function(
         current: None,
         next_instruction: 0,
         loops: Vec::new(),
-        defer_flags: Vec::new(),
         return_block: None,
         return_values: Vec::new(),
         direct_float_casts: elide_narrow_roundtrips.then(BTreeSet::new),
     };
     let entry = builder.new_block(function.span);
     builder.current = Some(entry);
-    if !defers.is_empty() {
-        for (_, _, span) in &defers {
-            let id = mir::LocalId(builder.locals.len() as u32);
-            builder.locals.push(mir::Local {
-                id,
-                name: None,
-                ty: crate::semantic::TypeId::BOOL,
-                kind: mir::LocalKind::Temporary,
-                address_taken: false,
-                span: *span,
-            });
-            builder.defer_flags.push(id);
-            let inactive = builder.emit_value(
-                crate::semantic::TypeId::BOOL,
-                mir::InstructionKind::Constant(mir::Constant::Bool {
-                    value: false,
-                    ty: crate::semantic::TypeId::BOOL,
-                }),
-                *span,
-            );
-            builder.store_value(
-                mir::Place {
-                    base: mir::PlaceBase::Local(id),
-                    projections: Vec::new(),
-                    ty: crate::semantic::TypeId::BOOL,
-                },
-                inactive,
-                *span,
-            );
-        }
+    if body.epilogue.is_some() {
         let return_block = builder.new_block(function.span);
         builder.return_block = Some(return_block);
         for ty in &function.signature.returns {
@@ -247,16 +223,14 @@ fn lower_function(
             builder.route_return(Vec::new(), function.span);
         }
     }
-    if let Some(return_block) = builder.return_block {
+    if let (Some(return_block), Some(epilogue)) = (builder.return_block, &body.epilogue) {
         builder.current = Some(return_block);
-        for (id, block, span) in defers.into_iter().rev() {
-            builder.lower_defer(id, block, span).ok_or_else(|| {
-                FrontendError::new(vec![crate::Diagnostic::error(
-                    span,
-                    "internal MIR lowering failure for a defer block",
-                )])
-            })?;
-        }
+        builder.lower_block(epilogue).ok_or_else(|| {
+            FrontendError::new(vec![crate::Diagnostic::error(
+                epilogue.span,
+                "internal MIR lowering failure for deferred calls",
+            )])
+        })?;
         builder.terminate(
             mir::TerminatorKind::Return(builder.return_values.clone()),
             function.span,
@@ -366,7 +340,6 @@ struct FunctionBuilder<'a> {
     current: Option<mir::BlockId>,
     next_instruction: u32,
     loops: Vec<(mir::BlockId, mir::BlockId)>,
-    defer_flags: Vec<mir::LocalId>,
     return_block: Option<mir::BlockId>,
     return_values: Vec<mir::ValueId>,
     direct_float_casts: Option<BTreeSet<mir::ValueId>>,
@@ -505,12 +478,7 @@ impl FunctionBuilder<'_> {
                         }
                         let result = self.emit_value(
                             place.ty,
-                            mir::InstructionKind::Binary {
-                                op: select_binary_op(self.types, *op, place.ty)?,
-                                lhs,
-                                rhs: *rhs,
-                                overflow: arithmetic_overflow(self.types, *op, place.ty),
-                            },
+                            self.compound_operation(*op, place.ty, lhs, *rhs)?,
                             *span,
                         );
                         self.store_value(place, result, *span);
@@ -594,16 +562,7 @@ impl FunctionBuilder<'_> {
                                 *span,
                             );
                         }
-                        self.emit_value(
-                            ty,
-                            mir::InstructionKind::Binary {
-                                op: select_binary_op(self.types, *op, ty)?,
-                                lhs: *lhs,
-                                rhs: *rhs,
-                                overflow: arithmetic_overflow(self.types, *op, ty),
-                            },
-                            *span,
-                        )
+                        self.emit_value(ty, self.compound_operation(*op, ty, *lhs, *rhs)?, *span)
                     };
                     self.emit_pre_evaluated_call(
                         setter,
@@ -626,26 +585,6 @@ impl FunctionBuilder<'_> {
                 hir::Stmt::Return { values, span } => {
                     let values = self.lower_values(values)?;
                     self.route_return(values, *span);
-                }
-                hir::Stmt::Defer { id, span, .. } => {
-                    let active = self.emit_value(
-                        crate::semantic::TypeId::BOOL,
-                        mir::InstructionKind::Constant(mir::Constant::Bool {
-                            value: true,
-                            ty: crate::semantic::TypeId::BOOL,
-                        }),
-                        *span,
-                    );
-                    let local = *self.defer_flags.get(*id)?;
-                    self.store_value(
-                        mir::Place {
-                            base: mir::PlaceBase::Local(local),
-                            projections: Vec::new(),
-                            ty: crate::semantic::TypeId::BOOL,
-                        },
-                        active,
-                        *span,
-                    );
                 }
                 hir::Stmt::Block(block) => {
                     self.lower_block(block)?;
@@ -724,8 +663,48 @@ impl FunctionBuilder<'_> {
         Some(())
     }
 
+    fn compound_operation(
+        &self,
+        op: ast::BinaryOp,
+        ty: mir::TypeId,
+        lhs: mir::ValueId,
+        rhs: mir::ValueId,
+    ) -> Option<mir::InstructionKind> {
+        if op == ast::BinaryOp::Add
+            && matches!(self.types.underlying_kind(ty), Some(mir::TypeKind::String))
+        {
+            return Some(mir::InstructionKind::StringConcat { lhs, rhs });
+        }
+        Some(mir::InstructionKind::Binary {
+            op: select_binary_op(self.types, op, ty)?,
+            lhs,
+            rhs,
+            overflow: arithmetic_overflow(self.types, op, ty),
+        })
+    }
+
     fn lower_expr(&mut self, expr: &hir::Expr) -> Option<mir::ValueId> {
         let kind = match &expr.kind {
+            hir::ExprKind::Index { base, index }
+                if matches!(
+                    self.types.underlying_kind(base.ty),
+                    Some(mir::TypeKind::String)
+                ) =>
+            {
+                mir::InstructionKind::StringIndex {
+                    base: self.lower_expr(base)?,
+                    index: self.lower_expr(index)?,
+                }
+            }
+            hir::ExprKind::StringBytes(bytes) | hir::ExprKind::SourceFile(bytes) => {
+                mir::InstructionKind::Constant(mir::Constant::StringBytes {
+                    bytes: bytes.clone(),
+                    ty: expr.ty,
+                })
+            }
+            hir::ExprKind::StringConvert(value) => mir::InstructionKind::StringConvert {
+                value: self.lower_expr(value)?,
+            },
             hir::ExprKind::Global(_)
             | hir::ExprKind::Dereference(_)
             | hir::ExprKind::AddressOf(_)
@@ -789,12 +768,31 @@ impl FunctionBuilder<'_> {
                 else {
                     return None;
                 };
-                mir::InstructionKind::Constant(mir::Constant::Function {
-                    symbol: symbol.clone(),
-                    signature: signature.clone(),
-                    ty: expr.ty,
-                })
+                self.named_function_value(symbol, signature, expr.ty, expr.span)
             }
+            hir::ExprKind::Closure {
+                symbol,
+                environment,
+            } => match environment {
+                Some(environment) => mir::InstructionKind::PackClosure {
+                    symbol: symbol.clone(),
+                    environment: self.lower_expr(environment)?,
+                },
+                None => {
+                    let mir::TypeKind::Function(signature) = self.types.underlying_kind(expr.ty)?
+                    else {
+                        return None;
+                    };
+                    mir::InstructionKind::Constant(mir::Constant::Function {
+                        symbol: symbol.clone(),
+                        signature: signature.clone(),
+                        ty: expr.ty,
+                    })
+                }
+            },
+            hir::ExprKind::CaptureEnvironment(base) => mir::InstructionKind::CaptureEnvironment {
+                base: self.lower_expr(base)?,
+            },
             hir::ExprKind::Zero => match self.types.underlying_kind(expr.ty)? {
                 crate::semantic::TypeKind::Bool => {
                     mir::InstructionKind::Constant(mir::Constant::Bool {
@@ -907,8 +905,31 @@ impl FunctionBuilder<'_> {
                     self.current = Some(merge);
                     return Some(result);
                 }
+                let string = matches!(
+                    self.types.underlying_kind(lhs.ty),
+                    Some(mir::TypeKind::String)
+                );
                 let lhs = self.lower_expr(lhs)?;
                 let rhs = self.lower_expr(rhs)?;
+                if string {
+                    let kind = match op {
+                        ast::BinaryOp::Add => mir::InstructionKind::StringConcat { lhs, rhs },
+                        ast::BinaryOp::Eq => mir::InstructionKind::StringEqual { lhs, rhs },
+                        ast::BinaryOp::Ne => {
+                            let operand = self.emit_value(
+                                mir::TypeId::BOOL,
+                                mir::InstructionKind::StringEqual { lhs, rhs },
+                                expr.span,
+                            );
+                            mir::InstructionKind::Unary {
+                                op: mir::UnaryOp::LogicalNot,
+                                operand,
+                            }
+                        }
+                        _ => return None,
+                    };
+                    return Some(self.emit_value(expr.ty, kind, expr.span));
+                }
                 if matches!(op, ast::BinaryOp::Div | ast::BinaryOp::Rem)
                     && (self.types.is_integer(lhs_type(self, lhs)?)
                         || self.types.fixed_fraction(lhs_type(self, lhs)?).is_some())
@@ -1152,67 +1173,6 @@ impl FunctionBuilder<'_> {
             );
         } else {
             self.terminate(mir::TerminatorKind::Return(values), span);
-        }
-    }
-
-    fn lower_defer(&mut self, id: usize, block: &hir::Block, span: Span) -> Option<()> {
-        let local = *self.defer_flags.get(id)?;
-        let active = self.emit_value(
-            crate::semantic::TypeId::BOOL,
-            mir::InstructionKind::Load {
-                place: mir::Place {
-                    base: mir::PlaceBase::Local(local),
-                    projections: Vec::new(),
-                    ty: crate::semantic::TypeId::BOOL,
-                },
-                access: mir::AccessKind::Local,
-            },
-            span,
-        );
-        let run = self.new_block(block.span);
-        let next = self.new_block(span);
-        self.terminate(
-            mir::TerminatorKind::Branch {
-                condition: active,
-                then_edge: edge(run),
-                else_edge: edge(next),
-            },
-            span,
-        );
-        self.current = Some(run);
-        self.lower_block(block)?;
-        self.jump(next, span);
-        self.current = Some(next);
-        Some(())
-    }
-}
-
-fn collect_defers<'a>(block: &'a hir::Block, output: &mut Vec<(usize, &'a hir::Block, Span)>) {
-    for statement in &block.statements {
-        match statement {
-            hir::Stmt::Defer { id, block, span } => output.push((*id, block, *span)),
-            hir::Stmt::Block(block) => collect_defers(block, output),
-            hir::Stmt::If {
-                then_block,
-                else_block,
-                ..
-            } => {
-                collect_defers(then_block, output);
-                collect_defers(else_block, output);
-            }
-            hir::Stmt::For { body, post, .. } => {
-                collect_defers(body, output);
-                collect_defers(post, output);
-            }
-            hir::Stmt::LocalDecl { .. }
-            | hir::Stmt::Assign { .. }
-            | hir::Stmt::IndexAssign(_)
-            | hir::Stmt::Expr(_)
-            | hir::Stmt::Call(_)
-            | hir::Stmt::Return { .. }
-            | hir::Stmt::Break(_)
-            | hir::Stmt::Continue(_) => {}
-            hir::Stmt::Trap { .. } | hir::Stmt::InlineAssembly { .. } => {}
         }
     }
 }

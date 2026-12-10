@@ -11,22 +11,22 @@ func output(i:u32, value:u32) { unsafe { var out=536871168 as raw *u32; out[i]=v
 func nested(parent: *u32) {
     var child: u32 = 11
     Child = &child
-    defer {
-        *Child += 1
-        output(2, *Child)
+    defer func(p: *u32) {
+        *p += 1
+        output(2, *p)
         Trace = Trace * 10 + 2
-    }
+    }(Child)
     *parent += child
     Trace = Trace * 10 + 1
 }
 func visit() -> u32 {
     var local: u32 = 7
     Escaped = &local
-    defer {
-        *Escaped += 1
-        output(1, *Escaped)
+    defer func(p: *u32) {
+        *p += 1
+        output(1, *p)
         Trace = Trace * 10 + 4
-    }
+    }(Escaped)
     nested(&local)
     Trace = Trace * 10 + 3
     return local
