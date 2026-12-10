@@ -13,7 +13,8 @@
 SourceFile    = PackageClause ";" { SourceItem ";" } .
 SourceItem    = ImportDecl | TopLevelDecl | RoleDecl .
 PackageClause = "package" identifier .
-ImportDecl    = "import" [ identifier ] string_lit .
+ImportDecl    = "import" ( ImportSpec | "(" ImportSpec ";" { ImportSpec ";" } ")" ) .
+ImportSpec    = [ identifier ] string_lit .
 QualifiedIdent= identifier "." identifier .
 ```
 
@@ -46,6 +47,7 @@ import pathの先頭にproject名がない入力はcompile errorとなる\
 実行projectのroot packageをimport対象とする入力はcompile errorとなる
 - `import alias "path"`はidentifierのimport aliasを宣言する
   - 構文は本章のImportDeclに従う
+- grouped importの各ImportSpecは、記述順に個別のImportDeclとして扱う
 - alias を省略した import は、その package の宣言名で参照する
 - package間のimportが循環する入力はcompile errorとなる
 

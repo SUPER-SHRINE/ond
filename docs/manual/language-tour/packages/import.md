@@ -104,4 +104,17 @@ library root package、path dependencyとimport pathは[package仕様](../../../
 
 必要なら`import arithmetic "app/math"`のようにaliasを指定し、`arithmetic.Double`と参照できます。
 
+## importをまとめる
+
+複数のimportは括弧内にまとめて記述できます。
+
+```ond
+import (
+    arithmetic "app/math"
+    "mathlib"
+)
+```
+
+各entryの構文とimport名の規則は[名前解決仕様](../../../../specs/ond/language/v1/names-and-scopes.md#構文)を参照してください。
+
 共通manifestとcompile/linkは[最初のプログラム](../../getting-started/first-program.md)を参照してください。

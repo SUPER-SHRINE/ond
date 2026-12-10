@@ -27,6 +27,7 @@ pub fn import_path_completion_context(
     let bytes = text.as_bytes();
     let mut index = 0;
     let mut pending_import = false;
+    let mut import_group = false;
     let mut import_string_start = None;
 
     while index < offset {
@@ -56,7 +57,7 @@ pub fn import_path_completion_context(
                 }
             }
             b'"' => {
-                let is_import = pending_import;
+                let is_import = pending_import || import_group;
                 let content_start = index + 1;
                 index += 1;
                 let mut closed = false;
@@ -95,7 +96,17 @@ pub fn import_path_completion_context(
                 {
                     index += 1;
                 }
-                pending_import = &text[start..index] == "import";
+                let word = &text[start..index];
+                pending_import = word == "import" && !import_group;
+            }
+            b'(' if pending_import => {
+                import_group = true;
+                pending_import = false;
+                index += 1;
+            }
+            b')' if import_group => {
+                import_group = false;
+                index += 1;
             }
             _ => {
                 pending_import = false;
@@ -2760,5 +2771,24 @@ mod tests {
         assert!(import_path_completion_context("import \"", 0, 8).is_some());
         assert!(import_path_completion_context("// import \"tools", 0, 16).is_none());
         assert!(import_path_completion_context("var path = \"tools", 0, 17).is_none());
+    }
+
+    #[test]
+    fn detects_grouped_import_paths_and_stops_after_the_group() {
+        let text = "package main\nimport (\n    alias \"tools/old\"\n    \"shared/old\"\n)\nvar value = \"tools";
+        let alias_path = import_path_completion_context(text, 2, 16).unwrap();
+        assert_eq!(alias_path.prefix, "tools");
+
+        let bare_path = import_path_completion_context(text, 3, 12).unwrap();
+        assert_eq!(bare_path.prefix, "shared/");
+
+        assert!(import_path_completion_context(text, 5, 18).is_none());
+    }
+
+    #[test]
+    fn detects_grouped_alias_path_after_comments() {
+        let text = "import (\n    /* package */ alias \"tools";
+        let context = import_path_completion_context(text, 1, 30).unwrap();
+        assert_eq!(context.prefix, "tools");
     }
 }

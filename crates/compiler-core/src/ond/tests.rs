@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use crate::ir::ast;
     use super::{parse_source_file, FileId};
 
     #[test]
@@ -12,8 +13,31 @@ mod tests {
         assert_eq!(file.imports[0].alias.as_ref().unwrap().name, "std_json");
         assert!(file.imports[1].alias.is_none());
     }
-    use crate::ir::ast;
 
+    #[test]
+    fn flattens_grouped_imports_with_aliases_and_source_spans() {
+        let file = parse_source_file(
+            FileId(0),
+            "package main\nimport (\n    std_json \"json\"\n    \"my/json\"\n)\nfunc main() {}\n",
+        )
+        .expect("grouped imports should parse");
+
+        assert_eq!(file.imports.len(), 2);
+        assert_eq!(file.imports[0].alias.as_ref().unwrap().name, "std_json");
+        assert_eq!(file.imports[0].path, "\"json\"");
+        assert!(file.imports[1].alias.is_none());
+        assert_eq!(file.imports[1].path, "\"my/json\"");
+        assert!(file.imports[0].span.end <= file.imports[1].span.start);
+    }
+
+    #[test]
+    fn rejects_empty_grouped_imports() {
+        let error = parse_source_file(FileId(0), "package main\nimport ()\n")
+            .expect_err("an import group must contain a specification");
+        assert!(error.into_vec()[0]
+            .message
+            .contains("expected import specification"));
+    }
     #[test]
     fn parses_function_with_multi_return_signature() {
         let file = parse_source_file(
