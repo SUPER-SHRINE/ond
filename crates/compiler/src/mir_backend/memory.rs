@@ -184,7 +184,7 @@ impl Context<'_> {
                     self.load(v, 4);
                 }
                 match self.p.types.underlying_kind(self.ty(v)) {
-                    Some(mir::TypeKind::Pointer(t)) => *t,
+                    Some(mir::TypeKind::Pointer(t) | mir::TypeKind::RawPointer(t)) => *t,
                     _ => unreachable!("validated pointer"),
                 }
             }

@@ -5,9 +5,9 @@ func first() -> u32 { State = State * 10 + 1; return 3 }
 func second() -> u32 { State = State * 10 + 2; return 4 }
 func main() {
     var result:u32
-    asm (r1 <- first(), r2 <- second(), r3 -> result,) {
+    unsafe { asm (r1 <- first(), r2 <- second(), r3 -> result,) {
         ADD r3, r1, r2, 0
-    }
+    } }
     *(536871168 as u32 as *u32) = State * 100 + result
 }
 "#;
@@ -16,7 +16,7 @@ pub const ASM_02: &str = r#"package main
 func main() {
     var r1:u32 = 9
     var result:u32
-    asm (r2 <- r1, r3 -> result) { ADD r3, r2, r0, 1 }
+    unsafe { asm (r2 <- r1, r3 -> result) { ADD r3, r2, r0, 1 } }
     *(536871168 as u32 as *u32) = result
 }
 "#;
@@ -24,18 +24,18 @@ func main() {
 pub const ASM_03: &str = r#"package main
 func signed() -> i8 {
     var value:i8 = -2
-    asm (r1 <-> value) { ADD r1, r1, r0, 0 }
+    unsafe { asm (r1 <-> value) { ADD r1, r1, r0, 0 } }
     return value
 }
 func truth() -> bool {
     var value:bool
-    asm (r1 -> value) { ADD r1, r0, r0, 2 }
+    unsafe { asm (r1 -> value) { ADD r1, r0, r0, 2 } }
     return value
 }
 func floating() -> f32 {
     var value:f32 = 1.5
     var result:f32
-    asm (r1 <- value, r2 -> result) { ADD r2, r1, r0, 0 }
+    unsafe { asm (r1 <- value, r2 -> result) { ADD r2, r1, r0, 0 } }
     return result
 }
 func main() {
@@ -44,7 +44,7 @@ func main() {
     if truth() { truthBits = 1 }
     *(536871172 as u32 as *u32) = truthBits
     var floatBits:u32
-    asm (r1 <- floating(), r2 -> floatBits) { ADD r2, r1, r0, 0 }
+    unsafe { asm (r1 <- floating(), r2 -> floatBits) { ADD r2, r1, r0, 0 } }
     *(536871176 as u32 as *u32) = floatBits
 }
 "#;
@@ -52,8 +52,8 @@ func main() {
 pub const ASM_04: &str = r#"package main
 func main() {
     var value:u32 = 8
-    asm (r1 <- value) { ADD r1, r1, r0, 2 }
-    asm { ADD r7, r0, r0, 123 }
+    unsafe { asm (r1 <- value) { ADD r1, r1, r0, 2 } }
+    unsafe { asm { ADD r7, r0, r0, 123 } }
     *(536871168 as u32 as *u32) = value
 }
 "#;
@@ -64,10 +64,10 @@ func main() {
     var pointer = address as *u32
     *pointer = 5
     var result:u32
-    asm (r1 <- 11, r2 <- address, r3 -> result) {
+    unsafe { asm (r1 <- 11, r2 <- address, r3 -> result) {
         STW r1, r2, r0, 0
         LDW r3, r2, r0, 0
-    }
+    } }
     *(536871168 as u32 as *u32) = result + *pointer
 }
 "#;
@@ -75,10 +75,10 @@ func main() {
 pub const ASM_06: &str = r#"package main
 func main() {
     var address:u32 = 4294934608
-    asm (r1 <- 1, r2 <- address, r3 <- 2) {
+    unsafe { asm (r1 <- 1, r2 <- address, r3 <- 2) {
         STW r1, r2, r0, 0
         STW r3, r2, r0, 0
-    }
+    } }
 }
 "#;
 
@@ -89,10 +89,10 @@ func boot() {
 }
 func main() {
     defer { *(536871172 as u32 as *u32) = 1 }
-    asm noreturn (r1 <- boot, r2 <- 536871176, r14 <- 8388608) {
+    unsafe { asm noreturn (r1 <- boot, r2 <- 536871176, r14 <- 8388608) {
         STW r14, r2, r0, 0
         JZ r0, r0, r1, 0
-    }
+    } }
 }
 "#;
 
@@ -101,10 +101,10 @@ var Global:u32 = 9
 func main() {
     var faultAddress:u32 = 305419896
     var outputAddress:u32 = 536871168
-    asm (r1 <- faultAddress, r2 -> Global, r3 <- 77, r4 <- outputAddress) {
+    unsafe { asm (r1 <- faultAddress, r2 -> Global, r3 <- 77, r4 <- outputAddress) {
         STW r3, r4, r0, 0
         LDB r2, r1, r0, 0
-    }
+    } }
 }
 "#;
 
@@ -321,7 +321,7 @@ func main(){
  var address:u32=536870912
  var value:u32=305419896
  var a:u32;var b:u32;var c:u32
- asm(r1<-value,r2<-address,r3->a,r4->b,r5->c){
+ unsafe { asm(r1<-value,r2<-address,r3->a,r4->b,r5->c){
  STB r1,r2,r0,0
  STH r1,r2,r0,2
  STW r1,r2,r0,4
@@ -334,12 +334,12 @@ func main(){
  JZ r0,r6,done
  JZ r0,r0,loop
  done:
- }
+ } }
  *(536871168 as u32 as *u32)=a
  *(536871172 as u32 as *u32)=b
  *(536871176 as u32 as *u32)=c
  var x:i8=-2;var y:i16=-2
- asm(r1<-x,r2->a,r3<-y,r4->b){ADD r2,r1,r0,0;ADD r4,r3,r0,0}
+ unsafe { asm(r1<-x,r2->a,r3<-y,r4->b){ADD r2,r1,r0,0;ADD r4,r3,r0,0} }
  *(536871180 as u32 as *u32)=a
  *(536871184 as u32 as *u32)=b
 }
@@ -365,7 +365,7 @@ fn asm_all_registers_keep_live_values_and_capture_outputs_before_writeback() {
         .collect::<Vec<_>>()
         .join("+");
     let source = format!(
-        "package main\nfunc main(){{var live:u32=42;{variables}asm({bindings}){{{body}}};*(536871168 as u32 as *u32)={sum}+live}}\n"
+        "package main\nfunc main(){{var live:u32=42;{variables}unsafe {{ asm({bindings}){{{body}}} }};*(536871168 as u32 as *u32)={sum}+live}}\n"
     );
     normal(
         "ASM.extra.all-registers",
@@ -385,7 +385,7 @@ func main(){
  var padding:[9000]u32
  padding[0]=7
  var a:u32=5;var b:u32=9
- asm(r12<->a,r13<->b){ADD r12,r12,r13,0;ADD r13,r13,r0,1}
+ unsafe { asm(r12<->a,r13<->b){ADD r12,r12,r13,0;ADD r13,r13,r0,1} }
  *(536871168 as u32 as *u32)=a*100+b+(padding[0] as u32)
 }
 "#,
@@ -407,11 +407,34 @@ func main(){
  var result:Number
  var pointer:Pointer=536871168 as u32 as *u32 as Pointer
  var callable:func()->u32
- asm(r1<-value,r2->result,r3<->pointer,r4<-answer,r5->callable){ADD r2,r1,r0,2;ADD r3,r3,r0,0;ADD r5,r4,r0,0}
+ unsafe { asm(r1<-value,r2->result,r3<->pointer,r4<-answer,r5->callable){ADD r2,r1,r0,2;ADD r3,r3,r0,0;ADD r5,r4,r0,0} }
  *(pointer as *u32)=(result as u32)+callable()
 }
 "#,
         &[24],
+    );
+}
+
+#[test]
+fn asm_raw_pointer_register_bindings_preserve_address_bits() {
+    normal(
+        "ASM.extra.raw-pointer-bindings",
+        &["ASM-01", "ASM-02"],
+        r#"package main
+func main() {
+    unsafe {
+        var p = 0x20000100 as raw *u32
+        var copy: raw *u32
+        asm (r1 <- p, r2 -> copy, r3 <-> p) {
+            ADD r2, r1, r0, 0
+            ADD r3, r3, r0, 4
+        }
+        *copy = p as u32
+        *p = copy as u32
+    }
+}
+"#,
+        &[0x20000104, 0x20000100],
     );
 }
 
@@ -423,12 +446,12 @@ func stack()->u32{return 8388608}
 func main(){
  var padding:[9000]u32
  padding[0]=1
- asm noreturn(r14<-stack(),r2<-536871172,r15<-boot,r12<-12,r13<-13){
+ unsafe { asm noreturn(r14<-stack(),r2<-536871172,r15<-boot,r12<-12,r13<-13){
  STW r14,r2,r0,0
  STW r12,r2,r0,4
  STW r13,r2,r0,8
  JZ r0,r0,r15,0
- }
+ } }
 }
 "#;
     let image = compile(&[("main.ond", source)]);
@@ -444,7 +467,7 @@ func main(){
 fn asm_instruction_debug_ranges_and_noreturn_unwind_match_source() {
     use super::super::tests::Fixture;
     use ond_protocol::debug::DebugOperation;
-    let source = "package main\nfunc main(){\n var address:u32=536870912\n asm(r1<-address){\n ADD r2,r0,r0,1\n STW r2,r1,r0,0\n LDW r3,r1,r0,0\n }\n}\n";
+    let source = "package main\nfunc main(){\n var address:u32=536870912\n unsafe { asm(r1<-address){\n ADD r2,r0,r0,1\n STW r2,r1,r0,0\n LDW r3,r1,r0,0\n } }\n}\n";
     let fixture = Fixture::new(source);
     let compilation = crate::compile_project(&fixture.0).unwrap();
     let ranges = &compilation.debug_objects[0].ranges;
@@ -492,7 +515,7 @@ fn asm_explicit_alias_store_survives_input_only_binding() {
         "ASM.extra.input-alias-store",
         &["ASM-02", "ASM-04"],
         r#"package main
-func main(){var value:u32=5;asm(r1<-value,r2<-&value,r3<-11){STW r3,r2,r0,0;ADD r1,r1,r0,3};*(536871168 as u32 as *u32)=value}
+func main(){var value:u32=5;unsafe { asm(r1<-value,r2<-&value,r3<-11){STW r3,r2,r0,0;ADD r1,r1,r0,3} };*(536871168 as u32 as *u32)=value}
 "#,
         &[11],
     );
@@ -501,7 +524,7 @@ func main(){var value:u32=5;asm(r1<-value,r2<-&value,r3<-11){STW r3,r2,r0,0;ADD 
 #[test]
 fn asm_noreturn_without_sp_input_keeps_the_current_frame_sp() {
     use super::super::tests::Fixture;
-    let source = "package main\nfunc boot(){*(536871168 as u32 as *u32)=42;for{}}\nfunc main(){asm noreturn(r1<-boot,r2<-536871172){STW r14,r2,r0,0;JZ r0,r0,r1,0}}\n";
+    let source = "package main\nfunc boot(){*(536871168 as u32 as *u32)=42;for{}}\nfunc main(){unsafe { asm noreturn(r1<-boot,r2<-536871172){STW r14,r2,r0,0;JZ r0,r0,r1,0} }}\n";
     let fixture = Fixture::new(source);
     let compilation = crate::compile_project(&fixture.0).unwrap();
     let frame_size = compilation

@@ -285,6 +285,33 @@ impl TypeTable {
         )
     }
 
+    pub(crate) fn is_raw_pointer(&self, id: TypeId) -> bool {
+        matches!(self.underlying_kind(id), Some(TypeKind::RawPointer(_)))
+    }
+
+    pub(crate) fn allows_raw_pointer_cast(&self, from: TypeId, to: TypeId) -> bool {
+        (from == TypeId::U32 && self.is_raw_pointer(to))
+            || (self.is_raw_pointer(from) && to == TypeId::U32)
+            || self.underlying_id(from) == self.underlying_id(to)
+    }
+
+    pub(crate) fn is_raw_memory_scalar(&self, id: TypeId) -> bool {
+        matches!(
+            self.underlying_kind(id),
+            Some(
+                TypeKind::Bool
+                    | TypeKind::U8
+                    | TypeKind::I8
+                    | TypeKind::U16
+                    | TypeKind::I16
+                    | TypeKind::U32
+                    | TypeKind::I32
+                    | TypeKind::F32
+                    | TypeKind::Q16
+            )
+        )
+    }
+
     pub fn is_signed_integer(&self, id: TypeId) -> bool {
         matches!(
             self.underlying_kind(id),
@@ -348,6 +375,7 @@ impl TypeTable {
                     | TypeKind::F32
                     | TypeKind::Q16
                     | TypeKind::Pointer(_)
+                    | TypeKind::RawPointer(_)
                     | TypeKind::Function(_),
                 ) => Ok((4, 4)),
                 Some(TypeKind::U64 | TypeKind::I64 | TypeKind::F64 | TypeKind::Q32) => Ok((8, 4)),
@@ -423,6 +451,7 @@ pub enum TypeKind {
     Array { length: u32, element: TypeId },
     Struct(StructType),
     Defined { underlying: TypeId },
+    RawPointer(TypeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -504,6 +533,7 @@ impl fmt::Display for TypeDisplay<'_> {
             TypeKind::Q16 => f.write_str("q16"),
             TypeKind::Q32 => f.write_str("q32"),
             TypeKind::Pointer(inner) => write!(f, "*{}", self.table.display(*inner)),
+            TypeKind::RawPointer(inner) => write!(f, "raw *{}", self.table.display(*inner)),
             TypeKind::Function(signature) => {
                 let parameters = signature
                     .parameters

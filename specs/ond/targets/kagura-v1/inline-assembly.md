@@ -1,7 +1,7 @@
 # Kagura v1 inline assembly
 <!-- ond-spec-id: targets/kagura-v1-inline-assembly -->
 
-本書はKagura v1をtargetとするOnd inline assemblyの命令本文、control-flow検査、memory効果、faultおよびregister保持契約を定義する。\
+本書はKagura v1をtargetとするOnd inline assemblyの命令本文、control-flow検査、memory効果、faultおよびregister保持契約を定義する。asm文は常に`unsafe` block内に置く。\
 binding、型、入力評価と出力代入は[Ond inline assembly](../../language/v1/inline-assembly.md)を定義元とする。\
 命令のencoding、architectural state transition、faultは[Kagura CPU規範snapshot](./README.md#参照するkagura規範)のCPU ISAに従う。
 

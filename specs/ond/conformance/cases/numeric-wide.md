@@ -167,7 +167,7 @@ var validQ32: q32 = 1.0
 | `const value: f32 = (1e300 as f64) as f32` | 有限値を変換すると範囲外 |
 | `func check(v: q16) -> q16 { return v << 1 }` | 固定小数点型のshift |
 | `var q16:i32=0` | 組み込み型名のbinding |
-| `func check(v: u64) { asm (r1 <- v) { ADD r0, r0, r0, 0 } }` | Direct-2を単一registerにbinding |
+| `func check(v: u64) { unsafe { asm (r1 <- v) { ADD r0, r0, r0, 0 } } }` | Direct-2を単一registerにbinding |
 
 ## WIDE.abi
 <!-- ond-spec-id: conformance/numeric-wide/abi -->

@@ -1,32 +1,34 @@
 # asm（Kagura v1）
 
-`asm`はKagura v1向けの命令列を記述し、registerとOnd値の間で値を受け渡します。
+`asm`はKagura v1向けの命令列を記述し、registerとOnd値の間で値を受け渡します。`unsafe` block内でのみ記述できます。
 
 ```ond title="main.ond"
 package main
 
 func main() {
-    var input: u32 = 41
-    asm (r1 <- input) {
-        ADD r1, r1, r0, 1
-    }
-    _ = input
+    unsafe {
+        var input: u32 = 41
+        asm (r1 <- input) {
+            ADD r1, r1, r0, 1
+        }
+        _ = input
 
-    var output: u32 = 0
-    asm (r1 -> output) {
-        ADD r1, r0, r0, 42
-    }
-    _ = output
+        var output: u32 = 0
+        asm (r1 -> output) {
+            ADD r1, r0, r0, 42
+        }
+        _ = output
 
-    var value: u32 = 41
-    asm (r1 <-> value) {
-        ADD r1, r1, r0, 1
-    }
-    _ = value
+        var value: u32 = 41
+        asm (r1 <-> value) {
+            ADD r1, r1, r0, 1
+        }
+        _ = value
 
-    var entry: u32 = 0x1000
-    asm noreturn (r1 <- entry) {
-        JZ r0, r0, r1, 0
+        var entry: u32 = 0x1000
+        asm noreturn (r1 <- entry) {
+            JZ r0, r0, r1, 0
+        }
     }
 }
 ```

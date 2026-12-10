@@ -46,7 +46,7 @@ impl BodyLowerer<'_> {
 
     fn operator_receivers(&mut self, receiver: &hir::Expr) -> Vec<hir::Expr> {
         let mut receivers = vec![receiver.clone()];
-        if self.addressable(receiver) {
+        if self.addressable(receiver) && !self.is_raw_place(receiver) {
             let pointer = self.types.pointer(receiver.ty, receiver.span);
             receivers.push(hir::Expr {
                 kind: hir::ExprKind::AddressOf(Box::new(receiver.clone())),
@@ -158,6 +158,11 @@ impl BodyLowerer<'_> {
         arity: usize,
         span: Span,
     ) -> Vec<(PackageId, String, usize, ast::OperatorDecl)> {
+        if matches!(name, ast::OperatorName::Index | ast::OperatorName::IndexSet)
+            && self.types.is_raw_pointer(receiver)
+        {
+            return Vec::new();
+        }
         let mut base = receiver;
         while self.types.generic_instance(base).is_none()
             && self
@@ -313,11 +318,13 @@ impl BodyLowerer<'_> {
                     true
                 }
             }
-            ast::Type::Pointer(inner, _) => {
-                let Some(TypeKind::Pointer(pointee)) = self.types.kind(actual) else {
-                    return false;
+            ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+                let pointee = match (pattern, self.types.kind(actual)) {
+                    (ast::Type::Pointer(..), Some(TypeKind::Pointer(pointee)))
+                    | (ast::Type::RawPointer(..), Some(TypeKind::RawPointer(pointee))) => *pointee,
+                    _ => return false,
                 };
-                self.infer_operator_type_pattern(package_id, inner, *pointee, parameters, bindings)
+                self.infer_operator_type_pattern(package_id, inner, pointee, parameters, bindings)
             }
             ast::Type::Apply {
                 base, arguments, ..
@@ -420,6 +427,7 @@ impl BodyLowerer<'_> {
         if let ast::Expr::TypeApply {
             base,
             arguments,
+            index_fallback,
             span: application_span,
         } = callee.as_ref()
         {
@@ -438,15 +446,18 @@ impl BodyLowerer<'_> {
             }
             // `values[index]()` and `Function[Type]()` have the same token
             // shape.  The parser preserves the latter form; when the name is
-            // not a generic function, reinterpret a single name argument as
-            // ordinary indexing and call the indexed function value.
+            // not a generic function, call the indexed function value.
             if let [index] = arguments.as_slice()
-                && let Some(index) = super::expressions::type_argument_index(index)
+                && let Some(index) = index_fallback
+                    .as_deref()
+                    .cloned()
+                    .or_else(|| super::expressions::type_argument_index(index))
             {
                 let indexed_call = ast::Expr::Call {
                     callee: Box::new(ast::Expr::Index {
                         base: base.clone(),
                         index: Box::new(index),
+                        type_fallback: None,
                         span: *application_span,
                     }),
                     args: args.clone(),
@@ -894,7 +905,7 @@ impl BodyLowerer<'_> {
                 ));
             }
         }
-        if !address || !self.addressable(receiver) {
+        if !address || !self.addressable(receiver) || self.is_raw_place(receiver) {
             return None;
         }
         let pointer = self.types.pointer(receiver.ty, receiver.span);

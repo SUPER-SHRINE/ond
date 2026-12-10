@@ -25,7 +25,7 @@ pub fn scalar(
         Some(Q16) => (4, true, false),
         Some(U64 | F64) => (8, false, false),
         Some(I64 | Q32) => (8, true, false),
-        Some(Pointer(_) | Function(_)) => (4, false, false),
+        Some(Pointer(_) | RawPointer(_) | Function(_)) => (4, false, false),
         _ => {
             return Err(error(
                 span,

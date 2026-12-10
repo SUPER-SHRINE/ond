@@ -230,6 +230,7 @@ nav = [
       "specs/ond/conformance/cases/operator-contracts.md",
       "specs/ond/conformance/cases/package-hash.md",
       "specs/ond/conformance/cases/regression-observations.md",
+      "specs/ond/conformance/cases/raw-pointer.md",
       "specs/ond/conformance/cases/roles.md",
       "specs/ond/conformance/cases/static-constant-contexts.md",
       "specs/ond/conformance/cases/static-control-headers.md",

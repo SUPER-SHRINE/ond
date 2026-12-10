@@ -162,7 +162,7 @@ fn completion_position(text: &str, offset: usize) -> (u32, u32) {
 pub fn keyword_completion_items() -> Vec<Value> {
     [
         "package", "import", "const", "var", "type", "func", "struct", "return", "trap", "defer",
-        "break", "continue", "if", "else", "for", "true", "false", "nil", "as",
+        "break", "continue", "if", "else", "for", "true", "false", "nil", "as", "unsafe",
     ]
     .into_iter()
     .map(|label| completion_item(label, 14, Some("keyword"), None))
@@ -543,7 +543,9 @@ fn find_completion_selector_in_stmt<'a>(
             .find_map(|expr| find_completion_selector_in_expr(expr, marker, function)),
         ast::Stmt::Defer(stmt) => find_completion_selector_in_block(&stmt.block, marker, function),
         ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => None,
-        ast::Stmt::Block(block) => find_completion_selector_in_block(block, marker, function),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            find_completion_selector_in_block(block, marker, function)
+        }
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -624,9 +626,13 @@ fn find_completion_selector_in_expr<'a>(
                     .find_map(|arg| find_completion_selector_in_expr(arg, marker, function))
             })
         }
-        ast::Expr::TypeApply { base, .. } => {
-            find_completion_selector_in_expr(base, marker, function)
-        }
+        ast::Expr::TypeApply {
+            base,
+            index_fallback,
+            ..
+        } => find_completion_selector_in_expr(base, marker, function).or_else(|| {
+            find_completion_selector_in_expr(index_fallback.as_deref()?, marker, function)
+        }),
         ast::Expr::Index { base, index, .. } => {
             find_completion_selector_in_expr(base, marker, function)
                 .or_else(|| find_completion_selector_in_expr(index, marker, function))
@@ -1102,6 +1108,15 @@ fn qualify_project_type_spec(
             )),
             *span,
         ),
+        ast::Type::RawPointer(inner, span) => ast::Type::RawPointer(
+            Box::new(qualify_project_type_spec(
+                inner,
+                alias,
+                declaring_package,
+                type_params,
+            )),
+            *span,
+        ),
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len: len.clone(),
             element: Box::new(qualify_project_type_spec(
@@ -1224,6 +1239,10 @@ fn qualify_project_value_type(
             }
         }
         ast::Type::Pointer(inner, span) => ast::Type::Pointer(
+            Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
+            span,
+        ),
+        ast::Type::RawPointer(inner, span) => ast::Type::RawPointer(
             Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
             span,
         ),
@@ -1372,7 +1391,8 @@ fn resolve_project_completion_expr_type_with<'a>(
         } => {
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, expr)?;
-            let ast::Type::Pointer(inner, _) = resolved.ty else {
+            let (ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _)) = resolved.ty
+            else {
                 return None;
             };
             resolved.ty = *inner;
@@ -1408,7 +1428,9 @@ fn resolve_project_completion_expr_type_with<'a>(
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
             resolved.ty = match resolved.ty {
-                ast::Type::Array { element, .. } | ast::Type::Pointer(element, _) => *element,
+                ast::Type::Array { element, .. }
+                | ast::Type::Pointer(element, _)
+                | ast::Type::RawPointer(element, _) => *element,
                 _ => return None,
             };
             Some(resolved)
@@ -1610,7 +1632,7 @@ fn collect_project_completion_local_types<'a>(
                     types,
                 );
             }
-            ast::Stmt::Block(block) if limit <= block.span.end => {
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) if limit <= block.span.end => {
                 collect_project_completion_local_types(
                     project,
                     package,
@@ -2183,6 +2205,10 @@ fn substitute_completion_type(
             Box::new(substitute_completion_type(inner, substitutions)),
             *span,
         ),
+        ast::Type::RawPointer(inner, span) => ast::Type::RawPointer(
+            Box::new(substitute_completion_type(inner, substitutions)),
+            *span,
+        ),
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len: len.clone(),
             element: Box::new(substitute_completion_type(element, substitutions)),
@@ -2427,7 +2453,7 @@ fn collect_completion_local_types(
                     }
                 }
             }
-            ast::Stmt::Block(block) => {
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
                 collect_completion_local_types(package, &block.statements, limit, types);
             }
             ast::Stmt::Defer(stmt) => {
@@ -2606,6 +2632,7 @@ pub(crate) fn completion_type_name(ty: &ast::Type) -> String {
         ),
         ast::Type::Resolved(_, _) => "<resolved>".to_string(),
         ast::Type::Pointer(inner, _) => format!("*{}", completion_type_name(inner)),
+        ast::Type::RawPointer(inner, _) => format!("raw *{}", completion_type_name(inner)),
         ast::Type::Array { element, .. } => format!("[...]{}", completion_type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
         ast::Type::Func { .. } => "func".to_string(),
@@ -2777,7 +2804,7 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
                     }
                 }
             }
-            ast::Stmt::Block(block) => {
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
                 if offset >= block.span.start && offset <= block.span.end {
                     append_stmt_completion_items(items, &block.statements, offset);
                 }
@@ -2820,7 +2847,7 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Defer(stmt) => stmt.span,
         ast::Stmt::Trap { span, .. } => *span,
         ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
-        ast::Stmt::Block(block) => block.span,
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
     }
@@ -2874,8 +2901,7 @@ mod tests {
 
     #[test]
     fn asm_header_selector_completion_visits_ordinary_input_expression() {
-        let text =
-            "package main\nfunc main(){asm(r1<-object.__ond_completion_member){ADD r1,r1,r0,0}}\n";
+        let text = "package main\nfunc main(){unsafe { asm(r1<-object.__ond_completion_member){ADD r1,r1,r0,0} }}\n";
         let file = compiler::parse_source_file(compiler::source::FileId(0), text).unwrap();
         let compiler::ir::ast::TopLevelDecl::Func(function) = &file.decls[0] else {
             panic!("function");
@@ -2887,6 +2913,26 @@ mod tests {
                 None
             )
             .is_some()
+        );
+    }
+
+    #[test]
+    fn contextual_raw_indexed_call_completion_visits_the_index_expression() {
+        let marker = "__ond_completion_member";
+        let text = "package main\nfunc main(){var a:[1]func()->u32;var raw:u32;var record:struct{Field:u32};_=a[raw * record.__ond_completion_member]()}\n";
+        let file = compiler::parse_source_file(compiler::source::FileId(0), text).unwrap();
+        let (base, scope) = super::find_completion_selector(&file, marker).unwrap();
+        let package = compiler::ir::ast::Package {
+            logical_path: ".".into(),
+            files: vec![file.clone()],
+        };
+        let fields = super::resolve_completion_struct_fields(&package, scope, &base).unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| field.name.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Field"]
         );
     }
 

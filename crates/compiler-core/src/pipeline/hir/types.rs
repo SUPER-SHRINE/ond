@@ -619,6 +619,9 @@ pub(super) fn substitute_type(
         ast::Type::Pointer(inner, span) => {
             ast::Type::Pointer(Box::new(substitute_type(inner, substitutions)), *span)
         }
+        ast::Type::RawPointer(inner, span) => {
+            ast::Type::RawPointer(Box::new(substitute_type(inner, substitutions)), *span)
+        }
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len: len.clone(),
             element: Box::new(substitute_type(element, substitutions)),
@@ -842,7 +845,7 @@ pub(super) fn resolve_type(
             diagnostics.push(Diagnostic::error(path.span, "invalid qualified type name"));
             None
         }
-        ast::Type::Pointer(inner, span) => {
+        ast::Type::Pointer(inner, span) | ast::Type::RawPointer(inner, span) => {
             let inner = resolve_type(
                 package_id,
                 inner,
@@ -852,7 +855,12 @@ pub(super) fn resolve_type(
                 visiting,
                 diagnostics,
             )?;
-            Some(types.pointer(inner, *span))
+            let kind = if matches!(ty, ast::Type::RawPointer(..)) {
+                TypeKind::RawPointer(inner)
+            } else {
+                TypeKind::Pointer(inner)
+            };
+            Some(types.intern(kind, *span))
         }
         ast::Type::Array { len, element, span } => {
             let Some(len) = len else {

@@ -427,7 +427,7 @@ fn collect_stmt_declarations(
                 push_declaration(name, scope, true, records);
             }
         }
-        ast::Stmt::Block(block) => {
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             let nested = DeclarationScope::Local(block.span);
             collect_block_declarations(block, &nested, records);
         }
@@ -478,7 +478,9 @@ fn collect_type_declarations(ty: &ast::Type, records: &mut Vec<DeclarationRecord
             }
         }
         ast::Type::Resolved(_, _) => {}
-        ast::Type::Pointer(inner, _) => collect_type_declarations(inner, records),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            collect_type_declarations(inner, records)
+        }
         ast::Type::Array { element, .. } => collect_type_declarations(element, records),
         ast::Type::Struct { fields, span } => {
             let scope = DeclarationScope::Fields(*span);
@@ -623,7 +625,9 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(value, spans);
             }
         }
-        ast::Stmt::Block(block) => collect_block_identifier_spans(block, spans),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            collect_block_identifier_spans(block, spans)
+        }
         ast::Stmt::Defer(stmt) => collect_block_identifier_spans(&stmt.block, spans),
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
@@ -673,7 +677,9 @@ fn collect_type_identifier_spans(ty: &ast::Type, spans: &mut Vec<Span>) {
             }
         }
         ast::Type::Resolved(_, _) => {}
-        ast::Type::Pointer(inner, _) => collect_type_identifier_spans(inner, spans),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            collect_type_identifier_spans(inner, spans)
+        }
         ast::Type::Array { len, element, .. } => {
             if let Some(len) = len {
                 collect_expr_identifier_spans(len, spans);
@@ -716,9 +722,15 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
             }
         }
         ast::Expr::TypeApply {
-            base, arguments, ..
+            base,
+            arguments,
+            index_fallback,
+            ..
         } => {
             collect_expr_identifier_spans(base, spans);
+            if let Some(index) = index_fallback {
+                collect_expr_identifier_spans(index, spans);
+            }
             for ty in arguments {
                 collect_type_identifier_spans(ty, spans);
             }
@@ -727,9 +739,17 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
             collect_expr_identifier_spans(base, spans);
             spans.push(field.span);
         }
-        ast::Expr::Index { base, index, .. } => {
+        ast::Expr::Index {
+            base,
+            index,
+            type_fallback,
+            ..
+        } => {
             collect_expr_identifier_spans(base, spans);
             collect_expr_identifier_spans(index, spans);
+            if let Some(ty) = type_fallback {
+                collect_type_identifier_spans(ty, spans);
+            }
         }
         ast::Expr::Cast { expr, ty, .. } => {
             collect_expr_identifier_spans(expr, spans);
@@ -783,7 +803,8 @@ mod tests {
 
     #[test]
     fn asm_header_references_rename_ond_values_without_touching_registers_or_labels() {
-        let text = "package main\nfunc main(){var r1:u32=1;asm(r1<->r1){r1:;ADD r1,r1,r0,1}}\n";
+        let text =
+            "package main\nfunc main(){var r1:u32=1;unsafe { asm(r1<->r1){r1:;ADD r1,r1,r0,1} }}\n";
         let (sources, project, package, file) = fixture(text);
         let edit = rename(
             &project,
@@ -819,6 +840,60 @@ mod tests {
             )
             .is_none(),
             "binding LHS is a register"
+        );
+    }
+
+    #[test]
+    fn contextual_raw_keeps_value_references_inside_indexed_calls() {
+        let text = "package main\ntype T u32\nvar Calls:[1]func()->u32\nfunc typed[X](p:X)->X{return p}\nfunc main(){var a:[1]func()->u32;var raw:u32;var i:u32;_=a[raw * raw * i]();_=Calls[raw * i]();var p:raw *T;_=typed[raw *T](p);_=typed[raw *T]}\n";
+        let (sources, project, package, file) = fixture(text);
+        let references = references(
+            &project,
+            &package,
+            &file,
+            &sources,
+            &position(text, "raw", 0),
+            false,
+        );
+        assert_eq!(references.as_array().unwrap().len(), 3);
+        let edit = rename(
+            &project,
+            &package,
+            &file,
+            &sources,
+            &position(text, "raw", 1),
+            None,
+            "factor",
+        )
+        .unwrap();
+        let changed = edit["changes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap();
+        assert_eq!(changed.as_array().unwrap().len(), 4);
+        assert!(
+            prepare_rename(
+                &project,
+                &package,
+                &file,
+                &sources,
+                &position(text, "raw", 5),
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            prepare_rename(
+                &project,
+                &package,
+                &file,
+                &sources,
+                &position(text, "raw", 6),
+                None
+            )
+            .is_none()
         );
     }
 

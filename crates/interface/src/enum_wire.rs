@@ -12,6 +12,7 @@ impl<'de> Deserialize<'de> for Kind {
             Function(Signature),
             Struct(Vec<Field>),
             Defined(TypeRef),
+            RawPointer(TypeRef),
         }
         #[derive(Deserialize)]
         #[serde(untagged)]
@@ -38,6 +39,7 @@ impl<'de> Deserialize<'de> for Kind {
             },
             Wire::Payload(payload) => match payload {
                 Payload::Pointer(value) => Kind::Pointer(value),
+                Payload::RawPointer(value) => Kind::RawPointer(value),
                 Payload::Array { length, element } => Kind::Array { length, element },
                 Payload::Function(value) => Kind::Function(value),
                 Payload::Struct(value) => Kind::Struct(value),

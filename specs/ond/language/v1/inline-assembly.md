@@ -2,7 +2,7 @@
 <!-- ond-spec-id: language/v1-inline-assembly -->
 
 本章はOnd v1の`asm`文の構文、binding、評価、値の受渡し、および制御移行を定義する。\
-命令本文は[Ond for Kagura v1 inline assembly](../../targets/kagura-v1/inline-assembly.md)に従い、Kagura v1 targetでのみ成立する。
+すべての`asm`文は`unsafe` block内に置く。命令本文は[Ond for Kagura v1 inline assembly](../../targets/kagura-v1/inline-assembly.md)に従い、Kagura v1 targetでのみ成立する。`raw *T`はDirect-1 binding値として受け渡せる。
 
 ## 構文
 <!-- ond-spec-id: language/v1-inline-assembly-grammar -->

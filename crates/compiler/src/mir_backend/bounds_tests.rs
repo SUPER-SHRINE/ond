@@ -175,7 +175,7 @@ func raw(i: u32, p: *u32) -> u32 { var a: [2]u32; if i < 2 { *p = 2; return a[i]
 func raw_read(i: u32, p: *u32) -> u32 { var a: [2]u32; if i < 2 { _ = *p; return a[i] }; return 0 }
 func callable(i: u32) -> u32 { var a: [2]u32; if i < 2 { call(); return a[i] }; return 0 }
 func helper(i: u32, divisor: u32) -> u32 { var a: [2]u32; if i < 2 { var n = i / divisor; return n + a[i] }; return 0 }
-func assembly(i: u32) -> u32 { var a: [2]u32; if i < 2 { asm () { ADD r1, r0, r0, 0 }; return a[i] }; return 0 }
+func assembly(i: u32) -> u32 { var a: [2]u32; if i < 2 { unsafe { asm () { ADD r1, r0, r0, 0 } }; return a[i] }; return 0 }
 func wrapped(i: u32) -> u32 { var a: [2]u32; if i < 2 { return a[i + 4294967295] }; return 0 }
 func mismatch(i: u32) -> u32 { var a: [2]u32; if i < 3 { return a[i] }; return 0 }
 func zero(i: u32) -> u32 { var a: [0]u32; if i < 0 { return a[i] }; return 0 }

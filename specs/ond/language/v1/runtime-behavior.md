@@ -48,6 +48,11 @@ Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targe
   - builtin配列getterのbounds checkは読取り時、builtin配列setterのbounds checkは書込み時に行う
 - 各代入段階でfaultした場合は後続段階を実行せず、完了済みwriteと他のeffectを保持して停止する
 
+## Raw pointer access
+<!-- ond-spec-id: expressions/raw-pointer-access -->
+
+Raw pointer dereference `*p`はaddress `p`から要素型Tを一度loadし、`p[i]`はTの値を一度loadする。storeはassignment規則の左辺評価・書込み順に従う。これらの操作は`unsafe` block内に限る。アクセス可能領域、alignment、pointer生存期間および無効addressの結果はtarget規範に委譲する。
+
 ## Integer Arithmetic
 <!-- ond-spec-id: expressions/integer-arithmetic -->
 

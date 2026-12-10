@@ -49,7 +49,9 @@ fn return_count_diagnostics_in_statement(
                 ));
             }
         }
-        ast::Stmt::Block(block) => return_count_diagnostics(block, expected, diagnostics),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            return_count_diagnostics(block, expected, diagnostics)
+        }
         ast::Stmt::If(statement) => {
             if let Some(init) = statement.init.as_deref() {
                 return_count_diagnostics_in_statement(init, expected, diagnostics);
@@ -101,7 +103,7 @@ fn stmt_can_complete_normally(stmt: &ast::Stmt) -> bool {
         ast::Stmt::Expr(_) | ast::Stmt::Defer(_) => true,
         ast::Stmt::Trap { .. } => false,
         ast::Stmt::Return(_) | ast::Stmt::Break(_) | ast::Stmt::Continue(_) => false,
-        ast::Stmt::Block(block) => block_can_complete_normally(block),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block_can_complete_normally(block),
         ast::Stmt::If(stmt) => {
             let then_normal = block_can_complete_normally(&stmt.then_block);
             let else_normal = stmt
@@ -143,7 +145,7 @@ fn stmt_can_break_current_loop(stmt: &ast::Stmt) -> bool {
     match stmt {
         ast::Stmt::Break(_) => true,
         ast::Stmt::InlineAssembly(_) => false,
-        ast::Stmt::Block(block) => loop_body_can_break(block),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => loop_body_can_break(block),
         ast::Stmt::If(stmt) => {
             loop_body_can_break(&stmt.then_block)
                 || stmt

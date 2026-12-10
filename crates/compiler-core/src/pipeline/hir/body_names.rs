@@ -272,6 +272,7 @@ struct NameValidator<'a> {
     generic_functions: &'a BTreeSet<Vec<String>>,
     type_parameters: BTreeSet<String>,
     scopes: Vec<BTreeMap<String, Binding>>,
+    in_unsafe: bool,
     diagnostics: &'a mut Diagnostics,
 }
 
@@ -290,6 +291,7 @@ impl<'a> NameValidator<'a> {
             generic_functions,
             type_parameters: BTreeSet::new(),
             scopes: vec![BTreeMap::new()],
+            in_unsafe: false,
             diagnostics,
         }
     }
@@ -360,6 +362,12 @@ impl<'a> NameValidator<'a> {
     fn statement(&mut self, statement: &ast::Stmt) {
         match statement {
             ast::Stmt::InlineAssembly(statement) => {
+                if !self.in_unsafe {
+                    self.diagnostics.push(Diagnostic::error(
+                        statement.span,
+                        "operation requires an `unsafe` block",
+                    ));
+                }
                 for diagnostic in crate::inline_asm::validate_source(statement) {
                     self.diagnostics.push(diagnostic);
                 }
@@ -439,6 +447,11 @@ impl<'a> NameValidator<'a> {
             }
             ast::Stmt::Defer(statement) => self.block(&statement.block),
             ast::Stmt::Block(block) => self.block(block),
+            ast::Stmt::Unsafe(block) => {
+                let previous = std::mem::replace(&mut self.in_unsafe, true);
+                self.block(block);
+                self.in_unsafe = previous;
+            }
             ast::Stmt::If(statement) => {
                 self.scopes.push(BTreeMap::new());
                 if let Some(init) = statement.init.as_deref() {
@@ -537,7 +550,7 @@ impl<'a> NameValidator<'a> {
                     self.ty(ty);
                 }
             }
-            ast::Type::Pointer(inner, _) => self.ty(inner),
+            ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => self.ty(inner),
             ast::Type::Array { len, element, .. } => {
                 if let Some(len) = len {
                     self.expr(len);
@@ -588,12 +601,18 @@ impl<'a> NameValidator<'a> {
                 }
             }
             ast::Expr::TypeApply {
-                base, arguments, ..
+                base,
+                arguments,
+                index_fallback,
+                ..
             } => {
                 self.expr(base);
                 if !self.generic_function(base)
                     && let [argument] = arguments.as_slice()
-                    && let Some(index) = super::body::type_argument_index(argument)
+                    && let Some(index) = index_fallback
+                        .as_deref()
+                        .cloned()
+                        .or_else(|| super::body::type_argument_index(argument))
                 {
                     self.expr(&index);
                 } else {
@@ -610,10 +629,18 @@ impl<'a> NameValidator<'a> {
                 }
                 self.expr(base);
             }
-            ast::Expr::Index { base, index, .. } => {
+            ast::Expr::Index {
+                base,
+                index,
+                type_fallback,
+                ..
+            } => {
                 self.expr(base);
                 if self.generic_function(base)
-                    && let Some(ty) = super::body::index_type_argument(index)
+                    && let Some(ty) = type_fallback
+                        .as_deref()
+                        .cloned()
+                        .or_else(|| super::body::index_type_argument(index))
                 {
                     self.ty(&ty);
                 } else {
@@ -621,6 +648,12 @@ impl<'a> NameValidator<'a> {
                 }
             }
             ast::Expr::Cast { expr, ty, .. } => {
+                if !self.in_unsafe && matches!(ty, ast::Type::RawPointer(..)) {
+                    self.diagnostics.push(Diagnostic::error(
+                        expr.span(),
+                        "operation requires an `unsafe` block",
+                    ));
+                }
                 self.expr(expr);
                 self.ty(ty);
             }

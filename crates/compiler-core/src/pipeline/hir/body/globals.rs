@@ -31,6 +31,7 @@ impl BodyLowerer<'_> {
         let names = std::mem::take(&mut self.names);
         let constants = std::mem::take(&mut self.constants);
         let null_terminated_constants = std::mem::take(&mut self.null_terminated_constants);
+        let in_unsafe = std::mem::take(&mut self.in_unsafe);
         self.package_id = package_id;
         let ty = (|| {
             if let Some(annotation) = &spec.ty {
@@ -51,6 +52,7 @@ impl BodyLowerer<'_> {
                 .position(|candidate| candidate.name == name)?;
             values.types().get(index).copied()
         })();
+        self.in_unsafe = in_unsafe;
         self.package_id = saved_package;
         self.names = names;
         self.constants = constants;

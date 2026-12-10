@@ -211,6 +211,12 @@ impl BodyLowerer<'_> {
                     }
                     let value = self.lower_expr(expr, None)?;
                     let result = if *op == ast::UnaryOp::AddrOf {
+                        if self.is_raw_place(&value) {
+                            return self.fail(
+                                expr.span(),
+                                "cannot take the address of a raw pointer place",
+                            );
+                        }
                         if !self.addressable(&value) {
                             return self.fail(
                                 expr.span(),
@@ -224,12 +230,17 @@ impl BodyLowerer<'_> {
                             span: expr.span(),
                         }
                     } else {
-                        let Some(TypeKind::Pointer(ty)) = self.types.underlying_kind(value.ty)
-                        else {
-                            return self.fail(expr.span(), "dereference requires a pointer");
+                        let ty = match self.types.underlying_kind(value.ty) {
+                            Some(TypeKind::Pointer(ty)) => *ty,
+                            Some(TypeKind::RawPointer(ty)) => {
+                                let ty = *ty;
+                                self.require_raw_access(ty, expr.span())?;
+                                ty
+                            }
+                            _ => return self.fail(expr.span(), "dereference requires a pointer"),
                         };
                         hir::Expr {
-                            ty: *ty,
+                            ty,
                             span: expr.span(),
                             kind: hir::ExprKind::Dereference(Box::new(value)),
                         }
@@ -500,16 +511,33 @@ impl BodyLowerer<'_> {
                         ))
                     || (self.types.fixed_fraction(ty).is_some() && signed_literal(expr).is_some()))
                 .then_some(ty);
+                let raw_destination = self.types.is_raw_pointer(ty);
+                let literal_context = if raw_destination
+                    && matches!(expr.as_ref(), ast::Expr::Literal(ast::Literal::Int(_, _)))
+                {
+                    Some(TypeId::U32)
+                } else {
+                    literal_context
+                };
                 let value = self.lower_expr(expr, literal_context)?;
+                let raw_conversion = raw_destination || self.types.is_raw_pointer(value.ty);
+                if raw_conversion {
+                    self.require_unsafe(expr.span())?;
+                }
                 let source = self.types.underlying_kind(value.ty);
                 let destination = self.types.underlying_kind(ty);
                 let numeric_source = self.types.is_numeric(value.ty);
                 let numeric_destination = self.types.is_numeric(ty);
-                let valid = self.types.underlying_id(value.ty) == self.types.underlying_id(ty)
-                    || (numeric_source && numeric_destination)
-                    || (self.types.is_integer(value.ty)
-                        && matches!(destination, Some(TypeKind::Pointer(_))))
-                    || (matches!(source, Some(TypeKind::Pointer(_))) && self.types.is_integer(ty));
+                let valid = if raw_conversion {
+                    self.types.allows_raw_pointer_cast(value.ty, ty)
+                } else {
+                    self.types.underlying_id(value.ty) == self.types.underlying_id(ty)
+                        || (numeric_source && numeric_destination)
+                        || (self.types.is_integer(value.ty)
+                            && matches!(destination, Some(TypeKind::Pointer(_))))
+                        || (matches!(source, Some(TypeKind::Pointer(_)))
+                            && self.types.is_integer(ty))
+                };
                 if !valid {
                     return self.fail(expr.span(), "invalid explicit type conversion");
                 }
@@ -609,21 +637,33 @@ impl BodyLowerer<'_> {
             ast::Expr::TypeApply {
                 base,
                 arguments,
+                index_fallback,
                 span,
             } => {
                 if let Some(value) = self.lower_generic_function_value(base, arguments, *span)? {
                     return self.constant_use(value, expected, *span);
                 }
                 if let [argument] = arguments.as_slice()
-                    && let Some(index) = type_argument_index(argument)
+                    && let Some(index) = index_fallback
+                        .as_deref()
+                        .cloned()
+                        .or_else(|| type_argument_index(argument))
                 {
                     let value = self.lower_index(base, &index, *span)?;
                     return self.constant_use(value, expected, *span);
                 }
                 return self.fail(expr.span(), "type arguments must be followed by a call");
             }
-            ast::Expr::Index { base, index, span } => {
-                if let Some(argument) = index_type_argument(index)
+            ast::Expr::Index {
+                base,
+                index,
+                type_fallback,
+                span,
+            } => {
+                if let Some(argument) = type_fallback
+                    .as_deref()
+                    .cloned()
+                    .or_else(|| index_type_argument(index))
                     && let Some(value) =
                         self.lower_generic_function_value(base, &[argument], *span)?
                 {
@@ -734,6 +774,7 @@ pub(in crate::pipeline::hir) fn type_argument_index(argument: &ast::Type) -> Opt
         } if arguments.len() == 1 => Some(ast::Expr::Index {
             base: Box::new(ast::Expr::Name(base.clone())),
             index: Box::new(type_argument_index(&arguments[0])?),
+            type_fallback: None,
             span: *span,
         }),
         _ => None,
@@ -751,13 +792,23 @@ pub(in crate::pipeline::hir) fn index_type_argument(index: &ast::Expr) -> Option
             Box::new(index_type_argument(expr)?),
             *span,
         )),
-        ast::Expr::Index { base, index, span } => {
+        ast::Expr::Index {
+            base,
+            index,
+            type_fallback,
+            span,
+        } => {
             let ast::Expr::Name(base) = base.as_ref() else {
                 return None;
             };
             Some(ast::Type::Apply {
                 base: base.clone(),
-                arguments: vec![index_type_argument(index)?],
+                arguments: vec![
+                    type_fallback
+                        .as_deref()
+                        .cloned()
+                        .or_else(|| index_type_argument(index))?,
+                ],
                 span: *span,
             })
         }
@@ -765,6 +816,7 @@ pub(in crate::pipeline::hir) fn index_type_argument(index: &ast::Expr) -> Option
             base,
             arguments,
             span,
+            ..
         } => {
             let ast::Expr::Name(base) = base.as_ref() else {
                 return None;

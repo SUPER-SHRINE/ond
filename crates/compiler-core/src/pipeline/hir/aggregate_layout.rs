@@ -118,6 +118,7 @@ fn bounded_layout(
         | TypeKind::F32
         | TypeKind::Q16
         | TypeKind::Pointer(_)
+        | TypeKind::RawPointer(_)
         | TypeKind::Function(_) => Some((4, 4)),
         TypeKind::U64 | TypeKind::I64 | TypeKind::F64 | TypeKind::Q32 => Some((8, 4)),
         TypeKind::Array { length, element } => {

@@ -1015,7 +1015,7 @@ fn inline_asm_generic_artifacts_link_and_cache_body_changes() {
     f.put("main.ond", "package main\nimport \"test/shared\"\nfunc main(){var value=shared.Increment[u32](1);_=value}\n");
     let shared = |immediate| {
         format!(
-            "package shared\nfunc Increment[T](value:T)->T{{asm(r1<->value){{ADD r1,r1,r0,{immediate}}};return value}}\n"
+            "package shared\nfunc Increment[T](value:T)->T{{unsafe {{ asm(r1<->value){{ADD r1,r1,r0,{immediate}}} }};return value}}\n"
         )
     };
     f.put("shared/shared.ond", &shared(1));

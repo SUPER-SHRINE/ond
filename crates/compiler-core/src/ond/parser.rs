@@ -308,6 +308,15 @@ impl Parser {
 
     fn parse_type(&mut self) -> Result<ast::Type, Diagnostics> {
         match self.current().kind {
+            TokenKind::Identifier
+                if self.current().text == "raw" && self.peek_kind(1) == Some(TokenKind::Star) =>
+            {
+                let start = self.bump().span;
+                self.bump();
+                let inner = self.parse_type()?;
+                let span = join_spans(start, type_span(&inner));
+                Ok(ast::Type::RawPointer(Box::new(inner), span))
+            }
             TokenKind::Identifier => {
                 let path = self.parse_path()?;
                 if self.at(TokenKind::LBracket) {
@@ -439,7 +448,9 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<ast::Stmt, Diagnostics> {
-        if self.role_start() { return self.role_statement(); }
+        if self.role_start() {
+            return self.role_statement();
+        }
         if self.asm_start() {
             return self.parse_asm().map(ast::Stmt::InlineAssembly);
         }
@@ -458,6 +469,12 @@ impl Parser {
                     span: join_spans(start, end),
                     values,
                 }))
+            }
+            TokenKind::Unsafe => {
+                let start = self.bump().span;
+                let mut block = self.parse_block()?;
+                block.span = join_spans(start, block.span);
+                Ok(ast::Stmt::Unsafe(block))
             }
             TokenKind::Defer => {
                 let start = self.bump().span;
@@ -651,7 +668,10 @@ impl Parser {
                 op: Some(op),
                 implicit_one: false,
             }))
-        } else if matches!(self.current().kind, TokenKind::Increment | TokenKind::Decrement) {
+        } else if matches!(
+            self.current().kind,
+            TokenKind::Increment | TokenKind::Decrement
+        ) {
             if exprs.len() != 1 {
                 return Err(self.error_here("increment or decrement requires one target"));
             }
@@ -788,17 +808,31 @@ impl Parser {
                             return None;
                         }
                         let end = self.bump().span;
-                        if !self.at(TokenKind::LParen) && !self.named_composite_literal_starts()
-                            && matches!(arguments.as_slice(), [ast::Type::Named(_) | ast::Type::Pointer(_, _) | ast::Type::Apply { .. }])
+                        let contextual_raw =
+                            arguments.len() == 1 && self.subscript_contains_raw(saved);
+                        if !contextual_raw
+                            && !self.at(TokenKind::LParen)
+                            && !self.named_composite_literal_starts()
+                            && matches!(
+                                arguments.as_slice(),
+                                [ast::Type::Named(_)
+                                    | ast::Type::Pointer(_, _)
+                                    | ast::Type::RawPointer(_, _)
+                                    | ast::Type::Apply { .. }]
+                            )
                         {
                             self.cursor = saved;
                             return None;
                         }
-                        Some((arguments, end))
+                        Some((arguments, saved, end, contextual_raw))
                     });
-                    if let Some((arguments, end)) = type_application.flatten() {
+                    if let Some((mut arguments, open, end, contextual_raw)) =
+                        type_application.flatten()
+                    {
                         if self.at(TokenKind::LBrace) && self.named_composite_literal_starts() {
-                            let ast::Expr::Name(path) = expr else { unreachable!() };
+                            let ast::Expr::Name(path) = expr else {
+                                unreachable!()
+                            };
                             expr = self.parse_composite_literal(ast::Type::Apply {
                                 base: path,
                                 arguments,
@@ -806,10 +840,23 @@ impl Parser {
                             })?;
                             continue;
                         }
-                        expr = ast::Expr::TypeApply {
-                            span: join_spans(start, end),
-                            base: Box::new(expr),
-                            arguments,
+                        let index_fallback = contextual_raw
+                            .then(|| self.try_subscript_index(open))
+                            .flatten();
+                        let span = join_spans(start, end);
+                        expr = match (self.at(TokenKind::LParen), index_fallback) {
+                            (false, Some(index)) => ast::Expr::Index {
+                                base: Box::new(expr),
+                                index,
+                                type_fallback: arguments.pop().map(Box::new),
+                                span,
+                            },
+                            (_, index_fallback) => ast::Expr::TypeApply {
+                                base: Box::new(expr),
+                                arguments,
+                                index_fallback,
+                                span,
+                            },
                         };
                     } else {
                         self.bump();
@@ -819,6 +866,7 @@ impl Parser {
                             span: join_spans(start, end),
                             base: Box::new(expr),
                             index: Box::new(index),
+                            type_fallback: None,
                         };
                     }
                 }
@@ -846,6 +894,25 @@ impl Parser {
             }
         }
         Ok(expr)
+    }
+
+    fn subscript_contains_raw(&self, open: usize) -> bool {
+        self.tokens[open + 1..self.cursor - 1]
+            .windows(2)
+            .any(|pair| {
+                pair[0].kind == TokenKind::Identifier
+                    && pair[0].text == "raw"
+                    && pair[1].kind == TokenKind::Star
+            })
+    }
+
+    fn try_subscript_index(&mut self, open: usize) -> Option<Box<ast::Expr>> {
+        let saved = self.cursor;
+        self.cursor = open + 1;
+        let index = self.in_header(HeaderMode::None, |p| p.parse_expression());
+        let hit_closing_bracket = self.cursor == saved - 1;
+        self.cursor = saved;
+        index.ok().filter(|_| hit_closing_bracket).map(Box::new)
     }
 
     fn parse_primary_expr(&mut self) -> Result<ast::Expr, Diagnostics> {
@@ -995,7 +1062,10 @@ impl Parser {
             };
             Err(Diagnostics::from_single(Diagnostic::error(
                 name.span,
-                format!("{category} `{}` cannot be used as a declaration name", name.name),
+                format!(
+                    "{category} `{}` cannot be used as a declaration name",
+                    name.name
+                ),
             )))
         } else {
             Ok(())
@@ -1203,6 +1273,7 @@ fn type_span(ty: &ast::Type) -> Span {
         ast::Type::Apply { span, .. } => *span,
         ast::Type::Resolved(_, span) => *span,
         ast::Type::Pointer(_, span)
+        | ast::Type::RawPointer(_, span)
         | ast::Type::Array { span, .. }
         | ast::Type::Struct { span, .. }
         | ast::Type::Func { span, .. } => *span,
@@ -1221,7 +1292,7 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Defer(statement) => statement.span,
         ast::Stmt::InlineAssembly(statement) => statement.span,
         ast::Stmt::Trap { span, .. } => *span,
-        ast::Stmt::Block(block) => block.span,
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
     }

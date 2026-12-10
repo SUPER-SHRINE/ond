@@ -47,9 +47,11 @@ sample/checks/cases/check.ond:
 package cases
 
 func Check() {
-    var value = 0x8000 as *u32
-    if *value != 42 {
-        trap "unexpected value"
+    unsafe {
+        var value = 0x8000 as raw *u32
+        if *value != 42 {
+            trap "unexpected value"
+        }
     }
 }
 ```
@@ -107,11 +109,13 @@ sample/checks/cases/ram.ond として保存する関数:
 package cases
 
 func ReadAndWrite() {
-    var data = 0x8000 as *u32
-    if *data != 0x12345678 {
-        trap "input mismatch"
+    unsafe {
+        var data = 0x8000 as raw *u32
+        if *data != 0x12345678 {
+            trap "input mismatch"
+        }
+        *data = 0x90abcdef
     }
-    *data = 0x90abcdef
 }
 ```
 
@@ -262,12 +266,14 @@ size = 4
 
 ```ond
 func ReadWritePort() {
-    var port = 0x10000000 as *u32
-    var value = *port
-    if value != 7 {
-        trap "port mismatch"
+    unsafe {
+        var port = 0x10000000 as raw *u32
+        var value = *port
+        if value != 7 {
+            trap "port mismatch"
+        }
+        *port = 9
     }
-    *port = 9
 }
 ```
 
@@ -347,9 +353,11 @@ package cases
 
 role Test {
     func VerifyFeature() {
-        var value = 0x8000 as *u32
-        if *value != 42 {
-            trap "feature mismatch"
+        unsafe {
+            var value = 0x8000 as raw *u32
+            if *value != 42 {
+                trap "feature mismatch"
+            }
         }
     }
 }

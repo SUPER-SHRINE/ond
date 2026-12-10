@@ -65,6 +65,7 @@ pub(super) fn lower_typed_body_with_substitutions(
         names: BTreeMap::new(),
         scope_names: BTreeSet::new(),
         loop_depth: 0,
+        in_unsafe: false,
         defer_depth: 0,
         next_defer_id: 0,
         constants: BTreeMap::new(),
@@ -142,6 +143,7 @@ pub(super) struct BodyLowerer<'a> {
     names: BTreeMap<String, hir::LocalId>,
     scope_names: BTreeSet<String>,
     loop_depth: usize,
+    in_unsafe: bool,
     defer_depth: usize,
     next_defer_id: usize,
     constants: BTreeMap<String, hir::Expr>,
@@ -164,6 +166,14 @@ pub(super) struct BodyLowerer<'a> {
 }
 
 impl<'a> BodyLowerer<'a> {
+    fn require_unsafe(&mut self, span: Span) -> Option<()> {
+        if self.in_unsafe {
+            Some(())
+        } else {
+            self.fail(span, "operation requires an `unsafe` block")
+        }
+    }
+
     fn record_generic_request(&self, symbol: &str, span: Span) {
         let package = self
             .universe
@@ -202,6 +212,7 @@ impl<'a> BodyLowerer<'a> {
             names: BTreeMap::new(),
             scope_names: BTreeSet::new(),
             loop_depth: 0,
+            in_unsafe: false,
             defer_depth: 0,
             next_defer_id: 0,
             constants: BTreeMap::new(),

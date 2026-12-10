@@ -94,7 +94,8 @@
 | AGG-02 | field名付きliteral、nested型明記、非addressable | [AGG-02の定義元](../language/v1/types.md#配列とstruct) | [memory_errors_have_source_locationsの入力・期待](./implementation-index.md#既存回帰と要件) |
 | AGG-03 | aggregate値コピーとsource順・1回評価 | [AGG-03の定義元](../language/v1/types.md#配列とstruct) | [nested_aggregates_copy_by_value_and_pointers_alias_storageの入力・期待](./implementation-index.md#既存回帰と要件) |
 | BOUND-01 | arrayの定数境界拒否、動的bounds check | [BOUND-01の定義元](../language/v1/types.md#配列とstruct) | [arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_notの入力・期待](./implementation-index.md#既存回帰と要件) |
-| PTR-01 | &local/field/index、deref、raw index u32/unchecked | [PTR-01の定義元](../language/v1/types.md#nilとpointer) | [nested_aggregates_copy_by_value_and_pointers_alias_storageの入力・期待](./implementation-index.md#既存回帰と要件) |
+| PTR-01 | managed pointerの&local/field/index、deref | [PTR-01の定義元](../language/v1/types.md#nilとpointer) | [nested_aggregates_copy_by_value_and_pointers_alias_storageの入力・期待](./implementation-index.md#既存回帰と要件) |
+| PTR-02 | distinct raw *T、unsafe限定、u32 index wrap、scalarの型幅・回数・順序 | [raw pointer型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#raw-pointer-access)、[Kagura access](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw-pointer](./cases/raw-pointer.md) |
 | STR-01 | UTF-8・emoji・任意byte escapeとbyte len、raw string | [STR-01の定義元](../language/v1/expressions.md#文字列リテラル) | [static-seed](./cases/static-seed.md) |
 | STR-02 | `[N]u8`型、完全長一致、copy/mutation/addressability、pointer非変換 | [STR-02の定義元](../language/v1/expressions.md#文字列リテラル) | [string_literals_are_mutable_byte_array_values_and_copy_independentlyの入力・期待](./implementation-index.md#既存回帰と要件) |
 | LEN-01 | builtin配列lenは定数u32を返しoperandを1回評価 | [LEN-01の定義元](../language/v1/builtins.md#41-配列に対する-len) | [array_len_preserves_one_operand_side_effect_and_runtime_faultsの入力・期待](./implementation-index.md#既存回帰と要件) |

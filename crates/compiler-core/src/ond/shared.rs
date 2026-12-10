@@ -28,6 +28,7 @@ enum TokenKind {
     Struct,
     Return,
     Defer,
+    Unsafe,
     Break,
     Continue,
     If,

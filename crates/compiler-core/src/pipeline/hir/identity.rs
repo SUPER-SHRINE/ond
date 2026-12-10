@@ -60,6 +60,10 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
             output.push('p');
             encode(output, *pointee, types, universe);
         }
+        TypeKind::RawPointer(pointee) => {
+            output.push('x');
+            encode(output, *pointee, types, universe);
+        }
         TypeKind::Array { length, element } => {
             write!(output, "a{length}:").unwrap();
             encode(output, *element, types, universe);

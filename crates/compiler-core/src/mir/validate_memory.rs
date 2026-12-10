@@ -21,6 +21,18 @@ impl Validator<'_> {
                     .value_type(block, *value)
                     .and_then(|ty| self.types.underlying_kind(ty))
                 {
+                    Some(TypeKind::RawPointer(pointee)) => {
+                        let pointee = *pointee;
+                        if !self.types.is_raw_memory_scalar(pointee)
+                            || !matches!(
+                                place.projections.as_slice(),
+                                [] | [Projection::Offset { .. }]
+                            )
+                        {
+                            self.error(Some(block), "invalid raw pointer place".into());
+                        }
+                        Some(pointee)
+                    }
                     Some(TypeKind::Pointer(pointee)) => Some(*pointee),
                     _ => {
                         self.error(Some(block), "place pointer has non-pointer type".into());
