@@ -26,4 +26,4 @@ unsigned型では上位bitに0が入り、signed型では元の最上位bitで�
 
 この例の共通manifestとcompile/link手順は[最初のプログラム](../../../getting-started/first-program.md)を参照してください。
 
-shiftの動作は[整数演算仕様](../../../../../specs/ond/language/v1/expressions.md#integer-arithmetic)に定義されています。
+shiftの動作は[整数演算仕様](../../../../../specs/ond/language/v1/runtime-behavior.md#integer-arithmetic)に定義されています。

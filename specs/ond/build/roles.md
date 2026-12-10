@@ -116,12 +116,11 @@ sourceの採用・構文検査は[既存の探索境界](./packages.md#source探
 <!-- ond-spec-id: build/role-generation -->
 
 生成対象は[role選択](../language/v1/roles.md#対象集合と選択)後の宣言、文とimportで構成する。\
-非選択部分からfunction、global、型の実体、initializer、静的data、relocation、公開interface entry、debugの実行区間を生成しない。\
+非選択部分の構文要素に由来するfunction、global、型の実体、initializer、静的data、relocation、公開interface entry、debugの実行区間を生成しない。\
 選択部分の宣言と文は元のsource上の順序を保ち、entry成立条件と初期化順はその列へ[実行規則](../language/v1/execution.md#初期化とエントリ)を適用して求める。
 
 診断とdebug metadataのfile、行、byte範囲は原文の位置を指す。\
-role選択で除いた文字数や行数により後続source位置を詰めない。\
-非選択部分の生成除外はその構文要素に由来する生成対象の除外であり、出力bytesに特定の文字列や数列が出現しないという保証は定めない。
+role選択で除いた文字数や行数により後続source位置を詰めない。
 
 ## Cache入力
 <!-- ond-spec-id: build/role-cache-input -->

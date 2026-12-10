@@ -150,8 +150,7 @@ sourceが変われば具体化集合、型構造、確定値を再確認し、pa
 壊れた索引・checksum不一致・不適合なcacheはmissとして再生成し、明示link入力の破損または不一致はlink errorとなる。\
 compile失敗時は以前の成功成果物を保持し、公開するfileは同じdirectory内の一時fileの書込み完了後renameする。
 
-公開するpackage成果物のfile名は`<build_id>-<content_hash>.ondpkg`とする。\
-private cache keyのbyte表現・hash方式・保存形式・file名・保存範囲・回収時点は実装裁量とする。\
+公開するpackage成果物のfile名は`<build_id>-<content_hash>.ondpkg`とする。
 再利用の観測結果は以下の検証条件を満たす。
 
 ## 検証

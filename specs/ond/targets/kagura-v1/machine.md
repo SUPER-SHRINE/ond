@@ -102,7 +102,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 - guest type の最大 alignment は 4 byte とする
 - `bool` は memory 上の `0` を false、非 `0` を true とする
   - compiler は `0` または `1` を store する
-- 浮動小数点型は[定義された格納bits](../../language/v1/expressions.md#floating-point-arithmetic)、固定小数点型は[格納整数のbits](../../language/v1/types.md#型)をlittle-endianで配置する
+- 浮動小数点型は[定義された格納bits](../../language/v1/runtime-behavior.md#floating-point-arithmetic)、固定小数点型は[格納整数のbits](../../language/v1/types.md#型)をlittle-endianで配置する
 - `*T` は 32-bit bus address で、`nil` は `0x00000000` とする
 - `[N]T` は header のない連続した `N` 要素とし、alignment は `alignof(T)`、size は `N * sizeof(T)` とする
   - 要素型の size には padding を含む
@@ -169,7 +169,7 @@ Kagura v1向けのコンパイルは、同じ基点と添字を使うループ�
 
 Kagura v1では、`u8`、`i8`、`u16`、`i16`、`u32`、`i32`のbuiltin剰余`a % b`に対し、同じ関数の評価経路で先に正常完了したbuiltin除算の商`q`を再利用できる。\
 剰余に到達する各経路で、除算と剰余の対応するoperandがそれぞれ同じ型と同じ値を持つと証明できる場合、剰余の算術処理を`a - q * b`で置き換えられる。\
-積と差は[整数演算](../../language/v1/expressions.md#integer-arithmetic)に従って剰余の型の幅で折り返す。
+積と差は[整数演算](../../language/v1/runtime-behavior.md#integer-arithmetic)に従って剰余の型の幅で折り返す。
 
 置換の前後で対応するsource評価は、operandの型と値、その評価が入力として使うstorageの内容、同じaccessに対するbusの応答条件が等しいときに比較する。\
 置換は元のoperand評価と、sourceの評価に伴う観測可能な読取り・書込みおよび検査の回数と順序を保持する。\

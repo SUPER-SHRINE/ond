@@ -4,32 +4,14 @@
 本章は型、型同一性、pointer、array、struct、methodを定義する。
 
 ## 構文
-<!-- ond-spec-id: language/v1-types-grammar -->
+<!-- ond-spec-id: language/v1-types-grammar-reference -->
 
-次のEBNFは本章の構文を定義する。\
-他章のproductionは[文法索引](./lexical.md#文法の定義元)を参照する。
-
-```ebnf
-TypeArguments = "[" Type { "," Type } "]" .
-Type          = AppliedType | NamedType | PointerType | ArrayType | StructType | FuncType .
-NamedType     = identifier | QualifiedIdent .
-AppliedType   = NamedType TypeArguments .
-PointerType   = "*" Type .
-ArrayType     = "[" ConstExpression "]" Type .
-StructType    = "struct" "{" { FieldDecl ";" } "}" .
-FieldDecl     = identifier ":" Type .
-FuncType      = "func" TypeSignature .
-TypeSignature = "(" [ TypeParameterList ] ")" [ Result ] .
-TypeParameterList = TypeParameter { "," TypeParameter } [ "," ] .
-TypeParameter = [ identifier ":" ] Type .
-TypeList      = Type { "," Type } .
-```
+文法の定義は[構文一覧](./syntax.md#型)を参照する。
 
 ## 静的成立条件
-<!-- ond-spec-id: language/v1-types-conditions -->
+<!-- ond-spec-id: language/v1-types-static-reference -->
 
-- `NamedType` と `QualifiedIdent` は type 名としても value 名としても文脈で解釈する
-  - package-qualified name の右辺は exported な top-level 名でなければならない
+静的成立条件の定義は[静的検査](./static-checking.md#型)を参照する。
 
 ## 型
 <!-- ond-spec-id: type-system/types -->
@@ -152,8 +134,8 @@ box := Box[u32]{value: Identity[u32](7)}
 例えば `0.1 as f64` は十進の正確値1/10を一度だけbinary64へ丸める。\
 型の確定した変数、定数、変換結果をoperandとするときは、その型が表す値から下記の変換を行う。
 
-整数型の要求境界では[整数定数の範囲検査](./expressions.md#integer-constant-arithmetic)を適用する。\
-浮動小数点型のリテラルは[浮動小数点規則](./expressions.md#floating-point-arithmetic)、固定小数点型のリテラルは[固定小数点規則](./expressions.md#fixed-point-arithmetic)に従う。
+整数型の要求境界では[整数定数の範囲検査](./static-checking.md#integer-constant-arithmetic)を適用する。\
+浮動小数点型のリテラルは[浮動小数点規則](./runtime-behavior.md#floating-point-arithmetic)、固定小数点型のリテラルは[固定小数点規則](./runtime-behavior.md#fixed-point-arithmetic)に従う。
 
 型変換は `value as T` と書く。\
 次の変換には明示的な型変換が必要である。
@@ -165,7 +147,7 @@ box := Box[u32]{value: Identity[u32](7)}
 短絡評価により値が評価されない部分では、定数変換の範囲検査も省略する。\
 名前解決と型検査は両辺について行う。\
 実行時の整数間変換は、source型の幅と符号で解釈した数学的整数値vに対し、変換先の幅Mのbit patternをv mod 2^M（0以上2^M未満）とする。\
-結果値はこのbit patternを変換先型の符号で解釈し、[整数表現](./expressions.md#integer-arithmetic)に従う。\
+結果値はこのbit patternを変換先型の符号で解釈し、[整数表現](./runtime-behavior.md#integer-arithmetic)に従う。\
 整数間以外の数値変換には次の規則を適用する。\
 同じunderlying型同士の変換は値の格納bitsを保持する。\
 異なるunderlying型を持つ数値defined type間の変換には、sourceと変換先のunderlying型の規則を適用する。
@@ -173,8 +155,8 @@ box := Box[u32]{value: Identity[u32](7)}
 | 変換先 | source値 | 結果と成立条件 |
 | --- | --- | --- |
 | 整数型 | 有限値 | 値を0方向へ切り捨て、その整数が変換先型の範囲内なら受理 |
-| 固定小数点型 | 有限値 | [変換先の量子化](./expressions.md#fixed-point-arithmetic)を適用し、丸めた格納整数が変換先型の範囲内なら受理 |
-| 浮動小数点型 | 有限値 | [変換先のR](./expressions.md#floating-point-arithmetic)を1回適用し、有限値なら受理 |
+| 固定小数点型 | 有限値 | [変換先の量子化](./runtime-behavior.md#fixed-point-arithmetic)を適用し、丸めた格納整数が変換先型の範囲内なら受理 |
+| 浮動小数点型 | 有限値 | [変換先のR](./runtime-behavior.md#floating-point-arithmetic)を1回適用し、有限値なら受理 |
 | 浮動小数点型 | InfまたはNaN | 同符号のInf、または変換先のcanonical quiet NaN |
 | 整数型または固定小数点型 | InfまたはNaN | 不成立 |
 

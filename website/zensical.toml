@@ -158,41 +158,47 @@ nav = [
   ] },
   { "Specs" = [
     "specs/README.md",
-    { "言語" = [
+    { "適用範囲" = [
+      "specs/ond/README.md",
+    ] },
+    { "入力選択・字句・構文" = [
+      "specs/ond/build/packages.md",
+      "specs/ond/build/roles.md",
       "specs/ond/language/v1/README.md",
       "specs/ond/language/v1/lexical.md",
-      "specs/ond/language/v1/declarations.md",
-      "specs/ond/language/v1/types.md",
+      "specs/ond/language/v1/syntax.md",
+    ] },
+    { "名前解決・型・静的条件" = [
       "specs/ond/language/v1/names-and-scopes.md",
+      "specs/ond/language/v1/types.md",
+      "specs/ond/language/v1/declarations.md",
       "specs/ond/language/v1/expressions.md",
-      "specs/ond/language/v1/statements.md",
       "specs/ond/language/v1/builtins.md",
       "specs/ond/language/v1/roles.md",
+      "specs/ond/language/v1/static-checking.md",
+    ] },
+    { "実行時動作" = [
+      "specs/ond/language/v1/runtime-behavior.md",
+      "specs/ond/language/v1/statements.md",
       "specs/ond/language/v1/execution.md",
       "specs/ond/language/v1/inline-assembly.md",
     ] },
-    { "Build" = [
-      "specs/ond/build/packages.md",
-      "specs/ond/build/roles.md",
-      "specs/ond/build/commands.md",
-      "specs/ond/build/cache.md",
-    ] },
-    { "Tools" = [
-      "specs/ond/tools/unit.md",
-      "specs/ond/tools/language-server.md",
-    ] },
-    { "Kagura v1 target" = [
+    { "Target・ABI・成果物" = [
       "specs/ond/targets/kagura-v1/README.md",
       "specs/ond/targets/kagura-v1/machine.md",
       "specs/ond/targets/kagura-v1/abi.md",
       "specs/ond/targets/kagura-v1/inline-assembly.md",
-    ] },
-    { "成果物とdebug metadata" = [
       "specs/ond/artifacts.md",
-      "specs/ond/linking.md",
       "specs/ond/debug-metadata/v1.md",
     ] },
-    { "適合要件" = [
+    { "Link・Load・Startup" = [
+      "specs/ond/linking.md",
+    ] },
+    { "Build・Tools・適合確認" = [
+      "specs/ond/build/commands.md",
+      "specs/ond/build/cache.md",
+      "specs/ond/tools/unit.md",
+      "specs/ond/tools/language-server.md",
       "specs/ond/conformance/requirements.md",
       "specs/ond/conformance/implementation-index.md",
     ] },

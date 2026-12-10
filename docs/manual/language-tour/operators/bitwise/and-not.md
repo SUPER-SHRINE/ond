@@ -27,4 +27,4 @@ func main() {
 
 この例の共通manifestとcompile/link手順は[最初のプログラム](../../../getting-started/first-program.md)を参照してください。
 
-演算のbitごとの定義は[整数演算仕様](../../../../../specs/ond/language/v1/expressions.md#integer-arithmetic)を参照してください。
+演算のbitごとの定義は[整数演算仕様](../../../../../specs/ond/language/v1/runtime-behavior.md#integer-arithmetic)を参照してください。

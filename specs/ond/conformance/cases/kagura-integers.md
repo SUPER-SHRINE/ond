@@ -27,7 +27,7 @@ heap_baseは全section末尾を4へ切り上げ、stack_topはmemory baseとmemo
 入力wordは表のa/bの下位32bitである。
 
 整数のwrap、型幅上のbitwise、符号付き商/剰余、count mod幅、比較のbool結果、runtime cast規則から期待を導く。\
-規範は[整数演算](../../language/v1/expressions.md#integer-arithmetic)と[型変換](../../language/v1/types.md#型同一性)、fault停止は[machine](../../targets/kagura-v1/machine.md)に従う。\
+規範は[整数演算](../../language/v1/runtime-behavior.md#integer-arithmetic)と[型変換](../../language/v1/types.md#型同一性)、fault停止は[machine](../../targets/kagura-v1/machine.md)に従う。\
 期待列のhexはOUTPUTのu32 wordであり、InvalidInstructionはfaultとSENTINELの保持を表す。\
 
 

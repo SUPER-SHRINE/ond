@@ -1,0 +1,136 @@
+# 静的検査
+<!-- ond-spec-id: language/v1-static-checking-index -->
+
+本書は宣言、式、文、型の静的成立条件を定義する。
+
+## 宣言
+<!-- ond-spec-id: language/v1-declarations-conditions -->
+
+初期値がない`var`には型注釈が必要である。定数のfield・要素はaddressableであり、定数を根とする代入はcompile errorとなる。
+
+- `VarSpec` の `IdentifierList "=" ExpressionList` は初期値から型推論する
+- `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
+- 関数宣言の `Signature` では parameter 名を必須とする
+  - 関数型の `TypeSignature` では各 parameter 名を省略しても記載してもよい
+  - 関数型の名前は説明用として解釈し、同一性はparameter/result型列で定める
+- `Result` の括弧内には少なくとも1個の型が必要であり、`-> ()`はcompile errorとなる
+  - 戻り値が0個の場合はarrowを省略する
+
+## 式
+<!-- ond-spec-id: language/v1-expressions-conditions -->
+
+- generic関数callはnamed functionに明示的な型argumentを付けて `Identity[u32](value)` と書く
+  - 宣言型parameterと個数が一致する型argument列を明示する
+  - `TypeApplication`はgeneric関数名へ適用し、型argumentを`Type`として解釈する
+  - 例は`Identity[*u8](pointer)`である
+  - 同じtoken列になり得る`callbacks[index]()`は`callbacks`がgeneric関数名なら型適用、それ以外は通常のindex accessとcallとして解釈する
+
+## 文
+<!-- ond-spec-id: language/v1-statements-conditions -->
+
+- `ForStmt` の `for Block` は無条件 loop を表す
+- `DeferStmt`の宣言位置は`for` bodyと別のdefer blockの外側であることを成立条件とし、違反した位置はcompile errorとなる
+- defer blockの制御構文は[defer規則](./statements.md#defer)に従う
+- `ExpressionStmt`はcall expressionで構成し、それ以外の単独式はcompile errorとなる
+- `TrapStmt`のoperandは[builtin trapの成立条件](./builtins.md#8-trap)に従う
+- `AsmStmt`は[inline assembly](./inline-assembly.md)の構文、名前解決、型、評価、出力代入に従う
+- `for init; cond; post {}` の `init` と `post` に使えるのは `SimpleStmt` のうち `ExpressionStmt`、`Assignment`、`IncDecStmt`、`ShortVarDecl` である
+  - 空欄は省略を表す
+- `if init; cond {}` の `init` に使えるのも同じである
+- 文法上 `Expression` は任意の式を許すが、型検査で `if` と条件付き `for` の条件は `bool` に制限する
+- multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、`ReturnStmt` で使える
+  - multi-value展開を記した位置以外は単一値の式を要求する
+- assignmentの左辺は`_`、書き込み可能な変数・参照外し・builtin配列/raw pointerのindex・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
+- 代入の評価順、書込み時のbounds check、および各段階のfault動作は[実行時動作](./runtime-behavior.md#代入評価)に従う。
+- custom setterのreceiver、index、valueの型は選択済み`[]=`宣言へ完全一致することを成立条件とする
+
+getterは[operator解決](./expressions.md#user-defined-operator)で選んだindex読取り、setterは同じ規則で選んだindex書込みを表す。\
+両者は独立に解決し、それぞれcustom宣言またはbuiltin操作を選ぶ。
+
+- compound assignmentの左辺は`_`以外の代入先1個、右辺は式1個とし、実行順は[実行時動作](./runtime-behavior.md#代入評価)に従う
+  - 対応二項演算の結果型は通常storageの型と完全一致することを要求する
+  - getter、二項演算、setterがすべて静的に成立し、二項演算結果型がsetterの要求するvalue型と完全一致することを要求する
+  - builtin setterのvalue型は配列/raw pointerの要素型とする
+- index式の型は[operatorの型決定順](./expressions.md#user-defined-operator)で確定し、単純代入ではsetter、compoundではgetterとsetterへ同じindex値を適用する
+  - 残る未確定のliteralとliteralからなる式には、必要なcustom parameter文脈を照合する
+- `++`と`--`は後置statementの構文である
+- 戻り値を持つ関数で本体末尾へ構文上到達できる入力はcompile errorとなる
+  - `return`と`trap`は当該経路を終了し、blockは先行文から通常継続できる経路を次文へ接続する
+  - 当該経路のreturn、trap、最内loopへのbreak/continue、終端loopの後の文は、その経路の到達判定へ寄与しない
+  - `if`は条件が定数でもthenとelseの両経路を持ち、else省略時の経路は通常継続する
+  - 条件付きforは条件の定数真偽によらず退出経路を持つ
+  - `for {}`とconditionを省略した3 clause forは、当該loopを対象とする構文上到達可能なbreakがない場合に後続文への経路を持たない
+  - 内側loopを対象とするbreakは外側loopの退出経路を作らない
+  - 呼出先の本体や実行時の定数真偽で構文上の経路を追加・削除しない
+- role選択後の到達判定で経路に寄与しない文にも、構文・名前・型など他の成立条件を適用する
+  - `asm noreturn`は後続文へ通常継続しない終端経路とする
+
+RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従う。
+
+## 型
+<!-- ond-spec-id: language/v1-types-conditions -->
+
+- `NamedType` と `QualifiedIdent` は type 名としても value 名としても文脈で解釈する
+  - package-qualified name の右辺は exported な top-level 名でなければならない
+
+## 式の静的評価条件
+<!-- ond-spec-id: expressions/static-evaluation-conditions -->
+
+名前解決と型検査は両辺に行う。値評価および定数cast範囲検査は、[実行時の短絡評価表](./runtime-behavior.md#式の評価)に示す`&&`および`||`の値評価経路で行う。
+const適格性は式全体を検査し、通常callを含むconst initializerは短絡経路によらずcompile errorとなる。
+
+### 式の型条件
+<!-- ond-spec-id: expressions/static-type-conditions -->
+
+式の型条件を次に定める。
+
+v1 は次の式を持つ。
+
+- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、struct の literal
+- 関数 call、method call、配列 index、raw pointer index、struct field access
+- addressable な変数、配列要素、struct field に対する `&value` と、`*pointer` による参照外し
+- integer の単項 `+`, `-`, `^`
+- 浮動小数点型、固定小数点型の単項 `+`, `-`
+- integer の `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `&^`, `<<`, `>>`
+- 浮動小数点型の `+`, `-`, `*`, `/`
+- 固定小数点型の `+`, `-`, `*`, `/`, `%`
+- 同じ integer 型、`bool`、同じ raw pointer 型、同じ function pointer 型に対する `==`, `!=`
+- 同じ浮動小数点型または同じ固定小数点型に対する `==`, `!=`, `<`, `<=`, `>`, `>=`
+- integer に対する `<`, `<=`, `>`, `>=`
+- `bool` に対する `!`, `&&`, `||`
+
+operandの型が適合しない式はコンパイルエラーとする。
+
+## Integer Constant Arithmetic
+<!-- ond-spec-id: expressions/integer-constant-arithmetic -->
+
+整数定数部分式の算術は数学的な正確値で計算する。\
+中間値はsource整数型の幅とcompilerの固定幅から独立して保持する。\
+literal既定型、型文脈とoperand型一致は[型規則](./types.md#型同一性)に従う。
+
+定数のbitwise演算も[整数演算の射影とbit関数](./runtime-behavior.md#integer-arithmetic)を適用し、その演算結果を後続の定数算術の正確値として用いる。
+
+整数literal、括弧、単項`+`/`-`と定数算術は式の正確値を計算し、次の値要求境界で検査する。\
+宣言・代入・argument・return・明示cast等の値要求境界で、正確値が要求整数型の範囲に入ることを検査し、範囲外ならcompile errorを返す。\
+runtime operandへ整数定数部分式を渡すときは、渡される最大の定数部分式の正確値をそのoperandの整数型に対して検査する。\
+定数部分式の適格性は[constの成立条件](./declarations.md#宣言)に従い、最適化によるruntime式の定数畳み込みは値要求境界を変えない。\
+定数だけで構成するbitwise式のoperandには[整数演算の射影](./runtime-behavior.md#integer-arithmetic)を適用し、runtime bitwise式へ渡す定数operandには先にこの範囲検査を適用する。\
+配列lengthとindexは[配列規則](./types.md#配列とstruct)、shift countは`u32`の成立条件で検査する。\
+定数shiftの実効countは左operandの幅`N`に対する`k mod N`であり、left shiftは数学的に左移動した結果を値要求境界で検査する。\
+right shiftの符号規則はruntimeと同じで、zero divisionとsigned division overflowはcompile errorとなる。
+
+| Source | 仕様から導出した結果 |
+| --- | --- |
+| `const X: u8 = (250 + 10) - 10` | 受理、値`250` |
+| `const Y: u8 = (250 + 10) as u8` | cast位置で`260`が範囲外、compile error |
+| `const Z: u8 = 250 + 10` | 宣言境界で`260`が範囲外、compile error |
+
+```ond
+const A: u8 = 1 << 8     // 実効countは0なので1
+const B: u8 = 128 << 1   // 256はu8で表現できないためcompile error
+const C: u8 = 250 + 10   // 260はu8で表現できないためcompile error
+```
+
+定数式としての意味は最適化の有無に依存しない。\
+runtime 式を最適化で定数畳み込みする場合は、元のruntime式のwrap・fault規則を保持する。\
+浮動小数点型と固定小数点型の定数演算はそれぞれ[Floating-Point Arithmetic](./runtime-behavior.md#floating-point-arithmetic)と[Fixed-Point Arithmetic](./runtime-behavior.md#fixed-point-arithmetic)に従う。

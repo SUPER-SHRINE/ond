@@ -25,7 +25,7 @@ func main() {
 
 例では`1.5`を`f32`、`f64`、`q32`の各変数に代入しています。\
 `f64`は倍精度浮動小数点型で、`q16`と`q32`は小数部がそれぞれ16ビット、32ビットの固定小数点型です。\
-型ごとの表現や演算時の丸めは[浮動小数点演算](../../../../specs/ond/language/v1/expressions.md#floating-point-arithmetic)と[固定小数点演算](../../../../specs/ond/language/v1/expressions.md#fixed-point-arithmetic)を参照してください。
+型ごとの表現や演算時の丸めは[浮動小数点演算](../../../../specs/ond/language/v1/runtime-behavior.md#floating-point-arithmetic)と[固定小数点演算](../../../../specs/ond/language/v1/runtime-behavior.md#fixed-point-arithmetic)を参照してください。
 
 ## 指数表記
 

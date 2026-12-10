@@ -4,7 +4,7 @@
 各整数型の最小値・最大値、数学的な正確値、値要求境界、商の0方向丸め、剰余符号と実効shift countから各値または範囲errorを導く。\
 signed値は64-bitへ符号拡張したtwo's-complement bitsで記す。
 
-規範定義元: [NUM-01の定義元](../../language/v1/types.md#型同一性)、[NUM-02の定義元](../../language/v1/expressions.md#integer-constant-arithmetic)、[NUM-03の定義元](../../language/v1/expressions.md#integer-constant-arithmetic)、[NUM-04の定義元](../../language/v1/expressions.md#integer-arithmetic)、[NUM-05の定義元](../../language/v1/expressions.md#integer-arithmetic)。\
+規範定義元: [NUM-01の定義元](../../language/v1/types.md#型同一性)、[NUM-02の定義元](../../language/v1/static-checking.md#integer-constant-arithmetic)、[NUM-03の定義元](../../language/v1/static-checking.md#integer-constant-arithmetic)、[NUM-04の定義元](../../language/v1/runtime-behavior.md#integer-arithmetic)、[NUM-05の定義元](../../language/v1/runtime-behavior.md#integer-arithmetic)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/numeric/integers.rs)を参照する。
 
 入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。
