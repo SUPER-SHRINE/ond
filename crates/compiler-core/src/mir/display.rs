@@ -102,6 +102,7 @@ fn format_instruction(kind: &InstructionKind) -> String {
             behavior,
         } => format!("cast.{behavior:?} %{} to {to}", value.0),
         InstructionKind::AddressOf(place) => format!("address_of {place:?}"),
+        InstructionKind::LocalStorageLive(local) => format!("storage_live {local:?}"),
         InstructionKind::Load { place, access } => format!("load.{access:?} {place:?}"),
         InstructionKind::Store {
             place,

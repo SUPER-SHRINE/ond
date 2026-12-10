@@ -7,19 +7,16 @@ target固有の挙動はtarget profileを参照する。
 ## メモリ管理
 <!-- ond-spec-id: runtime/memory-management -->
 
-- address を取得した local variable の storage はその関数 invocation の stack frame、package-level variable の storage は startup segment に置く
-- heap allocation は組み込みの `new(T)` または `alloc[T](count)` でだけ明示的に行う
-- `new(T)` は `T` 1 個分を `alignof(T)` に揃えて確保し、zero value で初期化した `*T` を返す
-- `alloc[T](count)` は `T` を `count: u32` 個格納できる連続領域を `alignof(T)` に揃えて確保し、`*T` を返す
-  - 各byteの初期値は任意の8-bit値とする
-- `new` と `alloc` は allocation failure 時に `nil` を返す
-  - `alloc[T](0)` は `nil` を返す
-  - zero-size 型を正の個数確保した成功結果は non-nil とする
-- 存続中のallocationの領域は互いに重ならず、pointerは解放まで同じ連続領域の先頭を示す
-- `free(pointer)` は `new` または `alloc` が返した未解放の先頭 pointer、または `nil` を受け取る
-  - 未解放のallocationを解放し、`free(nil)`はallocation状態を保持して正常に完了する
-- heap allocation の所有権は pointer を保持するプログラム側にあり、不要になった領域を `free` する
-- raw pointer accessの有効領域、生存期間、freeへ渡す未解放先頭pointerは利用側の成立前提である
+package-level variableのstorageはstartup segmentに置く。\
+local variableやcomposite literalのstorageは、そこを指すmanaged referenceから有効な参照として到達できる間、同じ値を読み書きできる状態を保つ。\
+内側の要素やfieldへの参照にも同じ生存条件を適用する。
+
+`&T{...}`は[composite literal](./types.md#配列とstruct)を一度評価し、その結果を保持する型`T`の新しいstorageを確保する。\
+初期化が完了したstorageを指す`*T`を返す。\
+size 0の型でも確保に成功するとnon-nilの参照を返す。\
+確保に失敗した場合はtrapで停止する。
+
+raw pointerの有効領域と生存期間は[raw pointer access](./runtime-behavior.md#raw-pointer-access)に従う。
 
 bounds checkの失敗は追加のstack frameやheap allocationに依存しない。\
 具体的なfault命令とdebug metadataはtarget仕様に従う。

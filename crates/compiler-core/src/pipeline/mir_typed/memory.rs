@@ -110,7 +110,7 @@ impl FunctionBuilder<'_> {
             }
             hir::ExprKind::Index { base, index } => {
                 let (mut place, length) = match self.types.underlying_kind(base.ty)? {
-                    TypeKind::Pointer(_) | TypeKind::RawPointer(_) => (
+                    TypeKind::RawPointer(_) => (
                         Place {
                             base: PlaceBase::Pointer(self.lower_expr(base)?),
                             projections: Vec::new(),
@@ -118,6 +118,22 @@ impl FunctionBuilder<'_> {
                         },
                         None,
                     ),
+                    TypeKind::Pointer(pointee) => {
+                        let pointee = *pointee;
+                        let TypeKind::Array { length, .. } = self.types.underlying_kind(pointee)?
+                        else {
+                            return None;
+                        };
+                        let length = *length;
+                        (
+                            Place {
+                                base: PlaceBase::Pointer(self.lower_expr(base)?),
+                                projections: Vec::new(),
+                                ty: pointee,
+                            },
+                            Some(length),
+                        )
+                    }
                     TypeKind::Array { length, .. } => {
                         let length = *length;
                         (
@@ -162,6 +178,10 @@ impl FunctionBuilder<'_> {
                 // HIR rejects writing/addressing these rvalue temporaries.
                 let value = self.lower_expr(expr)?;
                 let place = self.temporary(expr.ty, expr.span);
+                let PlaceBase::Local(id) = place.base else {
+                    unreachable!()
+                };
+                self.emit_effect(InstructionKind::LocalStorageLive(id), expr.span);
                 self.store_value(place.clone(), value, expr.span);
                 Some(place)
             }

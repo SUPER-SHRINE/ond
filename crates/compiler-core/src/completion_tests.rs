@@ -1,7 +1,6 @@
 //! Successful compilation is complete and validated; malformed IR never passes.
 use crate::{
     mir::*,
-    semantic::Intrinsic,
     source::Span,
     test_support::{compile, compile_files},
 };
@@ -53,52 +52,26 @@ fn instructions(f: &mut Function) -> impl Iterator<Item = &mut Instruction> {
 }
 
 #[test]
-fn allocation_builtins_have_explicit_typed_intrinsics() {
-    let p = project(
-        "package main\nfunc main() {\nvar p = new(u32)\n*(p as *u32) = 7\nvar x = *(p as *u32)\nfree(p)\nvar bytes = alloc[u8](12)\nfree(bytes)\nfree(nil)\n}\n",
+fn manual_allocation_builtins_are_rejected() {
+    for old in ["new([1]u8)", "alloc[u8](1)", "free(nil)"] {
+        let source = format!("package main\nfunc main() {{ _ = {old} }}\n");
+        assert!(compile(&source, None).is_err(), "{old}");
+    }
+    project(
+        "package main\nfunc new() -> u32 { return 7 }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = free }",
     );
-    let ops = p.packages[0].functions[0]
-        .blocks
-        .iter()
-        .flat_map(|b| &b.instructions)
-        .filter_map(|i| match &i.kind {
-            InstructionKind::Call {
-                callee: Callee::Intrinsic(op),
-                effects,
-                ..
-            } => {
-                assert_eq!(*effects, CallEffects::Unknown);
-                Some(*op)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        ops,
-        [
-            Intrinsic::New(TypeId::U32),
-            Intrinsic::Free,
-            Intrinsic::Alloc(TypeId::U8),
-            Intrinsic::Free,
-            Intrinsic::Free
-        ]
-    );
-    validate_project(&p).unwrap();
 }
 
 #[test]
 fn builtin_names_cannot_be_shadowed() {
-    for name in [
-        "alloc", "free", "len", "trap", "sizeof", "alignof", "thisFile", "thisLine", "new",
-    ] {
+    for name in ["len", "trap", "sizeof", "alignof", "thisFile", "thisLine"] {
         let source = format!("package main\nfunc {name}() {{}}\nfunc main() {{}}\n");
         let error = compile(&source, None).unwrap_err();
         assert!(
             error
                 .diagnostics()
                 .iter()
-                .any(|diagnostic| diagnostic.message.contains("builtin name")
-                    || (name == "new" && diagnostic.message.contains("expected identifier"))),
+                .any(|diagnostic| diagnostic.message.contains("builtin name")),
             "{name}: {error:?}"
         );
     }
@@ -169,8 +142,6 @@ fn invalid_literals_and_intrinsics_are_source_errors() {
         ("var x = 1e100", "out of range"),
         ("var x = (250 + 6) as u8", "out of range"),
         ("var x = (1.0 / 0.0) as i32", "conversion"),
-        ("var x = alloc[u8](true)", "type"),
-        ("free(1)", "pointer"),
         ("var x = thisFile(1)", "thisFile expects 0 arguments"),
         ("var x = thisLine(1)", "thisLine expects 0 arguments"),
         ("var x = missing()", "unknown"),
@@ -283,14 +254,18 @@ fn validator_rejects_wrong_operation_and_direct_target() {
 }
 
 #[test]
-fn validator_rejects_intrinsic_signature_mismatch() {
-    let mut p = project("package main\nfunc main() { var p = alloc[u8](4); }\n");
-    for i in instructions(&mut p.packages[0].functions[0]) {
-        if let InstructionKind::Call { callee, .. } = &mut i.kind {
-            *callee = Callee::Intrinsic(Intrinsic::Free);
-        }
+fn validator_requires_storage_live_before_taking_an_address() {
+    let mut p = project("package main\nfunc main() { var x:u32; _ = &x }\n");
+    let f = &mut p.packages[0].functions[0];
+    for block in &mut f.blocks {
+        block
+            .instructions
+            .retain(|i| !matches!(i.kind, InstructionKind::LocalStorageLive(_)));
     }
-    rejects(&p, "operand/type/effect");
+    for (id, i) in instructions(f).enumerate() {
+        i.id = InstructionId(id as u32);
+    }
+    rejects(&p, "without a dominating storage_live");
 }
 
 #[test]

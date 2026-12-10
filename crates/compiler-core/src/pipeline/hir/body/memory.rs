@@ -175,14 +175,7 @@ impl BodyLowerer<'_> {
                 &[Some(base.ty), None],
                 span,
             )
-            .map(|parameters| parameters[1])
-            .or_else(|| {
-                matches!(
-                    self.types.underlying_kind(base.ty),
-                    Some(TypeKind::Pointer(_))
-                )
-                .then_some(TypeId::U32)
-            });
+            .map(|parameters| parameters[1]);
         let lowered_index = self.lower_value(
             index,
             super::expressions::contextual_literal(index)
@@ -204,16 +197,19 @@ impl BodyLowerer<'_> {
                 span,
             });
         }
-        let lowered_index = if matches!(
-            self.types.underlying_kind(base.ty),
-            Some(TypeKind::Pointer(_))
-        ) && lowered_index.ty != TypeId::U32
-        {
-            self.lower_value(index, Some(TypeId::U32))?
-        } else {
-            lowered_index
-        };
         self.builtin_index(base, lowered_index, span)
+    }
+
+    pub(super) fn builtin_index_type(&self, base: TypeId) -> Option<(TypeId, Option<u32>)> {
+        match self.types.underlying_kind(base)? {
+            TypeKind::Array { length, element } => Some((*element, Some(*length))),
+            TypeKind::Pointer(pointee) => match self.types.underlying_kind(*pointee)? {
+                TypeKind::Array { length, element } => Some((*element, Some(*length))),
+                _ => None,
+            },
+            TypeKind::RawPointer(element) => Some((*element, None)),
+            _ => None,
+        }
     }
 
     pub(super) fn builtin_index(
@@ -222,23 +218,17 @@ impl BodyLowerer<'_> {
         index: hir::Expr,
         span: Span,
     ) -> Option<hir::Expr> {
-        let (ty, length) = match self.types.underlying_kind(base.ty) {
-            Some(TypeKind::Array { length, element }) => (*element, Some(*length)),
-            Some(TypeKind::Pointer(element)) => (*element, None),
-            Some(TypeKind::RawPointer(element)) => {
-                let element = *element;
-                self.require_raw_access(element, span)?;
-                (element, None)
-            }
-            _ => {
-                return self.fail(
-                    span,
-                    "indexing requires an array, pointer, or matching operator",
-                );
-            }
+        let Some((ty, length)) = self.builtin_index_type(base.ty) else {
+            return self.fail(
+                span,
+                "indexing requires an array, pointer to array, raw pointer, or matching operator",
+            );
         };
-        if length.is_none() && index.ty != TypeId::U32 {
-            return self.type_mismatch(index.span, TypeId::U32, index.ty);
+        if length.is_none() {
+            self.require_raw_access(ty, span)?;
+            if index.ty != TypeId::U32 {
+                return self.type_mismatch(index.span, TypeId::U32, index.ty);
+            }
         }
         if !self.types.is_integer(index.ty) {
             return self.fail(index.span, "index must be an integer");

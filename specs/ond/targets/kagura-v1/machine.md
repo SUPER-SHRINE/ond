@@ -30,9 +30,6 @@ OndのKagura profileはその配置値と実行環境のmemory map・終了経�
 heapはheap_baseから上方向へ、stackはSTACK_TOPから下方向へ成長する。\
 stack予約範囲は`[STACK_BOTTOM, STACK_TOP)`であり、heap allocatorはSTACK_BOTTOM以上を割り当てない。
 
-stack_sizeが4 mod 8の場合も予約範囲全体を保持し、8-byte単位のframeに使えない下端4 byteをheapへ転用しない。\
-stack_size=4も配置の成立条件を満たせる。
-
 sectionの保存、ロード、zero初期化は[実行可能バイナリ](../../artifacts.md#ロード完了時の状態)を定義元とする。\
 配置と命令の個別検査でLinkPlan論理値を使う場合は、その検査に指定されたsection addressとruntime境界を入力とする。
 
@@ -40,10 +37,10 @@ sectionの保存、ロード、zero初期化は[実行可能バイナリ](../../
 <!-- ond-spec-id: targets/kagura-v1/heap-allocator -->
 
 heapは`heap_base`から`STACK_BOTTOM`までの領域をallocationへ提供する。\
-allocationの共通保証は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)に従う。
+allocationの共通保証は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)、回収とmetadataは[GC](./gc.md)に従う。
 
-allocation failure、size計算overflow、確保領域が`[heap_base, STACK_BOTTOM)`に収まらない要求は`nil`を返す。\
-zero-sizeの`T`を正の個数確保するときも物理領域を予約し、言語上の型sizeはzeroを維持する。
+allocationは[言語の停止条件](../../language/v1/execution.md#メモリ管理)を満たす。\
+zero-sizeの型でも、物理storageを要する場合は[ゼロサイズの境界](#32-ゼロサイズとaggregate-access)に従う。
 
 allocationに用いるaddressの選択、探索順、header、block分割・結合、heap cursorの更新方式は実装裁量とする。
 
@@ -86,6 +83,7 @@ source snapshotはdestination更新前に確定し、各要素の値、浮動小
 
 loaderは[責務の定義](../../build/packages.md#責務)に従ってsectionのロードとzero初期化、SPの設定を行い、linkされたruntime entryへ制御を渡す。\
 実行可能バイナリのexternalとselfのloader、および制御移行時の状態は、[起動方式](../../artifacts.md#外部起動とセルフ起動)と[ロード契約](../../artifacts.md#ロード完了時の状態)に従う。\
+loaderは[GCの初期状態](./gc.md#起動時の状態)を準備してからentryへ制御を渡す。\
 entryは[言語の初期化順序](../../language/v1/execution.md#初期化とエントリ)に従ってinitializerを呼び、最後にmainを呼ぶ。\
 mainから戻った際の制御経路は[link.exit](../../build/packages.md#compileとlink設定)に従う。
 
@@ -96,14 +94,18 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | --- | ---: | ---: |
 | `u8`, `i8`, `bool` | 1 | 1 |
 | `u16`, `i16` | 2 | 2 |
-| `u32`, `i32`, `f32`, `q16`, `*T`, `raw *T`, function pointer | 4 | 4 |
+| `u32`, `i32`, `f32`, `q16`, `raw *T`, function pointer | 4 | 4 |
 | `u64`, `i64`, `f64`, `q32` | 8 | 4 |
+| managed reference `*T` | 8 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
 - `bool` は memory 上の `0` を false、非 `0` を true とする
   - compiler は `0` または `1` を store する
 - 浮動小数点型は[定義された格納bits](../../language/v1/runtime-behavior.md#floating-point-arithmetic)、固定小数点型は[格納整数のbits](../../language/v1/types.md#型)をlittle-endianで配置する
-- `*T` は 32-bit bus address で、`nil` は `0x00000000` とする
+- `raw *T` は32-bit bus addressをlittle-endianで格納する
+- `*T` は32-bitのbase address、32-bitのoffsetの順にそれぞれlittle-endianで格納する
+  - `nil`はbase addressとoffsetがともに0の値とする
+  - non-nilの参照ではbase addressがstorageの0以外の先頭address、offsetは対象までのbyte距離であり、実効addressはbase addressとoffsetの和となる
 - `[N]T` は header のない連続した `N` 要素とし、alignment は `alignof(T)`、size は `N * sizeof(T)` とする
   - 要素型の size には padding を含む
   - `N = 0` または `sizeof(T) = 0` の積は `0` とする
@@ -117,6 +119,10 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 - zero-size型のsize/alignment、addressable storageとheap結果は[ゼロサイズの境界](#32-ゼロサイズとaggregate-access)に従う
 - padding byte の値は観測可能な意味を持たない
 
+sizeが8 byteのscalarは、格納の先頭wordとその次のwordに対する2回の独立した32-bit data-bus accessで転送する。\
+先頭wordから順にアクセスし、copyでは両wordの読取り完了後に書込みを始める。\
+一方のaccessだけが完了して停止した場合は、完了済みの効果を保持する。
+
 全型の zero value は全 byte が `0` の表現とする。
 
 例えば `[4294967295]u8` の size は上限内だが、`[1073741824]u32` の size は `2^32` byte なので型として拒否する。\
@@ -125,46 +131,13 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 ## 6. Raw Pointer Access
 <!-- ond-spec-id: targets/kagura-v1/raw-pointer-access -->
 
-- pointerはaddress値であり、対応storageは変数宣言または明示allocationによって確保する
-- 整数からlegacy `*T`への明示変換は、整数値vの `v mod 2^32` を符号なしaddressとする
-- legacy `*T`から整数への明示変換は、addressを符号なし整数値として[整数間の変換規則](../../language/v1/types.md#型同一性)を適用する
-- [operator解決](../../language/v1/expressions.md#user-defined-operator)でbuiltin raw pointer indexを選んだ場合、legacy `*T`の`pointer[index]`の実効addressは`(pointer + index * sizeof(T)) mod 2^32`とする
-  - `index` は `u32` とする
-- raw indexed accessの有効address、allocation範囲とpointer生存期間は利用側の成立前提とする
-- `raw *T`はunsafe内の`u32 as raw *T`でaddress値を受け取り、`raw *T as u32`で同じ32-bit addressを返す。pointer indexのeffective addressは`(base + i * sizeof(T)) mod 2^32`で、`i`は`u32`である
-- validなnaturally aligned addressでtarget busが許可するraw scalar load/storeは、型のmemory widthで1回のtyped data-bus accessを行い、その回数・幅・順序を保持する
-- 32 bit以下のscalarは型のmemory幅で1回のbus accessを行う
-- 64 bitのscalarは低位wordをaddress A、高位wordを (A + 4) mod 2^32 として、低位から順に独立した32-bit bus accessを各1回行う
-  - 両accessが完了した読取りは2 wordを合わせた値を返し、copyは読取り完了後に書込みを始める
-  - 片方だけが完了した時点でもそのaccessのwriteまたはMMIO副作用を保持する
-  - scalarのmemory access規則は通常storage、aggregateの要素、ABIのmemory returnにも適用する
-- aggregate の読み書きは field または element 単位の複数 bus access とする
-- aggregateのaccess順とsnapshot copyは[Ordered aggregate access](#33-ordered-aggregate-access)に従う
-- fault時は[ordered aggregate access](#33-ordered-aggregate-access)の完了済みwrite/MMIO保持と停止規則に従う
-  - destinationへのcopy開始はsource snapshot読取りの完了後である
-- pointerによるbus accessの回数、幅、実行順を保持する
-- 有効な RAM または MMIO address は、stack、heap、startup segment と重なっていてもその実体を参照する
-  - 非公開ローカル集約値のaccessを一部省略するときのstack上のstorageは[非公開ローカル集約値](#34-非公開ローカル集約値)に従う
-- alignment違反および機種bus上で許可されないaccessはfaultとする
-  - nilの値は0だが、address 0の物理的なmappingは実行環境が定義する
-- `.text`と`.rodata`への直接書込みは型検査errorとなる
-  - raw pointer accessはbus mappingの物理的な読み書き規則に従う
-
-### ループ内のraw pointer address計算
-<!-- ond-spec-id: targets/kagura-v1/raw-pointer-loop-address -->
-
-Kagura v1向けのコンパイルは、同じ基点と添字を使うループ内の複数のraw pointer accessについて、要素addressを反復間で更新する形に置き換えられる。\
-この適用範囲は、基点が宣言済みの固定長グローバル配列の要素を指し、すべての到達可能な対象accessが同じ配列内に収まる場合とする。\
-各backedgeと`continue`を通る経路で基点が不変であり、同じ`u32`の歩幅で添字が更新され、対象の読取り・書込みと他の評価が基点・添字・frame上の補助値を別名経由で変更しないことを要する。\
-ループ条件によって終了するまで、正常に進む本体の全経路が共通の添字更新を通る。
-
-置換はraw pointer indexの32-bit折り返し、元の添字値とその用途、配列のbounds check、アクセスの回数・幅・実行順を保持する。\
-対象accessがfaultしたときはfaultの種別と元のsource位置に対応するdebug operationを保持し、停止前に完了した書込みとMMIO副作用を保持する。\
-ゼロ反復では対象要素の読取り・書込みを行わない。
-
-同じ関数の入力と設定で置換前後が正常に復帰する対応経路では、置換後に関数内の実行命令数が減ることを要する。\
-置換後に関数が使用するframe容量は置換前以下とする。\
-使用するframeに対して[stack容量検査](./abi.md#7-stack-overflow)を行う。
+- `raw *T`の値はバスaddressを表す
+- [raw pointerの変換](../../language/v1/static-checking.md#型)で`u32`と`raw *T`の間を変換した結果は、同じ32-bit addressを持つ
+- `p[i]`の実効addressは`(p + i * sizeof(T)) mod 2^32`とする
+- 自然alignmentを満たす有効addressでは、許可されたscalar型の格納幅で1回のtyped data-bus accessを行う
+- 実効addressが指すmemoryまたはMMIOのaccess可能範囲、pointerの生存期間、read/write権限とalignmentは利用側の成立前提とする
+- バスは実効addressの実体を参照し、配置されたstack、heap、startup segment、読み取り専用領域、MMIOを実行環境のmemory mapに従って扱う
+- accessの順序は[式と代入の評価](../../language/v1/runtime-behavior.md#代入評価)に従い、バスでfaultした場合は完了済みの効果を保持して停止する
 
 ## 整数剰余計算での商の再利用
 <!-- ond-spec-id: targets/kagura-v1/integer-remainder-quotient-reuse -->

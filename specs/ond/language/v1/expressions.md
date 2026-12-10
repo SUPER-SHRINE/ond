@@ -61,15 +61,14 @@
 - 文字列リテラルのbyte列は静的な読み取り専用実体として配置し、storage上では論理値の直後にhidden sentinel byte `0`を1個置く
   - sentinelは配列要素ではなく、`len`、型、代入、比較には含めない
 - リテラルの要素はaddressableとする
-  - 例えば`&"text"[0]`はプログラム実行中有効な`*u8`を生成し、raw pointerからは論理値直後のhidden sentinelを読み取れる
+  - 例えば`&"text"[0]`はプログラム実行中有効な`*u8`を生成する
   - リテラルを根とする要素への直接代入はcompile errorとする
 - 文字列リテラルを変数や別のaggregateへ格納する場合は論理値だけを通常の配列値としてcopyする
   - copy後の要素は書き換えられ、copy先のstorageは通常の配列layoutに従う
 - 読み取り専用の文字列storageは、完全一致またはhidden sentinelを含むsuffix一致によって共有してよい
   - 各literalは論理byte列とsentinelが一致する実体を参照し、storage共有の選択は実装裁量とする
 - `len(literal)`とindexは通常の配列規則をそのまま使用する
-- 静的な文字列・定数実体から得たpointerの寿命はプログラム全体とする
-  - 範囲と、raw pointerを介した読み取り専用領域への書き込み禁止はプログラマーが管理する
+- 静的な文字列・定数実体を指すmanaged referenceの指し先はプログラム実行中有効とする
 
 値としての文字列とimport pathのquoted/raw string構文は同じdecoderを共有するが、import pathは有効なUTF-8でなければならない構文要素であり、`[N]u8`値ではない。
 

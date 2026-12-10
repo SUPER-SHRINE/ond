@@ -212,7 +212,7 @@ pub fn source(config: &Config) -> String {
         text.push_str(&format!("        p{i}.{},\n", case.function));
     }
     text.push_str(&format!(
-        "    }}\n    var selected: u32 = *({} as *u32)\n    callbacks[selected]()\n}}\n",
+        "    }}\n    unsafe {{\n        var selected: u32 = *({} as raw *u32)\n        callbacks[selected]()\n    }}\n}}\n",
         config.vm.ram_size - 8
     ));
     text

@@ -27,7 +27,7 @@ func main() {
     unsafe { asm (r1 <- first(), r2 <- second(), r3 -> result,) {
         ADD r3, r1, r2, 0
     } }
-    *(536871168 as u32 as *u32) = State * 100 + result
+    unsafe { *(536871168 as u32 as raw *u32) = State * 100 + result }
 }
 ```
 
@@ -46,7 +46,7 @@ func main() {
     var r1:u32 = 9
     var result:u32
     unsafe { asm (r2 <- r1, r3 -> result) { ADD r3, r2, r0, 1 } }
-    *(536871168 as u32 as *u32) = result
+    unsafe { *(536871168 as u32 as raw *u32) = result }
 }
 ```
 
@@ -77,13 +77,13 @@ func floating() -> f32 {
     return result
 }
 func main() {
-    *(536871168 as u32 as *u32) = signed() as u32
+    unsafe { *(536871168 as u32 as raw *u32) = signed() as u32 }
     var truthBits:u32
     if truth() { truthBits = 1 }
-    *(536871172 as u32 as *u32) = truthBits
+    unsafe { *(536871172 as u32 as raw *u32) = truthBits }
     var floatBits:u32
     unsafe { asm (r1 <- floating(), r2 -> floatBits) { ADD r2, r1, r0, 0 } }
-    *(536871176 as u32 as *u32) = floatBits
+    unsafe { *(536871176 as u32 as raw *u32) = floatBits }
 }
 ```
 
@@ -102,7 +102,7 @@ func main() {
     var value:u32 = 8
     unsafe { asm (r1 <- value) { ADD r1, r1, r0, 2 } }
     unsafe { asm { ADD r7, r0, r0, 123 } }
-    *(536871168 as u32 as *u32) = value
+    unsafe { *(536871168 as u32 as raw *u32) = value }
 }
 ```
 
@@ -119,14 +119,16 @@ first asmはinput registerを変更してもsource変数のbinding値を更新�
 package main
 func main() {
     var address:u32 = 536870952
-    var pointer = address as *u32
-    *pointer = 5
-    var result:u32
-    unsafe { asm (r1 <- 11, r2 <- address, r3 -> result) {
-        STW r1, r2, r0, 0
-        LDW r3, r2, r0, 0
-    } }
-    *(536871168 as u32 as *u32) = result + *pointer
+    unsafe {
+        var pointer = address as raw *u32
+        *pointer = 5
+        var result:u32
+        asm (r1 <- 11, r2 <- address, r3 -> result) {
+            STW r1, r2, r0, 0
+            LDW r3, r2, r0, 0
+        }
+        *(536871168 as raw *u32) = result + *pointer
+    }
 }
 ```
 
@@ -164,11 +166,11 @@ asm output bindingがない場合も、両storeを観測する。
 ```ond
 package main
 func boot() {
-    *(536871168 as u32 as *u32) = 2
+    unsafe { *(536871168 as u32 as raw *u32) = 2 }
     for {}
 }
 func main() {
-    defer { *(536871172 as u32 as *u32) = 1 }
+    defer { unsafe { *(536871172 as raw *u32) = 1 } }
     unsafe { asm noreturn (r1 <- boot, r2 <- 536871176, r14 <- 8388608) {
         STW r14, r2, r0, 0
         JZ r0, r0, r1, 0

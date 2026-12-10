@@ -25,17 +25,12 @@ pub(super) fn rows() -> Vec<Row> {
                     row.reject(IDENTICAL, "src")
                 });
             }
-            // All numeric pairs; integer/pointer casts; identical underlying types only otherwise.
+            // Numeric pairs and types with identical underlying types.
             let integer = integer(from);
             let target_integer = super::integer(to);
             let numeric = integer || *from == "f32";
             let target_numeric = target_integer || *to == "f32";
-            let pointer = matches!(*from, "*u8" | "*i32");
-            let target_pointer = matches!(*to, "*u8" | "*i32");
-            let valid = from == to
-                || (numeric && target_numeric)
-                || (integer && target_pointer)
-                || (pointer && target_integer);
+            let valid = from == to || (numeric && target_numeric);
             let row = Row::new(
                 format!("CAST-01.explicit.{i}.{j}"),
                 &["CAST-01"],

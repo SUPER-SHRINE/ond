@@ -23,18 +23,6 @@ pub(super) struct PendingDebugRange {
     pub span: Span,
 }
 
-#[derive(Default)]
-pub(super) struct EmittedLayout {
-    pub prologue_end: usize,
-    pub blocks: Vec<EmittedBlock>,
-}
-
-pub(super) struct EmittedBlock {
-    pub start: usize,
-    pub terminator: usize,
-    pub end: usize,
-}
-
 enum LoweringVariant {
     Standard,
     #[cfg(test)]
@@ -86,25 +74,7 @@ pub(super) fn lower(
     f: &mir::Function,
     e: &mut Emitter,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
-    lower_body(p, f, e, None, None)
-}
-
-pub(super) fn lower_body(
-    p: &mir::Project,
-    f: &mir::Function,
-    e: &mut Emitter,
-    induction: Option<&raw_induction::Plan>,
-    emitted: Option<&mut EmittedLayout>,
-) -> Result<PendingFunctionDebug, Diagnostic> {
-    lower_body_using(
-        p,
-        f,
-        e,
-        induction,
-        emitted,
-        &quotient_reuse::plan(f),
-        LoweringVariant::Standard,
-    )
+    lower_body_using(p, f, e, &quotient_reuse::plan(f), LoweringVariant::Standard)
 }
 
 #[cfg(test)]
@@ -117,8 +87,6 @@ pub(super) fn lower_without_quotient_reuse(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::Plan::new(),
         LoweringVariant::Standard,
     )
@@ -134,8 +102,6 @@ pub(super) fn lower_without_private_array_copies(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::plan(f),
         LoweringVariant::NoForwarding,
     )
@@ -147,15 +113,7 @@ pub(super) fn lower_without_private_copy_loops(
     f: &mir::Function,
     e: &mut Emitter,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
-    lower_body_using(
-        p,
-        f,
-        e,
-        None,
-        None,
-        &quotient_reuse::plan(f),
-        LoweringVariant::NoLoops,
-    )
+    lower_body_using(p, f, e, &quotient_reuse::plan(f), LoweringVariant::NoLoops)
 }
 
 #[cfg(test)]
@@ -168,8 +126,6 @@ pub(super) fn lower_without_return_relay(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::plan(f),
         LoweringVariant::NoReturnRelay,
     )
@@ -185,8 +141,6 @@ pub(super) fn lower_with_discarded_call_results(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::plan(f),
         LoweringVariant::KeepDiscardedCallResults,
     )
@@ -196,8 +150,6 @@ fn lower_body_using(
     p: &mir::Project,
     f: &mir::Function,
     e: &mut Emitter,
-    induction: Option<&raw_induction::Plan>,
-    mut emitted: Option<&mut EmittedLayout>,
     quotients: &quotient_reuse::Plan,
     variant: LoweringVariant,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
@@ -217,10 +169,8 @@ fn lower_body_using(
     } else {
         private_array_copy::Plan::default()
     };
-    let frame = Frame::new(f, &p.types, &abi, &private_copies)?;
-    if induction.is_some() && !raw_induction::Plan::storage_available(&frame) {
-        return Err(error(f.span, "no private word for raw address induction"));
-    }
+    let frame = Frame::new(f, &p.types, &abi, &private_copies, &e.noescape)?;
+    let gc_roots = gc::Liveness::new(&p.types, f, &frame)?;
     let function_start = e.offset(f.span)?;
     let mut unwind = vec![PendingUnwindRow {
         offset: 0,
@@ -259,6 +209,10 @@ fn lower_body_using(
         cfa_sp_offset: frame.size,
         return_address: ReturnAddressLocation::StackOffset(frame.ra),
     });
+    // Deferred bodies can make a local live across paths before its declaration runs.
+    for offset in &gc_roots.local_slots {
+        e.store(0, *offset);
+    }
     let capture = |e: &mut Emitter, arg: layout::Argument| match arg {
         layout::Argument::Register(r) => r,
         layout::Argument::Stack(o) => {
@@ -308,9 +262,6 @@ fn lower_body_using(
     }
     let labels: Vec<_> = f.blocks.iter().map(|_| e.label()).collect();
     e.branch(0, labels[f.entry.0 as usize], f.span);
-    if let Some(code) = &mut emitted {
-        code.prologue_end = e.words.len();
-    }
     let private_copy_loops = variant.looped()
         && f.locals.iter().any(|l| {
             matches!(
@@ -328,6 +279,7 @@ fn lower_body_using(
         f,
         e,
         frame,
+        gc_roots,
         labels,
         abi,
         function_start,
@@ -335,7 +287,6 @@ fn lower_body_using(
         ranges: &mut ranges,
         retained: None,
         previous: None,
-        induction: induction.is_some(),
         private_copy_loops,
         return_relay: return_relay.as_ref(),
         emit_return_relay: variant.emit_return_relay(),
@@ -345,11 +296,9 @@ fn lower_body_using(
     let proven_bounds = super::bounds::proven_checks(&p.types, f);
     for b in &f.blocks {
         cx.e.bind(cx.labels[b.id.0 as usize]);
-        let block_start = cx.e.words.len();
         cx.retained = None;
         for i in &b.instructions {
-            if proven_bounds.contains(&i.id) || induction.is_some_and(|plan| plan.omit(&i.results))
-            {
+            if proven_bounds.contains(&i.id) {
                 continue;
             }
             cx.previous = cx.retained.take();
@@ -384,20 +333,9 @@ fn lower_body_using(
                 cx.record_range(start, end, operation, None, i.span);
             }
         }
-        if let Some(plan) = induction {
-            plan.emit_update(cx.e, b.id, &cx.frame);
-        }
-        let term_start = cx.e.words.len();
         let start = cx.e.offset(b.terminator.span)?;
         cx.terminator(&b.terminator)?;
         let end = cx.e.offset(b.terminator.span)?;
-        if let Some(code) = &mut emitted {
-            code.blocks.push(EmittedBlock {
-                start: block_start,
-                terminator: term_start,
-                end: cx.e.words.len(),
-            });
-        }
         let (operation, message) = terminator_operation(&b.terminator);
         cx.record_range(start, end, operation, message, b.terminator.span);
     }
@@ -421,13 +359,13 @@ pub(super) struct Context<'a> {
     pub f: &'a mir::Function,
     pub e: &'a mut Emitter,
     pub frame: Frame,
+    pub gc_roots: gc::Liveness,
     pub labels: Vec<usize>,
     pub abi: layout::AbiPlan,
     pub function_start: u32,
     pub unwind: &'a mut Vec<PendingUnwindRow>,
     pub ranges: &'a mut Vec<PendingDebugRange>,
     pub(super) retained: Option<mir::ValueId>,
-    pub(super) induction: bool,
     previous: Option<mir::ValueId>,
     private_copy_loops: bool,
     pub(super) return_relay: Option<&'a return_relay::Plan>,
@@ -569,8 +507,12 @@ impl Context<'_> {
                 }
             }
             I::AddressOf(p) => {
-                self.place(p, i.span)?;
-                self.e.emit(0, 1, 4, 0, 0);
+                self.reference(p, i.span)?;
+            }
+            I::LocalStorageLive(local) => {
+                if self.frame.promoted.contains(local) {
+                    self.allocate_local(i, *local)?;
+                }
             }
             I::Load { place, .. } => {
                 self.place(place, i.span)?;

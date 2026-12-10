@@ -23,7 +23,7 @@ fn objects(jump: bool) -> Vec<Object> {
     )));
     fs::create_dir_all(&f.0).unwrap();
     fs::write(f.0.join("ond.toml"), "[project]\nname='app'\n").unwrap();
-    fs::write(f.0.join("main.ond"),"package main\nvar G:u32=7\nfunc f()->u32{return G}\nfunc main(){var p=&G;var out=536871168 as u32 as *u32;out[0]=f()+*p;out[1]=p as u32}\nfunc TestOne(){*(536871168 as u32 as *u32)=G+3}\nfunc TestTwo(){*(536871168 as u32 as *u32)=G+1}\n").unwrap();
+    fs::write(f.0.join("main.ond"),"package main\nvar G:u32=7\nfunc f()->u32{return G}\nfunc main(){ unsafe { var p=&G;var out=536871168 as u32 as raw *u32;out[0]=f()+*p;if p==&G { out[1]=7 } } }\nfunc TestOne(){ unsafe { *(536871168 as u32 as raw *u32)=G+3 } }\nfunc TestTwo(){ unsafe { *(536871168 as u32 as raw *u32)=G+1 } }\n").unwrap();
     let compilation = crate::pipeline::compile_project(&f.0).unwrap();
     let (project, packages) = (compilation.mir, compilation.objects);
     let metadata = crate::program::ProgramMetadata::from_mir(&project).unwrap();
@@ -163,7 +163,7 @@ fn bin_03_reset_and_external_loaders_execute_final_addresses() {
     for mode in 0..3 {
         for jump in [false, true] {
             let objects = objects(jump);
-            let (_output, wire, bytes) = linked(&objects, mode);
+            let (output, wire, bytes) = linked(&objects, mode);
             let (mut cpu, mut bus) = machine(&wire, &bytes, mode, None);
             for _ in 0..200000 {
                 cpu.step(&mut bus).unwrap();
@@ -172,7 +172,8 @@ fn bin_03_reset_and_external_loaders_execute_final_addresses() {
                 }
             }
             assert_eq!(bus.read32(OUTPUT).unwrap(), 14, "mode {mode}");
-            let g = bus.read32(OUTPUT + 4).unwrap();
+            assert_eq!(bus.read32(OUTPUT + 4).unwrap(), 7);
+            let g = output.image.symbols["main.G"];
             let bss = wire
                 .sections
                 .iter()
@@ -301,21 +302,21 @@ fn bin_02_fixed_wire_load_states() {
     };
     let w = encode(
         &[
-            1, 1, 2, 84, 0x10000050, 0x10000100, 2, 1, 80, 4, 0x10000050, 4, 4, 4, 0, 0,
+            1, 1, 3, 84, 0x10000050, 0x10000100, 2, 1, 80, 4, 0x10000050, 4, 4, 4, 0, 0,
             0x10000054, 4, 4,
         ],
         &[0, 0, 0, 0xc0],
     );
     let p = encode(
         &[
-            1, 1, 2, 88, 0x10000054, 0x10000100, 2, 1, 84, 4, 0x10000054, 4, 4, 4, 0, 0,
+            1, 1, 3, 88, 0x10000054, 0x10000100, 2, 1, 84, 4, 0x10000054, 4, 4, 4, 0, 0,
             0x10000058, 4, 4,
         ],
         &[0, 0, 0, 0, 0, 0, 0, 0xc0],
     );
     let d = encode(
         &[
-            1, 1, 2, 110, 0x10000068, 0x10000100, 3, 1, 104, 4, 0x10000068, 4, 4, 3, 108, 2,
+            1, 1, 3, 110, 0x10000068, 0x10000100, 3, 1, 104, 4, 0x10000068, 4, 4, 3, 108, 2,
             0x1000006c, 4, 4, 4, 0, 0, 0x10000070, 4, 4,
         ],
         &[0, 0, 0, 0xc0, 0x11, 0x22],

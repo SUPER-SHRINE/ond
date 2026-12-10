@@ -9,45 +9,6 @@ impl Context<'_> {
         signature: &mir::FunctionType,
         arguments: &[mir::ValueId],
     ) -> Result<(), Diagnostic> {
-        use ond_compiler_core::semantic::Intrinsic;
-        match callee {
-            mir::Callee::Intrinsic(
-                op @ (Intrinsic::Alloc(_) | Intrinsic::Free | Intrinsic::New(_)),
-            ) => {
-                use runtime::Helper;
-                let helper = match op {
-                    Intrinsic::New(ty) => {
-                        self.e
-                            .immediate(1, layout::data(&self.p.types, *ty, i.span)?.size);
-                        Helper::New
-                    }
-                    Intrinsic::Alloc(ty) => {
-                        self.load(arguments[0], 1);
-                        let size = layout::data(&self.p.types, *ty, i.span)?.size.max(1);
-                        self.e.immediate(2, size);
-                        self.e.emit(3, 1, 1, 2, 0);
-                        Helper::Alloc
-                    }
-                    _ => {
-                        self.load(arguments[0], 1);
-                        Helper::Free
-                    }
-                };
-                self.e.symbol(2, "__ond_heap_base", i.span)?;
-                if helper == Helper::Free {
-                    self.e.symbol(3, "__ond_heap_cursor", i.span)?;
-                } else {
-                    self.e.symbol(3, "__ond_stack_bottom", i.span)?;
-                    self.e.symbol(4, "__ond_heap_cursor", i.span)?;
-                }
-                self.e.call(&helper.symbol(), i.span)?;
-                if let Some(value) = i.results.first() {
-                    self.e.store(1, self.frame.value(*value));
-                }
-                return Ok(());
-            }
-            mir::Callee::Direct(_) | mir::Callee::Indirect(_) => {}
-        }
         let abi = layout::abi(&self.p.types, signature, i.span)?;
         let copies = self.frame.calls[&i.id].arguments.clone();
         let returns = self.frame.calls[&i.id].returns;
@@ -77,12 +38,15 @@ impl Context<'_> {
             }
         }
         match callee {
-            mir::Callee::Direct(name) => self.e.call(name, i.span)?,
+            mir::Callee::Direct(name) => {
+                self.record_user_safepoint(i)?;
+                self.e.call(name, i.span)?;
+            }
             mir::Callee::Indirect(v) => {
                 self.load(*v, 12);
+                self.record_user_safepoint(i)?;
                 self.e.emit(12, 15, 0, 12, 0);
             }
-            _ => unreachable!(),
         }
         if abi.hidden.is_some() {
             let relay = self.return_relay.filter(|relay| relay.call == i.id);
@@ -178,7 +142,6 @@ impl Context<'_> {
                             self.load_word(*value, 1, 2);
                         }
                         memory::write(self.e, 1, 5, 0, ty);
-                        memory::zero_upper_slot_bytes(self.e, ty);
                     }
                 }
             }

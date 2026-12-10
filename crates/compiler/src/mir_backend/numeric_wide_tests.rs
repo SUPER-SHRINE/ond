@@ -157,7 +157,7 @@ fn wide_numeric_rejections_require_recognized_types() {
 }
 
 #[test]
-fn wide_abi_observes_register_stack_split_and_both_return_paths() {
+fn wide_abi_observes_whole_argument_spill_and_both_return_paths() {
     let image = image("abi");
     let (mut cpu, mut bus, top) = machine(&image);
     let split = image.symbols["main.split"];
@@ -170,12 +170,13 @@ fn wide_abi_observes_register_stack_split_and_both_return_paths() {
         let pc = cpu.pc();
         if pc == split {
             assert_eq!(
-                (1..=6).map(|r| cpu.reg(r)).collect::<Vec<_>>(),
-                [1, 2, 3, 4, 5, 0x55667788]
+                (1..=5).map(|r| cpu.reg(r)).collect::<Vec<_>>(),
+                [1, 2, 3, 4, 5]
             );
             let cfa = cpu.reg(14);
-            assert_eq!(bus.read32(cfa).unwrap(), 0x11223344);
-            assert_eq!(bus.read32(cfa + 4).unwrap(), 9);
+            assert_eq!(bus.read32(cfa).unwrap(), 0x55667788);
+            assert_eq!(bus.read32(cfa + 4).unwrap(), 0x11223344);
+            assert_eq!(bus.read32(cfa + 8).unwrap(), 9);
             split_return = Some(cpu.reg(15));
             seen[0] = true;
         } else if split_return == Some(pc) {
@@ -240,29 +241,26 @@ fn f32_chain_kagura_instruction_budget() {
 }
 
 fn binary_vectors(ty: &str, op: &str, vectors: &[(u64, u64)], expected: impl Fn(u64, u64) -> u64) {
-    const INPUT: u32 = 0x2000_0000;
-    let input_b = INPUT + 8;
     let source = format!(
-        "package main\nfunc main() {{ var a = *({INPUT} as u32 as *{ty}); var b = *({input_b} as u32 as *{ty}); *({OUTPUT} as u32 as *{ty}) = a {op} b }}"
+        "package main\nvar InputA: {ty}\nvar InputB: {ty}\nvar Output: {ty}\nfunc main() {{ Output = InputA {op} InputB }}"
     );
     let fixture = Fixture::new(&source);
     let image = compile_image(&fixture.0).unwrap();
     for &(a, b) in vectors {
         let (mut cpu, mut bus, _) = machine(&image);
-        bus.map_device(OUTPUT + 4, 4, ram::Ram::new(4)).unwrap();
-        bus.map_device(INPUT, 16, ram::Ram::new(16)).unwrap();
-        for (offset, bits) in [(0, a), (8, b)] {
-            bus.write32(INPUT + offset, bits as u32).unwrap();
-            bus.write32(INPUT + offset + 4, (bits >> 32) as u32)
-                .unwrap();
+        for (symbol, bits) in [("main.InputA", a), ("main.InputB", b)] {
+            let address = image.symbols[symbol];
+            bus.write32(address, bits as u32).unwrap();
+            bus.write32(address + 4, (bits >> 32) as u32).unwrap();
         }
         let finished = (0..STEP_LIMIT).any(|_| {
             cpu.step(&mut bus).unwrap();
             bus.read32(EXIT).unwrap() != 0xdeadbeef
         });
         assert!(finished, "{ty} {a:x} {op} {b:x}");
-        let actual = u64::from(bus.read32(OUTPUT).unwrap())
-            | (u64::from(bus.read32(OUTPUT + 4).unwrap()) << 32);
+        let address = image.symbols["main.Output"];
+        let actual = u64::from(bus.read32(address).unwrap())
+            | (u64::from(bus.read32(address + 4).unwrap()) << 32);
         assert_eq!(actual, expected(a, b), "{ty} {a:016x} {op} {b:016x}");
     }
 }
@@ -348,16 +346,15 @@ fn wide_fixed_cpu_multiply_divide_and_remainder_match_exact_values() {
 #[test]
 fn wide_casts_to_binary32_round_once_in_constants_and_at_runtime() {
     super::tests::run(
-        r#"func bits(value:f32)->u32 { return *((&value) as u32 as *u32) }
-func fixed(raw:u64)->q32 { return *((&raw) as u32 as *q32) }
+        r#"func bits(value:f32)->u32 { var b:u32; unsafe { asm (r1 <- value, r2 -> b) { ADD r2,r1,r0,0 } }; return b }
 const FromInt:f32 = (9223372586610589697 as u64) as f32
 const FromFixed:f32 = (1073741888.00000000023283064365386962890625 as q32) as f32
-func check(a:u64,b:u64)->u32 {
+func check(a:u64,b:q32)->u32 {
     if bits(FromInt) != 0x5f000001 || bits(a as f32) != 0x5f000001 { return 0 }
-    if bits(FromFixed) != 0x4e800001 || bits(fixed(b) as f32) != 0x4e800001 { return 0 }
+    if bits(FromFixed) != 0x4e800001 || bits(b as f32) != 0x4e800001 { return 0 }
     return 1
 }"#,
-        "check(9223372586610589697,4611686293305294849)",
+        "check(9223372586610589697,1073741888.00000000023283064365386962890625)",
         1,
     );
 }

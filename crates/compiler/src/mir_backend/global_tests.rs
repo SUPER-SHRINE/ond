@@ -110,12 +110,12 @@ fn global_objects_use_checked_natural_bss_layout_and_abs32_relocations() {
 #[test]
 fn string_literals_and_aggregate_constants_have_stable_rodata_addresses() {
     run(
-        "func text()->*u8{return &\"abc\"[0]}\nfunc calc()->u32{var p=text();return p[0] as u32*10000+p[1] as u32*100+p[2] as u32}",
+        "const Text = \"abc\"\nfunc text()->*[3]u8{return &Text}\nfunc calc()->u32{var p=text();return p[0] as u32*10000+p[1] as u32*100+p[2] as u32}",
         "calc()",
         979899,
     );
     run(
-        "const Data=[3]u16{10,20,30}\nfunc data()->*u16{return &Data[0]}\nfunc calc()->u32{var p=data();return Data[1] as u32+p[2] as u32}",
+        "const Data=[3]u16{10,20,30}\nfunc data()->*[3]u16{return &Data}\nfunc calc()->u32{var p=data();return Data[1] as u32+p[2] as u32}",
         "calc()",
         50,
     );
@@ -155,9 +155,9 @@ fn string_literals_and_aggregate_constants_have_stable_rodata_addresses() {
 fn source_location_builtins_use_shared_logical_paths_and_one_based_lines() {
     run("func line()->u32{\nreturn thisLine()\n}", "line()", 3);
     run(
-        "func file()->*u8{return thisFile()}\nfunc calc()->u32{var p=file();return p[0] as u32*10000+p[4] as u32*100+p[8] as u32}",
+        "func file()->*u8{return thisFile()}\nfunc calc()->u32{var p=file();return (*p) as u32}",
         "calc()",
-        1_094_600,
+        u32::from(b'm'),
     );
 
     let fixture = Fixture::new(
@@ -232,7 +232,7 @@ fn null_terminated_literal_storage_shares_exact_and_suffix_values() {
 #[test]
 fn exported_aggregate_constant_address_links_across_packages() {
     let fixture = Fixture::new(
-        "package main\nimport \"test/shared\"\nfunc main(){var p=&shared.Data[0];*(4294934608 as u32 as *u32) = p[0] as u32+p[1] as u32}",
+        "package main\nimport \"test/shared\"\nfunc main(){ unsafe { var p=&shared.Data;*(4294934608 as raw *u32) = p[0] as u32+p[1] as u32 } }",
     );
     fs::create_dir(fixture.0.join("shared")).unwrap();
     fs::write(

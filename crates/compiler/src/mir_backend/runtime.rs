@@ -38,12 +38,10 @@ pub enum Helper {
     URem,
     IDiv,
     IRem,
-    Alloc,
-    Free,
-    New,
+    GcAlloc,
 }
 impl Helper {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 30] = [
         Self::F32Add,
         Self::F32Sub,
         Self::F32Mul,
@@ -73,9 +71,7 @@ impl Helper {
         Self::URem,
         Self::IDiv,
         Self::IRem,
-        Self::Alloc,
-        Self::Free,
-        Self::New,
+        Self::GcAlloc,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -108,9 +104,7 @@ impl Helper {
             Self::URem => "__ond_urem",
             Self::IDiv => "__ond_idiv",
             Self::IRem => "__ond_irem",
-            Self::Alloc => "__ond_alloc",
-            Self::Free => "__ond_free",
-            Self::New => "__ond_new",
+            Self::GcAlloc => "__ond_gc_alloc",
         }
     }
     /// Reserved linker symbol, not an Ond source-language name.
@@ -146,16 +140,10 @@ impl Helper {
                     returns: vec![T::U32],
                 };
             }
-            Self::Alloc | Self::New => {
+            Self::GcAlloc => {
                 return mir::FunctionType {
-                    parameters: vec![T::U32; 4],
+                    parameters: vec![T::U32; 6],
                     returns: vec![T::U32],
-                };
-            }
-            Self::Free => {
-                return mir::FunctionType {
-                    parameters: vec![T::U32; 3],
-                    returns: vec![],
                 };
             }
             _ => {}

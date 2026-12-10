@@ -42,13 +42,13 @@ EXPRESSIONは通常の二項演算なら`a OP b`、unary+なら`+a`、unary-な�
 RESULTは比較演算の場合、次のsource断片で置換する。
 
 ```ond
-var r:u32;if EXPRESSION{r=1};*(536871168 as u32 as *u32) = r
+var r:u32;if EXPRESSION{r=1};*(536871168 as raw *u32) = r
 ```
 
 それ以外のRESULTは次のsource断片とする。
 
 ```ond
-*(536871168 as u32 as *u32) = (EXPRESSION) as u32
+*(536871168 as raw *u32) = (EXPRESSION) as u32
 ```
 
 `main.ond`は次のtemplateのS、R、RESULTを上記の規則で置換し、EXPRESSION内のT、OPも置換して構成する。\
@@ -56,7 +56,7 @@ var r:u32;if EXPRESSION{r=1};*(536871168 as u32 as *u32) = r
 
 ```ond
 package main
-func main(){var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as *u32;var pointerB = addressB as *u32;var a=(*pointerA) as S;var b=(*pointerB) as R;RESULT}
+func main(){unsafe{var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as raw *u32;var pointerB = addressB as raw *u32;var a=(*pointerA) as S;var b=(*pointerB) as R;RESULT}}
 ```
 
 | Case ID | 要件 | 演算対象型/cast先型 | aのsource型 | 演算 | a | b | 仕様由来の期待word/停止 |

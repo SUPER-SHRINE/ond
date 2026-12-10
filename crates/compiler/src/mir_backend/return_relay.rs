@@ -14,7 +14,6 @@ struct Field {
     first: u8,
     scalar: layout::ScalarLayout,
     elements: u32,
-    direct: bool,
 }
 
 impl Plan {
@@ -45,9 +44,9 @@ impl Plan {
         // offset, r4/r5 hold ABI addresses, and stack accesses can use r13.
         let mut first = 1;
         for (&ty, &offset) in f.returns.iter().zip(&abi.return_offsets) {
-            let (element, elements, direct) = match p.types.underlying_kind(ty)? {
-                TypeKind::Array { length, element } if *length != 0 => (*element, *length, false),
-                _ => (ty, 1, true),
+            let (element, elements) = match p.types.underlying_kind(ty)? {
+                TypeKind::Array { length, element } if *length != 0 => (*element, *length),
+                _ => (ty, 1),
             };
             let scalar = relay_scalar(&p.types, element, call.span)?;
             let registers = elements.checked_mul(scalar.size.div_ceil(4))?;
@@ -59,7 +58,6 @@ impl Plan {
                 first,
                 scalar,
                 elements,
-                direct,
             });
             first += registers as u8;
         }
@@ -110,9 +108,6 @@ impl Plan {
             e.emit(0, 5, 5, 3, 0);
             for n in 0..field.elements {
                 memory::write(e, field.register(n), 5, n * field.scalar.size, field.scalar);
-            }
-            if field.direct {
-                memory::zero_upper_slot_bytes(e, field.scalar);
             }
         }
     }

@@ -17,7 +17,7 @@ fn array_layout_limit_accepts_the_boundary_and_zero_sizes() {
         ("[4294967295]u8", u32::MAX),
         ("[2147483647]u16", u32::MAX - 1),
         ("[1073741823]u32", u32::MAX - 3),
-        ("[1073741823]*u8", u32::MAX - 3),
+        ("[536870911]*u8", u32::MAX - 7),
         ("[1073741823]func()", u32::MAX - 3),
         ("[536870911]Element", u32::MAX - 7),
         ("[0]u32", 0),
@@ -49,14 +49,13 @@ fn array_layout_limit_applies_to_all_resolved_type_positions() {
         "const Unused = len([1073741824]u32{})",
         "const Unused = sizeof([1073741824]u32)",
         "const Unused = alignof([1073741824]u32)",
-        "func unused() { var items = new([1073741824]u32) }",
-        "func unused() { var items = alloc[[1073741824]u32](1 as u32) }",
+        "func unused() { var items = &[1073741824]u32{} }",
         "type Word u32\ntype Unused [1073741824]Word",
         "type Alias [1073741824]u32\ntype Unused Alias",
         "type Unused [2][2147483648]u8",
         "type Unused [0][1073741824]u32",
         "type Element struct { First:u32; Second:u32 }\ntype Unused [536870912]Element",
-        "type Unused [1073741824]*u8",
+        "type Unused [536870912]*u8",
         "type Unused [1073741824]func()",
     ] {
         let source = format!("package main\n{declaration}\nfunc main() {{}}\n");
@@ -102,15 +101,15 @@ fn inferred_arrays_obey_the_same_layout_limit() {
 #[test]
 fn recursive_pointer_elements_are_checked_after_resolution() {
     compile(
-        "package main\ntype Node struct { children: *[1073741823]Node }\nfunc main() {}\n",
+        "package main\ntype Node struct { children: *[536870911]Node }\nfunc main() {}\n",
         None,
     )
     .unwrap();
     crate::test_support::reject(
-        "package main\ntype Node struct { children: *[1073741824]Node }\nfunc main() {}\n",
+        "package main\ntype Node struct { children: *[536870912]Node }\nfunc main() {}\n",
         None,
         "array layout overflow",
-        "[1073741824]Node",
+        "[536870912]Node",
     );
     crate::test_support::reject(
         "package main\ntype Cycle [1]Cycle\nfunc main() {}\n",

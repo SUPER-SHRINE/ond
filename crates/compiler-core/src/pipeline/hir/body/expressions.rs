@@ -201,14 +201,6 @@ impl BodyLowerer<'_> {
             }
             ast::Expr::Unary { op, expr, .. } => {
                 if matches!(op, ast::UnaryOp::AddrOf | ast::UnaryOp::Deref) {
-                    if *op == ast::UnaryOp::AddrOf
-                        && matches!(expr.as_ref(), ast::Expr::Composite { .. })
-                    {
-                        return self.fail(
-                            expr.span(),
-                            "`&T{...}` is not supported; composite literals are not addressable",
-                        );
-                    }
                     let value = self.lower_expr(expr, None)?;
                     let result = if *op == ast::UnaryOp::AddrOf {
                         if self.is_raw_place(&value) {
@@ -217,7 +209,9 @@ impl BodyLowerer<'_> {
                                 "cannot take the address of a raw pointer place",
                             );
                         }
-                        if !self.addressable(&value) {
+                        if !self.addressable(&value)
+                            && !matches!(expr.as_ref(), ast::Expr::Composite { .. })
+                        {
                             return self.fail(
                                 expr.span(),
                                 "address-of requires an addressable expression",
@@ -524,8 +518,6 @@ impl BodyLowerer<'_> {
                 if raw_conversion {
                     self.require_unsafe(expr.span())?;
                 }
-                let source = self.types.underlying_kind(value.ty);
-                let destination = self.types.underlying_kind(ty);
                 let numeric_source = self.types.is_numeric(value.ty);
                 let numeric_destination = self.types.is_numeric(ty);
                 let valid = if raw_conversion {
@@ -533,10 +525,6 @@ impl BodyLowerer<'_> {
                 } else {
                     self.types.underlying_id(value.ty) == self.types.underlying_id(ty)
                         || (numeric_source && numeric_destination)
-                        || (self.types.is_integer(value.ty)
-                            && matches!(destination, Some(TypeKind::Pointer(_))))
-                        || (matches!(source, Some(TypeKind::Pointer(_)))
-                            && self.types.is_integer(ty))
                 };
                 if !valid {
                     return self.fail(expr.span(), "invalid explicit type conversion");
@@ -634,19 +622,12 @@ impl BodyLowerer<'_> {
                 }
                 (hir::ExprKind::Call(Box::new(call)), ty)
             }
-            ast::Expr::AllocType { .. } => {
-                return self.fail(expr.span(), "alloc requires a call");
-            }
             ast::Expr::Index { base, index, span } => {
                 let value = self.lower_index(base, index, *span)?;
                 return self.constant_use(value, expected, *span);
             }
             ast::Expr::Composite { ty, elements, span } => {
                 let value = self.lower_composite(ty, elements, *span)?;
-                return self.constant_use(value, expected, *span);
-            }
-            ast::Expr::New { ty, span } => {
-                let value = self.lower_new(ty, *span)?;
                 return self.constant_use(value, expected, *span);
             }
         };

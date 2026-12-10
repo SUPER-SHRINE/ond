@@ -47,16 +47,13 @@
 
 ```ond
 func process() -> i32 {
-    var first = alloc[u8](32)
+    var phase: u32 = 1
     defer {
-        free(first)
+        report(phase)
     }
 
     if needExtra() {
-        var extra = alloc[u8](64)
-        defer {
-            free(extra)
-        }
+        phase = 2
     }
 
     return 0

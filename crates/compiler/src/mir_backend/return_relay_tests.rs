@@ -24,11 +24,12 @@ fn image(frontend: &Compilation, stack_size: u32, relay: bool) -> LinkedOutput {
             .map(|package| package.logical_path.clone())
             .collect(),
         Some((&frontend.loaded.sources, &paths)),
-        |project, globals, function, emitter| {
+        &Default::default(),
+        |project, function, emitter| {
             if !relay && function.name == RELAY {
                 function::lower_without_return_relay(project, function, emitter)
             } else {
-                raw_induction::lower(project, globals, function, emitter)
+                function::lower(project, function, emitter)
             }
         },
     )
@@ -86,7 +87,14 @@ fn layout(frontend: &Compilation) -> RelayFrame {
         f.span,
     )
     .unwrap();
-    let frame = Frame::new(f, &p.types, &abi, &private_array_copy::Plan::default()).unwrap();
+    let frame = Frame::new(
+        f,
+        &p.types,
+        &abi,
+        &private_array_copy::Plan::default(),
+        &Default::default(),
+    )
+    .unwrap();
     let returns = frame.calls[&call.id].returns;
     let size = layout::abi(&p.types, signature, call.span)
         .unwrap()
@@ -138,8 +146,14 @@ struct Run {
 fn run(linked: &LinkedOutput, layout: &RelayFrame, input: &[u32], return_line: u32) -> Run {
     let (mut cpu, mut bus, top) = tests::machine(&linked.image);
     bus.map_device(INPUT, 8, ram::Ram::new(8)).unwrap();
+    let input_address = linked
+        .image
+        .symbols
+        .get("main.WideInput")
+        .copied()
+        .unwrap_or(INPUT);
     for (n, bits) in input.iter().enumerate() {
-        bus.write32(INPUT + n as u32 * 4, *bits).unwrap();
+        bus.write32(input_address + n as u32 * 4, *bits).unwrap();
     }
     let f = relay(linked);
     let mut result = Run {
@@ -391,10 +405,10 @@ func child(x:u8,y:bool) -> (Tiny,bool) { return Tiny{x},y }
 func relay(x:u8,y:bool) -> (Tiny,bool) {
     return child(x,y)
 }",
-            "167,*(536870912 as u32 as *bool)",
+            "167,*(536870912 as raw *bool)",
             &[0x80][..],
             vec![(0, 1, 167), (1, 1, 1)],
-            2..5,
+            0..0,
         ),
         (
             "func child(x:u8,y:u16) -> ([1]u8,u16) { return [1]u8{x},y }
@@ -404,14 +418,14 @@ func relay(x:u8,y:u16) -> ([1]u8,u16) {
             "167,57072",
             &[],
             vec![(0, 1, 167), (2, 2, 57072)],
-            4..6,
+            0..0,
         ),
         (
             "func child(x:f32,y:f32) -> [2]f32 { return [2]f32{x,y} }
 func relay(x:f32,y:f32) -> [2]f32 {
     return child(x,y)
 }",
-            "*(536870912 as u32 as *f32),*(536870916 as u32 as *f32)",
+            "*(536870912 as raw *f32),*(536870916 as raw *f32)",
             &[0x7fc1_2345, 0x8000_0000],
             vec![(0, 4, 0x7fc1_2345), (4, 4, 0x8000_0000)],
             0..0,
@@ -421,7 +435,7 @@ func relay(x:f32,y:f32) -> [2]f32 {
 func relay(x:f64) -> [1]f64 {
     return child(x)
 }",
-            "*(536870912 as u32 as *f64)",
+            "WideInput",
             &[0x5678_abcd, 0x7ff8_1234],
             vec![(0, 4, 0x5678_abcd), (4, 4, 0x7ff8_1234)],
             0..0,
@@ -433,8 +447,13 @@ func relay(x:f64) -> [1]f64 {
         } else {
             "package main\n\n"
         };
+        let global = if arguments == "WideInput" {
+            "\nvar WideInput:f64"
+        } else {
+            ""
+        };
         let fixture = Fixture::new(&format!(
-            "{prefix}{declarations}\nfunc main() {{ relay({arguments}) }}"
+            "{prefix}{declarations}{global}\nfunc main() {{ unsafe {{ relay({arguments}) }} }}"
         ));
         let frontend = ond_compiler_core::compile_project(&fixture.0)
             .unwrap_or_else(|error| panic!("{declarations}: {error:?}"));

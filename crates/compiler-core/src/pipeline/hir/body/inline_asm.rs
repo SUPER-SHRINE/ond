@@ -26,7 +26,7 @@ impl BodyLowerer<'_> {
             if !inline_asm::scalar(self.types, value.ty) {
                 self.recovered_diagnostics.push(crate::Diagnostic::error(
                     binding.value.span(),
-                    "asm binding requires a scalar type, not an aggregate",
+                    "asm binding requires a single-word ABI value",
                 ));
                 valid = false;
             }

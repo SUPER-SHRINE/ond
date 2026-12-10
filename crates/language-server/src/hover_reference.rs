@@ -858,7 +858,6 @@ fn find_in_expr<'a>(
                     .find_map(|arg| find_in_expr(arg, offset, function))
             })
         }
-        ast::Expr::AllocType { ty, .. } => find_in_type(ty, offset, function),
         ast::Expr::Index { base, index, .. } => {
             find_in_expr(base, offset, function).or_else(|| find_in_expr(index, offset, function))
         }
@@ -884,7 +883,6 @@ fn find_in_expr<'a>(
                 })
             })
         }
-        ast::Expr::New { ty, .. } => find_in_type(ty, offset, function),
         ast::Expr::LayoutQuery { ty, .. } => find_in_type(ty, offset, function),
         ast::Expr::Literal(_) => None,
     }
@@ -1003,12 +1001,23 @@ fn resolve_expr_type(
         ast::Expr::Index { base, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
                 ast::Type::Array { element, .. } => Some(*element),
-                ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => Some(*inner),
+                ast::Type::RawPointer(inner, _) => Some(*inner),
+                ast::Type::Pointer(inner, _) => match *inner {
+                    ast::Type::Array { element, .. } => Some(*element),
+                    _ => None,
+                },
                 _ => None,
             }
         }
         ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
-        ast::Expr::New { ty, span } => Some(ast::Type::Pointer(Box::new(ty.clone()), *span)),
+        ast::Expr::Unary {
+            op: ast::UnaryOp::AddrOf,
+            expr,
+            span,
+        } => {
+            let ty = resolve_expr_type(project, package, file, function, expr, limit)?;
+            Some(ast::Type::Pointer(Box::new(ty), *span))
+        }
         ast::Expr::Call { callee, .. } => {
             call_result_type(project, package, file, function, callee, limit)
         }
@@ -1024,9 +1033,6 @@ fn call_result_type(
     callee: &ast::Expr,
     limit: usize,
 ) -> Option<ast::Type> {
-    if let ast::Expr::AllocType { ty, span } = callee {
-        return Some(ast::Type::Pointer(Box::new(ty.clone()), *span));
-    }
     let ast::Expr::Name(path) = callee else {
         return None;
     };
@@ -1355,7 +1361,14 @@ fn declared_type(
 fn known_expr_type(expr: &ast::Expr, locals: &VisibleLocals) -> Option<ast::Type> {
     match expr {
         ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
-        ast::Expr::New { ty, span } => Some(ast::Type::Pointer(Box::new(ty.clone()), *span)),
+        ast::Expr::Unary {
+            op: ast::UnaryOp::AddrOf,
+            expr,
+            span,
+        } => Some(ast::Type::Pointer(
+            Box::new(known_expr_type(expr, locals)?),
+            *span,
+        )),
         ast::Expr::Name(path) if path.segments.len() == 1 => locals
             .get(&path.segments[0].name)
             .and_then(|binding| binding.ty.clone()),

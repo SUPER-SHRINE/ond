@@ -480,7 +480,8 @@ fn executed_numeric_faults_match_the_linked_debug_operation() {
 
 #[test]
 fn fault01_raw_unaligned_reports_load_instruction_pc() {
-    let source = "package main\nfunc main(){var p=536870913 as u32 as *u32;_=*p}\n";
+    let source =
+        "package main\nfunc main(){ unsafe { var p=536870913 as u32 as raw *u32;_=*p } }\n";
     let fixture = Fixture::new(source);
     let compilation = crate::pipeline::compile_project(&fixture.0).unwrap();
     let startup = crate::program::program_startup(

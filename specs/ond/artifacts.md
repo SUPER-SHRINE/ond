@@ -6,11 +6,13 @@
 
 本書と[debug](./debug-metadata/v1.md)の公開JSONは、BOMのないUTF-8で表す。\
 読出し時にはJSONの値間の空白を許可し、文字列はUnicode scalar列として解釈する。\
-すべてのobjectは表で定義したfield集合だけを持つ閉schemaとし、未知fieldと重複keyはerrorとなる。\
+読出し対象の版に定義されたobjectは表で定めたfield集合だけを持つ閉schemaとし、未知fieldと重複keyはerrorとなる。\
+未対応版のescape summaryの読出しには[summaryの版識別](#escape-summary)を適用する。\
 keyの同一性はescapeをdecodeしたstringで比較し、Unicode正規化は行わない。\
 `map<string,T>`は任意の相異なるstring keyからTへのobjectであり、mapの値にもTのschemaを適用する。
 
-各fieldは必須であり、型に`null`を含むfieldは明示的なnullまたは指定型の値を持つ。\
+各fieldは表の必須・省略可の条件に従う。\
+表に省略可の記載がないfieldは必須とし、型に`null`を含む必須fieldは明示的なnullまたは指定型の値を持つ。\
 配列の長さは指定がある場合その長さに一致し、tuple `(A,B)`は長さ2のJSON array `[A,B]`で表す。
 
 | 値型 | JSON表現・成立条件 |
@@ -118,8 +120,8 @@ cache再利用は[cache契約](./build/cache.md)に従う。
 | --- | --- | --- | --- |
 | language | sourceの構文・型・意味 | Ond v1 | [language v1](./language/v1/README.md)の入力と規則に適用 |
 | target profile | machine/layout/runtime | `kagura-v1` | languageのtarget委譲を具体化 |
-| ABI | call/register/引数・戻り値 | `ond-kagura-v2` | `kagura-v1`に適用 |
-| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `9`, target `kagura-v1`, abi `ond-kagura-v2` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
+| ABI | call/register/引数・戻り値 | `ond-kagura-v3` | `kagura-v1`に適用 |
+| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `10`, target `kagura-v1`, abi `ond-kagura-v3` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
 | compiler_id | artifact生成元とcache再利用の識別 | 実行executable全体のSHA-256 | CLI linkはmanifest、全artifact、実行linkerの同一値を要求 |
 
 language版、target版、ABI版は対応する規範文書の適用対象を識別する。\
@@ -141,6 +143,8 @@ fieldの名前と意味を次の表で定義する。
 | PackageArtifact | `dependencies: map<string,string>` | 直接依存package pathからbuild_idへの対応 |
 | PackageArtifact | `imports: string[]`, `initializer: string or null` | source順のimport path、global初期化関数symbol |
 | PackageArtifact | `interface: Interface`, `object: Object`, `debug: DebugObject` | 公開interface、Object、link前debug情報 |
+| PackageArtifact | `escape_summary: EscapeSummary or null`（省略可） | managed reference引数のescape情報 |
+| EscapeSummary（version 1） | `version: u32`、`noescape: map<string,u32[]>` | 独立したsummary版と関数symbolから引数index列への対応 |
 | CompilationManifest | `contract: Contract`, `compiler_id: string` | 外層契約と生成元 |
 | CompilationManifest | `packages: ArtifactRef[]`, `program: ProgramMetadata` | 決定的なObject入力順のartifact列、実行計画 |
 | ArtifactRef | `package: string`, `build_id: string`, `path: string`, `content_hash: string` | package path、内容識別、artifact file path、file bytesのSHA-256 |
@@ -149,6 +153,20 @@ fieldの名前と意味を次の表で定義する。
 Object入力順とinitializer実行順は別の列として保持する。\
 PackageArtifactとinterfaceのpackageは一致し、型参照、public名、nominal名、method名/symbol、aggregate indexの整合性を読出時に検査する。\
 build_idとcache keyの生成は[cache契約](./build/cache.md)、debug schemaは[debug metadata](./debug-metadata/v1.md)に従う。
+
+### Escape summary
+<!-- ond-spec-id: artifacts/escape-summary -->
+
+`escape_summary`は[成果物の外層契約](#版識別と互換条件)を満たすPackageArtifactに記録し、summary自身の`version`を判定する。\
+version `1`のobjectは`version`と`noescape`の両fieldを必須とする。\
+`noescape`の各keyはそのpackageが定義する関数の空でないObject symbol名とし、値は呼出し中だけ借用できるmanaged reference型parameterのindexを重複なく昇順に並べた列とする。\
+indexは宣言された引数列の先頭から0で数え、methodやoperatorのreceiverがある場合はreceiverをindex 0に置く。\
+列にあるparameterから到達するstorageへの参照は、その呼出しの完了後までcalleeに保持されない。
+
+未対応版のsummaryは`version`に`u32`を持つJSON objectとして受理し、そのほかのfieldを読み飛ばす。\
+compilerは対応版のsummaryからborrow情報を得る。\
+summaryが省略・null・未対応版である場合と、対応するsymbolまたはparameter indexが記録されていない場合には、その引数がescapeし得るものとしてplacementを決める。\
+保存したsummaryのbytesには[PackageArtifact全体のcontent_hash](./build/cache.md#公開識別子)を適用する。
 
 ## Manifest読出しと参照整合
 <!-- ond-spec-id: artifacts/manifest-validation -->
@@ -206,6 +224,7 @@ CLIが生成するstartupのentryは`__ond.entry`、heap境界は`__ond_heap_bas
 | startup | `__ond.entry`、`__ond_heap_cursor`、`__ond_heap_base_slot`、`__ond_stack_bottom_slot` |
 | heap/stack境界 | LinkPlan.heap_base_symbol、LinkPlan.stack_bottom_symbol |
 | runtime helper | U+0001に`ond.runtime.`を続けたprefix（JSON表記`"\u0001ond.runtime."`） |
+| [GC metadataと初期状態](./targets/kagura-v1/gc.md) | linker用symbolはJSON表記`"\u0001ond.gc.directory"`、`"\u0001ond.gc.state"`、`"\u0001ond.gc.stack_top"`。compiler用symbolはprefix `"\u0001ond.gc.table."`、`"\u0001ond.gc.type."`、`"\u0001ond.gc.site."`を持つ名前 |
 
 表の名前の定義者は対応する生成者とし、source/package ObjectはImported symbolとrelocationで参照できる。\
 未知helperへの参照は通常の未解決symbolのlink errorとなる。
@@ -225,7 +244,8 @@ LinkPlanとLinkedImageは配置入力と解決済みlink結果を記述する論
 | LinkedImage | `entry_point: u32`, `ram_size: u32`, `stack_size: u32`, `sections: LinkedSection[]` | entry address、容量、配置済みsection列 |
 | LinkedImage | `heap_base: u32`, `stack_bottom: u32`, `stack_top: u32`, `symbols: map<string,u32>` | runtime境界と下記の公開symbol address |
 
-LinkedImage.symbolsは全入力ObjectのExported定義とLinkPlanの合成heap/stack境界だけのmapとする。\
+LinkedImage.symbolsは全入力ObjectのExported定義とLinkPlanの合成heap/stack境界のmapとする。\
+[GC directory](./targets/kagura-v1/gc.md#ディレクトリとpackage-table)を生成した場合は、linkerが設定したGCのExported定義と`STACK_TOP`の予約symbolも収録する。\
 同名LocalのObject間共存と解決は[linking](./linking.md#symbol解決と配置)に従う。\
 startup/runtime symbolもExportedなら同じ規則で収録する。\
 LinkedImageはruntime addressとpatch済みbytesを表す。\
@@ -234,7 +254,7 @@ LinkedImageはruntime addressとpatch済みbytesを表す。\
 ## 実行可能バイナリ
 <!-- ond-spec-id: artifacts/executable-binary-draft -->
 
-本節は、Ond Language v1、target profile `kagura-v1`、ABI `ond-kagura-v2`のbuildを表す実行可能バイナリを定義する。\
+本節は、Ond Language v1、target profile `kagura-v1`、ABI `ond-kagura-v3`のbuildを表す実行可能バイナリを定義する。\
 永続的な配置・起動・終了設定は、projectの[compileとlink設定](./build/packages.md#compileとlink設定)に従う。
 
 中間成果物`.ondpkg`と`.ondbuild`は[PackageArtifactとCompilationManifest](#packageartifactとcompilationmanifest)のJSON wire形式に従う。\
@@ -257,7 +277,7 @@ magic以外の全fieldはlittle-endianのu32とし、offsetとsizeの単位はby
 | 0 | magic | ASCIIの`ONDX`を表す4 byte `4f 4e 44 58` |
 | 4 | version | `1` |
 | 8 | target | `1` = `kagura-v1` |
-| 12 | abi | `2` = `ond-kagura-v2` |
+| 12 | abi | `3` = `ond-kagura-v3` |
 | 16 | image_size | 固定ヘッダから最後のセクションデータ末尾までの標準実行バイナリ全長 |
 | 20 | entry_address | ロード完了後に制御を渡すruntime entryの絶対address |
 | 24 | initial_sp | entryへ制御を渡す際のstack pointer値 |
@@ -287,6 +307,7 @@ magic以外の全fieldはlittle-endianのu32とし、offsetとsizeの単位はby
 | Bss | `file_offset = 0`、`file_size = 0` |
 | 格納byte列が空のData | `file_offset = 0` |
 | entry_address | 4-byte alignedで、Textの実行時範囲内の命令先頭 |
+| initial_sp | 0より大きく、4-byte aligned |
 | 格納範囲 | 固定ヘッダ・セクション表と分離し、互いに重ならず、image_size以内 |
 | 実行時範囲 | 互いに重ならず、[配置先領域](#配置容量と出力範囲)以内 |
 
@@ -346,7 +367,8 @@ externalの保存元とその読出し方法は外部loaderが管理し、保存
 標準実行バイナリ先頭のROM addressを`B`とし、Text・Rodataの`memory_address = B + file_offset`を要求する。\
 externalでは標準実行バイナリ全体を`link.rom.base`から配置する前提でlinkし、`B = link.rom.base`とする。\
 selfでは前置起動処理を含む出力全体をROM base 0から配置するため、`B`は前置起動処理の格納長に一致する。\
-Data・BssのRAM配置は[Objectの結合順とalignment](./linking.md#symbol解決と配置)に従う。
+ROMを指定した場合はRAM上の配置を`max(link.ram.base, 4)`以上のaddressから始め、Data・Bssは[Objectの結合順とalignment](./linking.md#symbol解決と配置)に従って配置する。\
+RAM baseが0の場合、最低の1 wordを予約し、storageのbase address 0を[managed referenceのnil表現](./targets/kagura-v1/machine.md#5-data-layout)に用いる。
 
 `link.rom`を省略したexternalは、固定ヘッダを含む標準実行バイナリ全体を`link.ram.base`から同じ順序でRAMへコピーする前提でlinkする。\
 `file_size > 0`の全セクションは`memory_address = link.ram.base + file_offset`を満たす。\
@@ -356,8 +378,8 @@ Dataのzero末尾、格納byte列が空のData、Bssは、コピー範囲の末�
 ファイル内のセクション配置は、このコピー範囲とzero初期化範囲の分離、および[セクションの成立条件](#標準実行バイナリ)を満たす。
 
 `RAM_END = link.ram.base + link.ram.size`、`STACK_TOP = RAM_END`、`initial_sp = STACK_TOP`、`STACK_BOTTOM = STACK_TOP - link.stack-size`とする。\
-RAM baseとstack-sizeは4-byte aligned、RAM_ENDは8-byte alignedで、`0 < link.stack-size < link.ram.size`を要求する。\
-heap_baseはRAM baseとRAM上の全セクション末尾の最大値を4-byte alignedへ切り上げたaddressとし、ROM省略時はコピー範囲の末尾も最大値の候補に含める。\
+RAM base、RAM_END、stack-sizeの成立条件は[LinkPlanの配置契約](./linking.md#symbol解決と配置)に従う。\
+heap_baseはRAM上の配置開始下限とRAM上の全セクション末尾の最大値を4-byte alignedへ切り上げたaddressとし、ROM省略時はコピー範囲の末尾も最大値の候補に含める。\
 RAM上のセクション、コピー範囲、heap_baseはSTACK_BOTTOM以下に収め、heapとstackの利用は[targetのRAM layout](./targets/kagura-v1/machine.md#3-ram-layout)に従う。
 
 ROM指定時はexternalの標準実行バイナリ全体、selfの前置起動処理を含む出力全体をROM容量内へ収める。\
@@ -369,13 +391,13 @@ ROM容量とRAM容量は配置先の上限であり、容量末尾までのpaddi
 ### RAMコピーのwire例
 <!-- ond-spec-id: artifacts/executable-ram-copy-example -->
 
-次の例は、target `kagura-v1`、ABI `ond-kagura-v2`、startup external、ROM省略、RAM base `0x10000000`、RAM size `0x100`、stack-size `0x40`に対するwire読出しとロードの適合判定を対象とする。\
+次の例は、target `kagura-v1`、ABI `ond-kagura-v3`、startup external、ROM省略、RAM base `0x10000000`、RAM size `0x100`、stack-size `0x40`に対するwire読出しとロードの適合判定を対象とする。\
 観測点はentryへ制御を渡す直前とし、RAMの初期byte値は任意とする。\
 Textの命令列をOnd programとして実行する場合の適合判定は、[言語規則](./language/v1/README.md)と[startup](./targets/kagura-v1/machine.md#4-startup)に従って別に行う。
 
 | ヘッダfield | 値 |
 | --- | --- |
-| magic・version・target・abi | `ONDX`・`1`・`1`・`2` |
+| magic・version・target・abi | `ONDX`・`1`・`1`・`3` |
 | image_size | `0x54` |
 | entry_address | `0x10000050` |
 | initial_sp | `0x10000100` |

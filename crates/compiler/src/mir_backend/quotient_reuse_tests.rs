@@ -17,7 +17,7 @@ const STACK: u32 = 8192;
 const PAIR: &str = "var q=a/b; var r=a%b; return q+r;";
 
 fn write(address: u32, value: &str) -> String {
-    format!("*({address} as u32 as *u32) = {value}")
+    format!("unsafe {{ *({address} as raw *u32) = {value} }}")
 }
 
 fn source(ty: &str, args: &str, body: &str, extra: &str) -> String {
@@ -54,7 +54,8 @@ fn compile(source: &str) -> Comparison {
         p,
         &selected,
         Some((&compiled.loaded.sources, &paths)),
-        |p, _, f, e| function::lower_without_quotient_reuse(p, f, e),
+        &Default::default(),
+        function::lower_without_quotient_reuse,
     )
     .unwrap();
     let before = runtime::supply_with_debug(raw.objects, raw.debug).unwrap();
@@ -229,22 +230,22 @@ fn text_bytes(linked: &LinkedOutput) -> usize {
 #[test]
 fn quotient_reuse_normal_source_reduces_steps_and_preserves_stack_boundaries() {
     for (ty, args, value, peak, helper) in [
-        ("u8", "250,5", 50, 704, runtime::Helper::URem),
-        ("i8", "-100,7", 0xfffffff0, 920, runtime::Helper::IRem),
-        ("u16", "60000,13", 0x120c, 704, runtime::Helper::URem),
-        ("i16", "-30000,7", 0xffffef3e, 920, runtime::Helper::IRem),
+        ("u8", "250,5", 50, 692, runtime::Helper::URem),
+        ("i8", "-100,7", 0xfffffff0, 908, runtime::Helper::IRem),
+        ("u16", "60000,13", 0x120c, 692, runtime::Helper::URem),
+        ("i16", "-30000,7", 0xffffef3e, 908, runtime::Helper::IRem),
         (
             "u32",
             "4294967295,17",
             0x0f0f0f0f,
-            704,
+            692,
             runtime::Helper::URem,
         ),
         (
             "i32",
             "-2147483648,7",
             0xedb6db6c,
-            920,
+            908,
             runtime::Helper::IRem,
         ),
     ] {
@@ -410,7 +411,7 @@ fn quotient_reuse_requires_matching_operands_and_an_uninterrupted_same_block_div
             "raw read",
             "u32",
             "22,7",
-            "var q=a/b; _=*(4294934612 as u32 as *u32); return q+(a%b)",
+            "var q=a/b; unsafe { _=*(4294934612 as raw *u32) }; return q+(a%b)",
             "",
             4,
         ),
@@ -418,7 +419,7 @@ fn quotient_reuse_requires_matching_operands_and_an_uninterrupted_same_block_div
             "raw write",
             "u32",
             "22,7",
-            "var q=a/b; *(4294934612 as u32 as *u32)=123; return q+(a%b)",
+            "var q=a/b; unsafe { *(4294934612 as raw *u32)=123 }; return q+(a%b)",
             "",
             4,
         ),

@@ -185,17 +185,10 @@ fn removed_type_parameters_and_applications_are_rejected() {
 }
 
 #[test]
-fn alloc_type_syntax_requires_a_direct_builtin_name() {
-    compile(
-        "package main\nfunc main() { _=alloc[raw *u32](1); _=alloc[struct { value:u32 }](1) }\n",
-        None,
-    )
-    .unwrap();
+fn callback_arrays_accept_indexing_on_a_grouped_receiver() {
     compile(
         "package main\nfunc value()->u32 { return 1 }\nfunc main() { callbacks:=[1]func()->u32{value}; var i:u32; _=((callbacks))[i]() }\n",
         None,
     )
     .unwrap();
-    let grouped = "package main\nfunc main() { _=((alloc))[raw *u32](1) }\n";
-    assert!(compile(grouped, None).is_err());
 }

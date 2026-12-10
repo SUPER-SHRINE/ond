@@ -38,7 +38,6 @@ enum TokenKind {
     False,
     Nil,
     As,
-    New,
     LParen,
     RParen,
     LBrace,

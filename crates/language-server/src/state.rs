@@ -1682,7 +1682,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype Pair struct { Left: u32; Right: u16; left: u32; right: u16 }\nfunc explicit(value: Pair) { value.Left = 1 }\nfunc pointer(value: *Pair) { value.Right = 1 }\nfunc inferred() { value := Pair{}; value.Left = 1 }\nfunc allocated() { value := new(Pair); value.Right = 1 }\n";
+        let source = "package main\ntype Pair struct { Left: u32; Right: u16; left: u32; right: u16 }\nfunc explicit(value: Pair) { value.Left = 1 }\nfunc pointer(value: *Pair) { value.Right = 1 }\nfunc inferred() { value := Pair{}; value.Left = 1 }\nfunc allocated() { value := &Pair{}; value.Right = 1 }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2226,7 +2226,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return new(List) }\nfunc f() { l := NewList(1, 1); _ = l.length }\n";
+        let valid = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return &List{} }\nfunc f() { l := NewList(1, 1); _ = l.length }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2267,7 +2267,7 @@ mod tests {
         ))));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return new(List) }\nfunc f() { l := NewList(1, 1); l. }\n";
+        let source = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return &List{} }\nfunc f() { l := NewList(1, 1); l. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2520,7 +2520,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"chains\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List struct {}\nfunc (list: List) Pop() -> Num { trap \"empty\" }\ntype Num u32\nfunc (value: Num) toStr() -> *u8 { return nil }\nfunc NewList() -> *List { return new(List) }\nfunc f() { l := NewList(); l.Pop(). }\n";
+        let source = "package main\ntype List struct {}\nfunc (list: List) Pop() -> Num { trap \"empty\" }\ntype Num u32\nfunc (value: Num) toStr() -> *u8 { return nil }\nfunc NewList() -> *List { return &List{} }\nfunc f() { l := NewList(); l.Pop(). }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2609,7 +2609,7 @@ mod tests {
         )
         .unwrap();
         let path = root.join("main.ond");
-        let source = "package main\nimport \"members/shared\"\nfunc explicit(value: shared.Pair) { value.Left = 1 }\nfunc composite() { value := shared.Pair{}; value.Left = 1 }\nfunc allocated() { value := new(shared.Pair); value.Left = 1 }\nfunc factory() { value := shared.NewPair(); value.Left = 1 }\nfunc nested(value: shared.Pair) { value.Child.Visible = 1 }\nfunc boxValue(value: shared.Box) { value.Visible = 1 }\n";
+        let source = "package main\nimport \"members/shared\"\nfunc explicit(value: shared.Pair) { value.Left = 1 }\nfunc composite() { value := shared.Pair{}; value.Left = 1 }\nfunc allocated() { value := &shared.Pair{}; value.Left = 1 }\nfunc factory() { value := shared.NewPair(); value.Left = 1 }\nfunc nested(value: shared.Pair) { value.Child.Visible = 1 }\nfunc boxValue(value: shared.Box) { value.Visible = 1 }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();

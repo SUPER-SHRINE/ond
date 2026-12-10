@@ -292,7 +292,7 @@ package main
 func main() {}
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
 func text(i: i32) -> u8 { return "ab"[i]; }
-func raw(p: *u8, i: u32) -> u8 { return p[i]; }
+func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
 ```
 
 ## array_len_preserves_one_operand_side_effect_and_runtime_faults
@@ -569,7 +569,6 @@ func main() { {body} }
 | --- | --- |
 | <code>1 + 2</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>true</code> | compile error。原因位置は入力の不成立箇所 |
-| <code>new(i32)</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>f() + 1</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>f() as i32</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>if 1; true {}</code> | compile error。原因位置は入力の不成立箇所 |
@@ -667,7 +666,6 @@ func main() { {source}; }
 | <code>var x = [...]u8{256}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x: [2]u8 = [...]u8{1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x: [...]u8</code> | compile error。原因位置は入力の不成立箇所 |
-| <code>var x = new([...]u8)</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = [...][...]u8{[...]u8{1}}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = [. . .]u8{1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = [....]u8{1}</code> | compile error。原因位置は入力の不成立箇所 |
@@ -743,7 +741,7 @@ func main() {
 | <code>var p = Point{1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var p = Point{missing: 1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var p: Point<br>p.missing = 1</code> | compile error。原因位置は入力の不成立箇所 |
-| <code>var p = &amp;Point{x: 1}</code> | compile error。原因位置は入力の不成立箇所 |
+| <code>var p = &amp;Point{x: 1}.x</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = *1</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var p: *u8<br>var i: i32<br>var x = p[i]</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = len(1)</code> | compile error。原因位置は入力の不成立箇所 |
@@ -844,7 +842,7 @@ func main() {}
 | --- |
 | <code>var Value = make()</code> |
 | <code>var A = 1<br>var B = A</code> |
-| <code>var Value = new(i32)</code> |
+| <code>type Point struct { x: i32 }<br>var Value = &amp;Point{x: 1}</code> |
 | <code>var A, B = pair()</code> |
 
 ## reports_cycles_and_private_imports

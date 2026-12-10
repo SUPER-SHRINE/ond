@@ -207,45 +207,23 @@ pub(crate) struct BuiltinInfo {
     pub(crate) name: &'static str,
     pub(crate) signature: &'static str,
     pub(crate) description: &'static str,
-    pub(crate) syntax: bool,
 }
 
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
-        name: "alloc",
-        signature: "alloc[T](count: u32) -> *T",
-        description: "allocate heap memory",
-        syntax: false,
-    },
-    BuiltinInfo {
-        name: "free",
-        signature: "free(pointer: *T)",
-        description: "release heap memory",
-        syntax: false,
-    },
-    BuiltinInfo {
         name: "len",
         signature: "len(array: [N]T) -> u32",
         description: "get a compile-time array length",
-        syntax: false,
     },
     BuiltinInfo {
         name: "thisFile",
         signature: "thisFile() -> *u8",
         description: "get the current logical source path",
-        syntax: false,
     },
     BuiltinInfo {
         name: "thisLine",
         signature: "thisLine() -> u32",
         description: "get the current one-based source line",
-        syntax: false,
-    },
-    BuiltinInfo {
-        name: "new",
-        signature: "new(T) -> *T",
-        description: "allocate zero-initialized heap memory",
-        syntax: true,
     },
 ];
 
@@ -258,15 +236,10 @@ pub(crate) fn builtin_info(name: &str) -> Option<BuiltinInfo> {
 
 pub fn append_builtin_function_completion_items(items: &mut Vec<Value>) {
     BUILTINS.iter().for_each(|builtin| {
-        let detail = if builtin.syntax {
-            "built-in syntax"
-        } else {
-            "built-in function"
-        };
         items.push(completion_function_item(
             builtin.name,
             builtin.signature,
-            &format!("{detail}: {}", builtin.description),
+            &format!("built-in function: {}", builtin.description),
         ));
     });
 }
@@ -631,11 +604,7 @@ fn find_completion_selector_in_expr<'a>(
                 .and_then(|key| find_completion_selector_in_expr(key, marker, function))
                 .or_else(|| find_completion_selector_in_expr(&element.value, marker, function))
         }),
-        ast::Expr::Literal(_)
-        | ast::Expr::Name(_)
-        | ast::Expr::New { .. }
-        | ast::Expr::AllocType { .. }
-        | ast::Expr::LayoutQuery { .. } => None,
+        ast::Expr::Literal(_) | ast::Expr::Name(_) | ast::Expr::LayoutQuery { .. } => None,
     }
 }
 
@@ -1215,7 +1184,6 @@ fn resolve_project_completion_expr_type_with<'a>(
             })
         }
         ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(typed(ty.clone())),
-        ast::Expr::New { ty, span } => Some(typed(ast::Type::Pointer(Box::new(ty.clone()), *span))),
         ast::Expr::Call { callee, .. } => {
             project_completion_call_result(project, package, file, lookup, callee)
         }
@@ -1257,9 +1225,11 @@ fn resolve_project_completion_expr_type_with<'a>(
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
             resolved.ty = match resolved.ty {
-                ast::Type::Array { element, .. }
-                | ast::Type::Pointer(element, _)
-                | ast::Type::RawPointer(element, _) => *element,
+                ast::Type::Array { element, .. } | ast::Type::RawPointer(element, _) => *element,
+                ast::Type::Pointer(inner, _) => match *inner {
+                    ast::Type::Array { element, .. } => *element,
+                    _ => return None,
+                },
                 _ => return None,
             };
             Some(resolved)
@@ -1637,14 +1607,6 @@ fn project_completion_call_result<'a>(
     lookup: ProjectExprLookup<'a, '_>,
     callee: &ast::Expr,
 ) -> Option<ProjectCompletionType<'a>> {
-    if let ast::Expr::AllocType { ty, span } = callee {
-        return Some(ProjectCompletionType {
-            ty: ast::Type::Pointer(Box::new(ty.clone()), *span),
-            package,
-            file,
-            external: false,
-        });
-    }
     let method_result = match callee {
         ast::Expr::Selector { base, field, .. } => {
             project_completion_method_result(project, package, file, lookup, base, field)
@@ -2002,7 +1964,6 @@ fn resolve_completion_expr_type(
                 .map(|field| field.ty)
         }
         ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
-        ast::Expr::New { ty, span } => Some(ast::Type::Pointer(Box::new(ty.clone()), *span)),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -2151,7 +2112,6 @@ fn completion_type_from_known_expr(
 ) -> Option<ast::Type> {
     match expr {
         ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
-        ast::Expr::New { ty, span } => Some(ast::Type::Pointer(Box::new(ty.clone()), *span)),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -2170,9 +2130,6 @@ fn completion_type_from_known_expr(
 }
 
 fn completion_call_result(package: &ast::Package, callee: &ast::Expr) -> Option<ast::Type> {
-    if let ast::Expr::AllocType { ty, span } = callee {
-        return Some(ast::Type::Pointer(Box::new(ty.clone()), *span));
-    }
     let ast::Expr::Name(path) = callee else {
         return None;
     };

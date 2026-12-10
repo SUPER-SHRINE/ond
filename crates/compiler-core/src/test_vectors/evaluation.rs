@@ -177,7 +177,7 @@ pub const CASES: &[Evaluation] = &[
         specs: &["EVAL-02"],
         files: &[File {
             path: "main.ond",
-            text: "package main\nvar Trace: i32\nvar A: [2]i32\nfunc main() {}\nfunc value(tag: i32, n: i32) -> i32 { Trace = Trace * 10 + tag; return n; }\nfunc index(tag: i32, n: u32) -> u32 { Trace = Trace * 10 + tag; return n; }\nfunc ptr(tag: i32, n: u32) -> *i32 { Trace = Trace * 10 + tag; return &A[n]; }\nfunc test() -> (i32, i32) { ptr(1, 0)[index(2, 0)] = value(3, 7); return Trace, A[0]; }\n",
+            text: "package main\nvar Trace: i32\nvar A: [2]i32\nfunc main() {}\nfunc value(tag: i32, n: i32) -> i32 { Trace = Trace * 10 + tag; return n; }\nfunc index(tag: i32, n: u32) -> u32 { Trace = Trace * 10 + tag; return n; }\nfunc arrayPtr(tag: i32) -> *[2]i32 { Trace = Trace * 10 + tag; return &A; }\nfunc test() -> (i32, i32) { arrayPtr(1)[index(2, 0)] = value(3, 7); return Trace, A[0]; }\n",
         }],
         expected: &[123, 7],
     },

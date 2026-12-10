@@ -43,31 +43,23 @@ const OUTPUT: u32 = 0xffff8050;
 const EXIT: u32 = 0xffff8040;
 
 #[test]
-fn explicit_erased_wrappers_dispatch_two_concrete_types() {
+fn managed_wrappers_dispatch_two_concrete_types() {
     run(
-        r#"type Abs struct { rawPtr: u32; action: func(u32) }
-func (value: Abs) Action() { value.action(value.rawPtr) }
-type Impl struct { value: i32 }
+        r#"type Impl struct { value: i32 }
 type Other struct { padding: u32; total: i32 }
+type Abs struct { first:*Impl; second:*Other }
+func (value: Abs) Action() {
+    if value.first != nil { value.first.Action() } else { value.second.Action() }
+}
 func (value: *Impl) Action() { value.value += 1 }
 func (value: *Other) Action() { value.total += 2 }
-func ImplAction(rawPtr: u32) { (rawPtr as *Impl).Action() }
-func OtherAction(rawPtr: u32) { (rawPtr as *Other).Action() }
-func Init(value: *Impl) -> Abs { return Abs{rawPtr: value as u32, action: ImplAction} }
-func InitOther(value: *Other) -> Abs { return Abs{rawPtr: value as u32, action: OtherAction} }
 func calc() -> i32 {
-    var first = new(Impl)
-    var second = new(Other)
-    if first == nil || second == nil { free(first); free(second); return 0 }
-    first.value = 30
-    second.total = 9
-    var values = [2]Abs{Init(first), InitOther(second)}
+    var first = &Impl{value: 30}
+    var second = &Other{total: 9}
+    var values = [2]Abs{Abs{first:first}, Abs{second:second}}
     var index: u32 = 0
     for index < 2 { values[index].Action(); index += 1 }
-    var result = first.value + second.total
-    free(first)
-    free(second)
-    return result
+    return first.value + second.total
 }"#,
         "calc()",
         42,
@@ -134,7 +126,7 @@ pub(super) fn execute_steps(bytes: &crate::linker::LinkedImage, limit: usize) ->
 }
 pub(super) fn run(declarations: &str, expression: &str, expected: u32) {
     let source = format!(
-        "package main\n{declarations}\nfunc main() {{ *(4294934608 as u32 as *u32) = ({expression}) as u32 }}\n"
+        "package main\n{declarations}\nfunc main() {{ unsafe {{ *(4294934608 as raw *u32) = ({expression}) as u32 }} }}\n"
     );
     let fixture = Fixture::new(&source);
     let bytes = crate::test_support::compile_image(&fixture.0)
@@ -160,7 +152,7 @@ fn methods_preserve_exact_receivers_nil_and_evaluation_order() {
         1,
     );
     run(
-        "type S struct { value: i32; }\nfunc (value: *S) Increment() { value.value += 1; }\nfunc (value: S) Read() -> i32 { return value.value; }\nfunc calc() -> i32 { var sa = S { value: 40 }; sa.Increment(); var sb = new(S); sb.value = 1; return sa.Read() + sb.Read(); }",
+        "type S struct { value: i32; }\nfunc (value: *S) Increment() { value.value += 1; }\nfunc (value: S) Read() -> i32 { return value.value; }\nfunc calc() -> i32 { var sa = S { value: 40 }; sa.Increment(); var sb = &S{}; sb.value = 1; return sa.Read() + sb.Read(); }",
         "calc()",
         42,
     );
@@ -169,12 +161,12 @@ fn methods_preserve_exact_receivers_nil_and_evaluation_order() {
 #[test]
 fn exported_methods_on_an_inferred_private_type_work_across_packages() {
     let fixture = Fixture::new(
-        "package main\nimport \"test/shared\"\nfunc main() { var direct = shared.New().Read(); var second = shared.New().Read(); *(4294934608 as u32 as *u32) = (direct + second) as u32; }\n",
+        "package main\nimport \"test/shared\"\nfunc main() { unsafe {  var direct = shared.New().Read(); var second = shared.New().Read(); *(4294934608 as u32 as raw *u32) = (direct + second) as u32;  } }\n",
     );
     fs::create_dir(fixture.0.join("shared")).unwrap();
     fs::write(
         fixture.0.join("shared/shared.ond"),
-        "package shared\ntype device struct { value: i32; }\nfunc New() -> *device { var value = new(device); value.value = 21; return value; }\nfunc (value: *device) Read() -> i32 { return value.value; }\n",
+        "package shared\ntype device struct { value: i32; }\nfunc New() -> *device { var value = &device{}; value.value = 21; return value; }\nfunc (value: *device) Read() -> i32 { return value.value; }\n",
     )
     .unwrap();
     let image = crate::test_support::compile_image(&fixture.0).unwrap();
@@ -196,7 +188,7 @@ fn scalar_layout_and_abi_are_independent_of_stack_slots() {
         let l = layout::scalar(&types, ty, Span::synthetic()).unwrap();
         assert_eq!((l.size, l.alignment, l.signed), (size, size, signed));
     }
-    for n in [0, 1, 6, 7, 8, 9] {
+    for n in [0usize, 1, 6, 7, 8, 9] {
         let plan = layout::abi(
             &types,
             &mir::FunctionType {
@@ -206,14 +198,7 @@ fn scalar_layout_and_abi_are_independent_of_stack_slots() {
             Span::synthetic(),
         )
         .unwrap();
-        assert_eq!(
-            plan.stack_bytes,
-            match n {
-                0..=6 => 0,
-                7..=8 => 8,
-                _ => 16,
-            }
-        );
+        assert_eq!(plan.stack_bytes, 4 * n.saturating_sub(6) as u32);
         assert_eq!(plan.result, Some(1));
         if n > 6 {
             assert_eq!(plan.arguments[6], layout::Argument::Stack(0));
@@ -234,7 +219,7 @@ fn locals_branches_loops_and_boolean_block_parameters_execute() {
     );
     // Skipped RHS would fault: verifies actual branch execution, not merely result bits.
     run(
-        "func bad() -> bool { *(0 as u32 as *u32) = 1; return true }\nfunc calc(x: bool) -> i32 { if x && bad() { return 9 }; if !x || bad() { return 3 }; return 8 }",
+        "func bad() -> bool { unsafe {  *(0 as u32 as raw *u32) = 1; return true  } }\nfunc calc(x: bool) -> i32 { if x && bad() { return 9 }; if !x || bad() { return 3 }; return 8 }",
         "calc(false)",
         3,
     );
@@ -252,7 +237,7 @@ fn direct_calls_recursion_stack_arguments_and_spills_execute() {
         514,
     );
     run(
-        "func set(v:u32) { *(4294934608 as u32 as *u32) = v }\nfunc pair(x:i32) -> i32 { set(99); return x+1 }",
+        "func set(v:u32) { unsafe {  *(4294934608 as u32 as raw *u32) = v  } }\nfunc pair(x:i32) -> i32 { set(99); return x+1 }",
         "pair(4)+pair(6)",
         12,
     );

@@ -21,8 +21,8 @@ func arrays(n: u32) -> u32 {
     return b[0] + b[1] + b[2] + b[3]
 }
 
-func main() {
-    var n = *(536870912 as *u32)
-    *(536871168 as *u32) = structs(n)
-    *(536871172 as *u32) = arrays(n)
-}
+func main() { unsafe {
+    var n = *(536870912 as raw *u32)
+    *(536871168 as raw *u32) = structs(n)
+    *(536871172 as raw *u32) = arrays(n)
+ } }

@@ -186,7 +186,7 @@ fn role_selection_and_final_target_contract() {
     let f = Fixture::new();
     let manifest = "[project]\nname='checks'\nfinal=false\n[roles]\nnames=['Test','Other']\n";
     let source = include_str!("fixtures/checks/cases/api.ond").to_owned()
-        + "\nfunc RoleSwitch() {\n    var data = 0x8000 as *u32\n    *data = 1\n    role Test { *data = 2 }\n    role Other { *data = 3 }\n}\nrole Test {\n    func RoleOnly() {}\n}\n";
+        + "\nfunc RoleSwitch() {\n    var data: raw *u32\n    unsafe { data = 0x8000 as raw *u32; *data = 1 }\n    role Test { unsafe { *data = 2 } }\n    role Other { unsafe { *data = 3 } }\n}\nrole Test {\n    func RoleOnly() {}\n}\n";
     let target_manifest = f.root.join("checks/ond.toml");
     let target_source = f.root.join("checks/cases/api.ond");
     fs::write(&target_manifest, manifest).unwrap();

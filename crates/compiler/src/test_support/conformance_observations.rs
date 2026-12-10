@@ -29,7 +29,7 @@ impl Fixture {
         fs::write(
             root.join("main.ond"),
             format!(
-                "{source}\nconst DebugIoData:u32=0xFFFF8050 as u32\nfunc writeByte(value:u8){{var io:*u8=DebugIoData as *u8;io[0 as u32]=value}}\nfunc writeWord(value:u32){{writeByte(value as u8);writeByte((value>>8) as u8);writeByte((value>>16) as u8);writeByte((value>>24) as u8)}}\n"
+                "{source}\nconst DebugIoData:u32=0xFFFF8050 as u32\nfunc writeByte(value:u8){{ unsafe {{ var io:raw *u8=DebugIoData as raw *u8;io[0 as u32]=value }} }}\nfunc writeWord(value:u32){{writeByte(value as u8);writeByte((value>>8) as u8);writeByte((value>>16) as u8);writeByte((value>>24) as u8)}}\n"
             ),
         )
         .unwrap();
@@ -115,7 +115,7 @@ fn scalar_compound_custom_operators_preserve_operand_order_and_single_evaluation
 
 #[test]
 fn simple_setter_uses_typed_builtin_fallback_and_custom_literal_context() {
-    let source = "package main\ntype B [1]u32\nvar Trace:u32\noperator(b:*B) []=(i:u16,x:u16){Trace+=1;(b as u32 as *u32)[i as u32]=x as u32}\nfunc observe()->(u32,u32){var b:B;var i:u8;var x:u32=5;b[i]=1;b[0 as u8]=2;b[0 as u16]=x;b[0]=3;return b[0],Trace}\nfunc main(){}\n";
+    let source = "package main\ntype B [1]u32\nvar Trace:u32\noperator(b:*B) []=(i:u16,x:u16){Trace+=1;(*b)[i as u64]=x as u32}\nfunc observe()->(u32,u32){var b:B;var i:u8;var x:u32=5;b[i]=1;b[0 as u8]=2;b[0 as u16]=x;b[0]=3;return b[0],Trace}\nfunc main(){}\n";
     let mut expected = Vec::new();
     expected.extend(3u32.to_le_bytes());
     expected.extend(1u32.to_le_bytes());
@@ -297,7 +297,7 @@ type Buffer [1]u32
 var Trace:u32
 operator (self:*Buffer) [](i:u32)->u32{Trace=Trace*10+1;return 100}
 func rhs()->u32{Trace=Trace*10+2;return 1}
-func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,((&b) as u32 as *u32)[0]}
+func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,(b as [1]u32)[0]}
 func main(){}
 "###,
         r###"var a,b=observe(0);writeWord(a);writeWord(b)"###,
@@ -313,7 +313,7 @@ type Buffer [1]u32
 var Trace:u32
 operator (self:*Buffer) [](i:u32)->u32{Trace=Trace*10+1;return 100}
 func rhs()->u32{Trace=Trace*10+2;return 1}
-func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,((&b) as u32 as *u32)[0]}
+func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,(b as [1]u32)[0]}
 func main(){}
 "###
         .replace("func main(){}", "func main(){observe(1)}"),
@@ -341,9 +341,9 @@ fn eval_02_builtin_read_custom_write_kagura_observation() {
         r###"package main
 type Buffer [1]u32
 var Trace:u32
-operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(self as u32 as *u32)[i]=value+10}
+operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(*self)[i as u64]=value+10}
 func rhs()->u32{Trace=Trace*10+1;return 1}
-func observe()->(u32,u32){var b:Buffer;((&b) as u32 as *u32)[0]=7;b[0]+=rhs();return Trace,((&b) as u32 as *u32)[0]}
+func observe()->(u32,u32){var b:Buffer;b[0 as u64]=7;b[0]+=rhs();return Trace,(b as [1]u32)[0]}
 func main(){}
 "###,
         r###"var a,b=observe();writeWord(a);writeWord(b)"###,
@@ -357,8 +357,8 @@ fn op_01_typed_index_independent_kagura_observation() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
-func observe()->u32{var b:Buffer;b[0 as u8]+=1;return ((&b) as u32 as *u32)[0]}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
+func observe()->u32{var b:Buffer;b[0 as u8]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"writeWord(observe() as u32)"###,
@@ -372,9 +372,9 @@ fn op_01_typed_index_expression_kagura_observation() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[i+0]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[i+0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"writeWord(observe() as u32)"###,
@@ -388,9 +388,9 @@ fn op_01_call_index_expression_kagura_observation() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[index()+0]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[index()+0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"writeWord(observe() as u32)"###,
@@ -404,9 +404,9 @@ fn op_01_cast_index_expression_kagura_observation() {
         r###"package main
 type Buffer [1]u32
 operator (self:*Buffer) [](i:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(self as u32 as *u32)[i as u32]=value+10}
+operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
 func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var i:u8=0;b[(i+0) as u8]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:Buffer;var i:u8=0;b[(i+0) as u8]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"writeWord(observe() as u32)"###,
@@ -435,7 +435,7 @@ func main(){}
 type B [1]u32
 operator(b:*B) [](i:u8)->u32{return 7}
 operator(b:*B) []=(i:u16,v:bool){}
-func observe()->u32{var b:B;b[0]+=1;return ((&b) as u32 as *u32)[0]}
+func observe()->u32{var b:B;b[0]+=1;return (b as [1]u32)[0]}
 func main(){}
 "###,
         r###"writeWord(observe())"###,
@@ -449,9 +449,9 @@ fn indexed_float_updates_preserve_value_and_effect_counts() {
         r###"package main
 var Bases:u32
 var Indices:u32
-func base(p:*f32)->*f32{Bases+=1;return p}
+func base(p:*[1]f32)->*[1]f32{Bases+=1;return p}
 func index()->u32{Indices+=1;return 0}
-func observe()->(u32,u32,u32){var a:[1]f32;a[0]=2.0;a[0]++;a[0]--;base(&a[0])[index()]++;base(&a[0])[index()]--;return a[0] as u32,Bases,Indices}
+func observe()->(u32,u32,u32){var a:[1]f32;a[0]=2.0;a[0]++;a[0]--;base(&a)[index()]++;base(&a)[index()]--;return a[0] as u32,Bases,Indices}
 func main(){}
 "###,
         r###"var v,b,i=observe();writeWord(v);writeWord(b);writeWord(i)"###,
@@ -480,13 +480,13 @@ fn compound_index_reference_receivers_keep_source_storage_identity() {
     run_observation(
         r###"package main
 type N struct{Value:u32}
-var Address:u32
+var Address:*N
 var Target:*N
 var Trace:u32
-operator(n:*N)+(v:u32)->N{Trace=Trace*10+3;Address=n as u32;return *n}
+operator(n:*N)+(v:u32)->N{Trace=Trace*10+3;Address=n;return *n}
 func index()->u32{Trace=Trace*10+1;return 0}
 func rhs()->u32{Trace=Trace*10+2;Target.Value=9;return 1}
-func observe()->(bool,u32,u32){var a:[1]N;Target=&a[0];a[index()]+=rhs();return Address==((&a[0]) as u32),Trace,a[0].Value}
+func observe()->(bool,u32,u32){var a:[1]N;Target=&a[0];a[index()]+=rhs();return Address==&a[0],Trace,a[0].Value}
 func main(){}
 "###,
         r###"var equal,t,v=observe();if equal{writeWord(1)}else{writeWord(0)};writeWord(t);writeWord(v)"###,

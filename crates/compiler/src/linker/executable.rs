@@ -56,7 +56,11 @@ pub(super) fn place(
 ) -> Result<u32, LinkError> {
     let base = base(plan, prefix)?;
     let mut file = 32 + 24 * sections.iter().filter(|s| s.memory_size != 0).count() as u32;
-    let mut ram = plan.memory_base;
+    let mut ram = if plan.read_only.is_some() {
+        plan.memory_base.max(4)
+    } else {
+        plan.memory_base
+    };
     for section in sections {
         if section.memory_size == 0 {
             let cursor = if plan.read_only.is_some()

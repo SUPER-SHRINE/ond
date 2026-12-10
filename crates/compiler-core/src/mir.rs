@@ -150,6 +150,7 @@ pub enum InstructionKind {
         behavior: CastBehavior,
     },
     AddressOf(Place),
+    LocalStorageLive(LocalId),
     Load {
         place: Place,
         access: AccessKind,
@@ -174,6 +175,10 @@ pub enum InstructionKind {
 }
 
 impl InstructionKind {
+    pub fn operands(&self) -> Vec<ValueId> {
+        validate_flow::operands(self)
+    }
+
     pub fn effects(&self) -> Effects {
         match self {
             Self::InlineAssembly { .. } => Effects {
@@ -189,7 +194,17 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::Constant(_) | Self::Unary { .. } | Self::AddressOf(_) => Effects::PURE,
+            Self::Constant(_) | Self::Unary { .. } => Effects::PURE,
+            Self::AddressOf(place) => Effects {
+                memory: MemoryEffect::None,
+                may_trap: place.requires_ordered_access(),
+                calls: false,
+            },
+            Self::LocalStorageLive(_) => Effects {
+                memory: MemoryEffect::Write,
+                may_trap: true,
+                calls: true,
+            },
             Self::Binary { overflow, .. } => Effects {
                 memory: MemoryEffect::None,
                 may_trap: matches!(overflow, OverflowBehavior::Checked),
@@ -300,7 +315,6 @@ pub enum Check {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Callee {
-    Intrinsic(crate::semantic::Intrinsic),
     Direct(String),
     Indirect(ValueId),
 }

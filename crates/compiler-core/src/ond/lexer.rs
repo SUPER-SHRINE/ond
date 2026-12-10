@@ -200,7 +200,6 @@ impl<'a> Lexer<'a> {
             "nil" => TokenKind::Nil,
             "as" => TokenKind::As,
             "unsafe" => TokenKind::Unsafe,
-            "new" => TokenKind::New,
             _ => TokenKind::Identifier,
         };
         self.tokens.push(Token {

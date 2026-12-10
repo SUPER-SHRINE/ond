@@ -100,7 +100,7 @@ fn invalid_constants_produce_source_diagnostics() {
         "const X = [1]u8{250 + 6}",
         "const X = false && f()",
         "const X = [1]bool{f()}",
-        "const X = new(u8)",
+        "const X = &[1]u8{}",
         "const X: *u8 = 1 as *u8",
         "const X = nil",
     ] {

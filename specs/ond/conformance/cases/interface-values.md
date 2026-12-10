@@ -1,7 +1,7 @@
 # 公開interfaceと型付きwire値
 <!-- ond-spec-id: conformance/cases/interface-values -->
 
-要件は`ART-01`とし、Contract revision 9の[公開interface](../../artifacts.md#公開interface)、[wire形式](../../artifacts.md#json-wire形式)を定義元とする。
+要件は`ART-01`とし、Contract revision 10の[公開interface](../../artifacts.md#公開interface)、[wire形式](../../artifacts.md#json-wire形式)を定義元とする。
 
 ## 型付きValueの読出しと生成
 <!-- ond-spec-id: conformance/interface-values/typed-values -->

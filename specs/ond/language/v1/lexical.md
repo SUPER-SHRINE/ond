@@ -23,7 +23,7 @@ identifierの同一性はsourceの符号位置列で決まり、公開判定は�
 
 ```text
 package import const var type func struct return defer
-break continue if else for true false nil as new unsafe
+break continue if else for true false nil as unsafe
 ```
 
 `operator`、`trap`、`len`、`role`は文脈により構文またはbuiltinを表すidentifierであり、bindingの成立条件は[scope規則](./names-and-scopes.md)に従う。\

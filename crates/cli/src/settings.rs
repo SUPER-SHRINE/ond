@@ -86,7 +86,7 @@ impl LinkSettings {
             || self.stack_size == 0
             || self.stack_size >= self.ram.size
             || !self.ram.base.is_multiple_of(4)
-            || !ram_end.is_multiple_of(8)
+            || !ram_end.is_multiple_of(4)
             || !self.stack_size.is_multiple_of(4)
         {
             return Err(vec!["invalid RAM/stack configuration".into()]);

@@ -17,6 +17,7 @@ mod frame;
 #[cfg(test)]
 mod frame_tests;
 mod function;
+pub(crate) mod gc;
 #[cfg(test)]
 mod global_tests;
 mod globals;
@@ -46,7 +47,6 @@ mod private_copy_loop_tests;
 mod quotient_reuse;
 #[cfg(test)]
 mod quotient_reuse_tests;
-mod raw_induction;
 mod readonly;
 mod return_relay;
 #[cfg(test)]
@@ -63,9 +63,11 @@ use crate::{
     source::Span,
 };
 use ond_compiler_core::mir;
+use ond_protocol::EscapeSummary;
 use ond_protocol::debug::{
     DebugObject, ObjectDebugRange, ObjectFunctionDebug, ObjectUnwindRow, SourceLocation,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
 pub struct CodegenOutput {
@@ -128,7 +130,22 @@ pub fn codegen_selected_with_debug(
         &std::collections::BTreeMap<crate::source::FileId, String>,
     )>,
 ) -> Result<CodegenOutput, FrontendError> {
-    codegen_selected_using(project, selected, debug_sources, raw_induction::lower)
+    codegen_artifacts(project, selected, debug_sources, &BTreeMap::new()).map(|(code, _)| code)
+}
+
+/// Use escape summaries from reused dependencies and emit summaries for rebuilt packages.
+pub fn codegen_artifacts(
+    project: &mir::Project,
+    selected: &BTreeSet<String>,
+    debug_sources: Option<(
+        &crate::source::SourceDb,
+        &BTreeMap<crate::source::FileId, String>,
+    )>,
+    cached: &BTreeMap<String, Option<EscapeSummary>>,
+) -> Result<(CodegenOutput, BTreeMap<String, EscapeSummary>), FrontendError> {
+    let (known, summaries) = gc::escape::summarize(project, cached);
+    let code = codegen_selected_using(project, selected, debug_sources, &known, function::lower)?;
+    Ok((code, summaries))
 }
 
 fn codegen_selected_using(
@@ -138,9 +155,9 @@ fn codegen_selected_using(
         &crate::source::SourceDb,
         &std::collections::BTreeMap<crate::source::FileId, String>,
     )>,
+    noescape: &gc::escape::NoEscape,
     lower: impl Fn(
         &mir::Project,
-        &[mir::Global],
         &mir::Function,
         &mut emit::Emitter,
     ) -> Result<function::PendingFunctionDebug, Diagnostic>,
@@ -159,18 +176,19 @@ fn codegen_selected_using(
                 continue;
             }
             let mut emitter = emit::Emitter::default();
+            emitter.noescape = noescape.clone();
             let mut debug = DebugObject {
                 package: package.logical_path.clone(),
                 ..DebugObject::default()
             };
             let (global_data, bss, mut symbols, mut global_relocations) =
                 globals::storage(&project.types, package)?;
-            let (rodata, rodata_symbols, rodata_relocations) =
+            let (mut rodata, rodata_symbols, mut rodata_relocations) =
                 readonly::storage(&project.types, package)?;
             symbols.extend(rodata_symbols);
             for f in package.functions.iter().chain(package.initializer.iter()) {
                 let start = emitter.offset(f.span)?;
-                let pending = lower(project, &package.globals, f, &mut emitter)?;
+                let pending = lower(project, f, &mut emitter)?;
                 let size = emitter.offset(f.span)? - start;
                 let source = debug_sources
                     .and_then(|(sources, paths)| source_location(sources, paths, f.span));
@@ -243,6 +261,13 @@ fn codegen_selected_using(
                     }],
                 });
             }
+            std::mem::take(&mut emitter.gc).write(
+                &project.types,
+                package,
+                &mut rodata,
+                &mut symbols,
+                &mut rodata_relocations,
+            )?;
             let (data, mut relocations) = emitter.finish()?;
             relocations.append(&mut global_relocations);
             relocations.extend(rodata_relocations);

@@ -66,7 +66,7 @@ fn asm_r03_invalid_output_type() {
         "package main\nfunc main(){var x:[1]u32;unsafe { asm(r1->x){ADD r1,r0,r0,0} }}\n",
         "r1->x",
         Some("x"),
-        &[&["scalar", "aggregate", "binding type"]],
+        &[&["single-word abi value"]],
     );
 }
 

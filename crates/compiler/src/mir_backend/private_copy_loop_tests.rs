@@ -14,7 +14,6 @@ use std::{collections::BTreeSet, hint::black_box, time::Instant};
 const CALC: &str = "main.calc";
 const EXIT: u32 = 0xffff8040;
 const OUTPUT: u32 = 0xffff8050;
-const IO: u32 = 0x2000_0000;
 const STACK: u32 = 1 << 20;
 
 #[derive(Clone, Copy)]
@@ -70,12 +69,15 @@ impl Case {
 }}"
         );
         let caller = format!(
-            "func main() {{
-    var value, tag = calc(*({IO} as u32 as *{ty}))
-    *({} as u32 as *{ty}) = value
-    *({OUTPUT} as u32 as *u32) = tag
-}}",
-            IO + 16
+            "var Input:{ty}
+var Output:{ty}
+func main() {{
+    var value, tag = calc(Input)
+    Output = value
+    unsafe {{
+    *({OUTPUT} as u32 as raw *u32) = tag
+    }}
+}}"
         );
         if caller_first {
             format!("package main\n{caller}\n{callee}")
@@ -109,9 +111,9 @@ fn generate(
         .map(|id| (*id, "main.ond".into()))
         .collect();
     let lower = if enabled {
-        raw_induction::lower
+        function::lower
     } else {
-        raw_induction::lower_without_private_copy_loops
+        function::lower_without_private_copy_loops
     };
     let raw = codegen_selected_using(
         mir,
@@ -120,6 +122,7 @@ fn generate(
             .map(|p| p.logical_path.clone())
             .collect(),
         Some((&loaded.sources, &paths)),
+        &Default::default(),
         lower,
     )
     .unwrap();
@@ -214,11 +217,12 @@ struct Run {
 
 fn run(linked: &LinkedOutput, case: Case) -> Run {
     let (mut cpu, mut bus, top) = machine(&linked.image);
-    bus.map_device(IO, 64, ram::Ram::new(64)).unwrap();
     let (width, bits) = case.input();
     let input = &bits.to_le_bytes()[..usize::from(width)];
+    let input_address = linked.image.symbols["main.Input"];
+    let output_address = linked.image.symbols["main.Output"];
     for (offset, &byte) in input.iter().enumerate() {
-        bus.write8(IO + offset as u32, byte).unwrap();
+        bus.write8(input_address + offset as u32, byte).unwrap();
     }
     let mut trace = TracingBus {
         bus,
@@ -244,7 +248,10 @@ fn run(linked: &LinkedOutput, case: Case) -> Run {
         if trace.bus.read32(EXIT).unwrap() == 0 {
             assert_eq!(trace.bus.read32(OUTPUT).unwrap(), 7);
             for (offset, &byte) in input.iter().enumerate() {
-                assert_eq!(trace.bus.read8(IO + 16 + offset as u32).unwrap(), byte);
+                assert_eq!(
+                    trace.bus.read8(output_address + offset as u32).unwrap(),
+                    byte
+                );
             }
             assert_eq!(cpu.reg(14), top);
             for register in 7..=11 {
@@ -307,8 +314,21 @@ fn check_accesses(linked: &[LinkedOutput; 2], runs: &[Run; 2], case: Case) -> us
     let mut seen = BTreeSet::new();
     let [old, new] = runs.each_ref().map(|r| &r.trace.accesses);
     assert_eq!(old.len(), new.len());
+    let address = |code: &LinkedOutput, addr: u32| {
+        code.image
+            .sections
+            .iter()
+            .find(|section| section.kind == SectionKind::Bss)
+            .filter(|bss| (bss.load_address..bss.load_address + bss.memory_size).contains(&addr))
+            .map_or(u64::from(addr), |bss| {
+                (1u64 << 32) + u64::from(addr - bss.load_address)
+            })
+    };
     for ((old_pc, old), (new_pc, new)) in old.iter().zip(new) {
-        assert_eq!(old, new);
+        assert_eq!(
+            (address(before, old.address), old.width, old.write),
+            (address(after, new.address), new.width, new.write)
+        );
         if !(func.address..func.address + func.size).contains(new_pc) || seen.contains(new_pc) {
             continue;
         }
@@ -330,8 +350,8 @@ fn check_accesses(linked: &[LinkedOutput; 2], runs: &[Run; 2], case: Case) -> us
         assert_eq!(current.operation, previous.operation);
         let source = current.source.as_ref().unwrap();
         assert_eq!(source.path, "main.ond");
-        let first = if case.caller_first { 9 } else { 4 };
-        assert!((first..=first + 4).contains(&source.line));
+        let declaration = func.source.as_ref().unwrap().line;
+        assert!((declaration + 2..=declaration + 7).contains(&source.line));
         for (image, pc) in [(before, *old_pc), (after, *new_pc)] {
             let f = calc(image);
             let row = f.unwind.iter().rfind(|row| row.address <= pc).unwrap();
@@ -543,7 +563,7 @@ fn compare(case: Case, benchmark: bool) {
     } else {
         private_array_copy::Plan::new(types, f, &abi)
     };
-    let frame = Frame::new(f, types, &abi, &plan).unwrap();
+    let frame = Frame::new(f, types, &abi, &plan, &Default::default()).unwrap();
     if case.selected {
         assert_eq!(case.snapshot, small);
         assert_eq!(case.snapshot, plan.copies.is_empty());

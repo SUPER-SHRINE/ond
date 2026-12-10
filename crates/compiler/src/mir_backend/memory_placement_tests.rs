@@ -1,4 +1,4 @@
-//! MEM-02.stack-startup-lifetimes: 実行時のstore完了時SPと公開image範囲を比較する。
+//! Observe Bss and promoted allocations through linked symbols and execution.
 use super::*;
 use crate::ir::object::SectionKind;
 const RESULT: u32 = 0x20000100;
@@ -7,14 +7,13 @@ var Global: u32 = 3
 var Escaped: *u32
 var Child: *u32
 var Trace: u32
-func output() -> *u32 { return 536871168 as u32 as *u32 }
+func output(i:u32, value:u32) { unsafe { var out=536871168 as raw *u32; out[i]=value } }
 func nested(parent: *u32) {
     var child: u32 = 11
     Child = &child
-    output()[2] = Child as u32
     defer {
         *Child += 1
-        output()[5] = *Child
+        output(2, *Child)
         Trace = Trace * 10 + 2
     }
     *parent += child
@@ -23,10 +22,9 @@ func nested(parent: *u32) {
 func visit() -> u32 {
     var local: u32 = 7
     Escaped = &local
-    output()[1] = Escaped as u32
     defer {
         *Escaped += 1
-        output()[4] = *Escaped
+        output(1, *Escaped)
         Trace = Trace * 10 + 4
     }
     nested(&local)
@@ -34,15 +32,14 @@ func visit() -> u32 {
     return local
 }
 func main() {
-    output()[0] = (&Global) as u32
     var result = visit()
-    output()[3] = result
-    output()[6] = Trace
-    output()[7] = Global
+    output(0, result)
+    output(3, Trace)
+    output(4, Global)
 }
 "###;
 
-fn observe() -> (crate::linker::LinkedImage, [u32; 8], [u32; 2]) {
+fn observe() -> (crate::linker::LinkedImage, [u32; 5], [u32; 2]) {
     let fixture = Fixture::new(SOURCE);
     fs::write(
         fixture.0.join("ond.toml"),
@@ -55,16 +52,9 @@ fn observe() -> (crate::linker::LinkedImage, [u32; 8], [u32; 2]) {
     for offset in 0..64 {
         bus.write32(RESULT + offset * 4, 0xdeadbeef).unwrap();
     }
-    let mut stores = [None, None];
     let mut exited = false;
     for _ in 0..200_000 {
         cpu.step(&mut bus).unwrap();
-        for (index, store) in stores.iter_mut().enumerate() {
-            let pointer = bus.read32(RESULT + 4 + index as u32 * 4).unwrap();
-            if store.is_none() && pointer != 0xdeadbeef {
-                *store = Some(cpu.reg(14));
-            }
-        }
         if bus.read32(EXIT).unwrap() != 0xdeadbeef {
             exited = true;
             break;
@@ -77,16 +67,17 @@ fn observe() -> (crate::linker::LinkedImage, [u32; 8], [u32; 2]) {
         assert_eq!(cpu.reg(register), 0xabcd0000 + register as u32);
     }
     let words = std::array::from_fn(|index| bus.read32(RESULT + index as u32 * 4).unwrap());
-    (
-        image,
-        words,
-        stores.map(|sp| sp.expect("MEM-02 pointer store missing")),
-    )
+    let bases = ["main.Escaped", "main.Child"].map(|symbol| {
+        let address = image.symbols[symbol];
+        assert_eq!(bus.read32(address + 4).unwrap(), 0);
+        bus.read32(address).unwrap()
+    });
+    (image, words, bases)
 }
 #[test]
-fn mem02_stack_startup_lifetimes_bss() {
-    let (image, words, _) = observe();
-    let pointer = words[0];
+fn memory_placement_uses_bss_for_globals() {
+    let (image, _, _) = observe();
+    let pointer = image.symbols["main.Global"];
     assert_eq!(pointer % 4, 0);
     assert!(
         image.sections.iter().any(|s| s.kind == SectionKind::Bss
@@ -100,21 +91,18 @@ fn mem02_stack_startup_lifetimes_bss() {
     assert!(pointer + 4 <= image.stack_bottom || pointer >= image.stack_top);
 }
 #[test]
-fn mem02_stack_startup_lifetimes_local_storage() {
-    let (image, words, stores) = observe();
-    let l = words[1];
-    let c = words[2];
-    for (pointer, sp) in [(l, stores[0]), (c, stores[1])] {
+fn escaped_local_storage_survives_return_and_deferred_updates() {
+    let (image, words, [l, c]) = observe();
+    for pointer in [l, c] {
         assert_eq!(pointer % 4, 0);
         assert!(
-            pointer >= image.stack_bottom
-                && pointer >= sp
+            pointer >= image.heap_base
                 && pointer
                     .checked_add(4)
-                    .is_some_and(|end| end <= image.stack_top),
-            "MEM-02 pointer={pointer:#x}, store SP={sp:#x}"
+                    .is_some_and(|end| end <= image.stack_bottom),
+            "MEM-02 promoted allocation pointer={pointer:#x}"
         );
     }
     assert!(l + 4 <= c || c + 4 <= l);
-    assert_eq!(&words[3..], &[18, 19, 12, 1234, 3]);
+    assert_eq!(words, [18, 19, 12, 1234, 3]);
 }

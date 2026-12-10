@@ -1,7 +1,7 @@
 # Ond ABI for Kagura v1
 <!-- ond-spec-id: targets/kagura-v1/abi -->
 
-本書は target `kagura-v1` の関数呼び出し規約 `ond-kagura-v2` を定義する。\
+本書は target `kagura-v1` の関数呼び出し規約 `ond-kagura-v3` を定義する。\
 値の memory layout は [Ond for Kagura Machine Profile v1](./machine.md) に従う。
 
 ## 1. Registers
@@ -29,7 +29,7 @@ Objectの`CallSlot`/`JumpSlot`によるlinker thunkは`r12`だけを変更し、
 <!-- ond-spec-id: targets/kagura-v1/abi-call-boundary -->
 
 - stack は full descending とする
-- loaderが設定する初期r14は[STACK_TOP](./machine.md#3-ram-layout)とし、call直前とcallee entryのr14も8-byte alignedとする
+- loaderが設定する初期r14は[STACK_TOP](./machine.md#3-ram-layout)とし、call直前とcallee entryのr14も4-byte alignedとする
 - callee entry 時の `r14` を `CFA` と呼ぶ
 - return address は `r15` に置く
 - stack 上の ABI word は 4 byte とする
@@ -56,14 +56,16 @@ call/returnを生成する命令列は本章のABIを満たす。
 
 | Class | Values | ABI words |
 | --- | --- | ---: |
-| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`*T`、`raw *T`、function pointer | 1 |
+| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T`、function pointer | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
+| Direct-2 | managed reference `*T` | 2 |
 | Indirect | array, struct | pointer 1 |
 
 defined typeの分類はunderlying型に従う。\
 Direct-1 のうち integer、`bool`、pointer は値を下位 bit に置き、未使用の上位 bit を `0` にする。\
 浮動小数点型と固定小数点型はそれぞれの格納bitsをそのまま渡す。\
-Direct-2は低位32 bit、高位32 bitの順にword列へ置く。
+64-bit数値は低位32 bit、高位32 bitの順にword列へ置く。\
+managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。
 
 Indirect argumentではcallerが値をcaller-owned temporaryへcopyし、その先頭pointerを渡す。\
 temporaryと渡したpointerの有効期間はcalleeのreturnまでであり、calleeはその期間内にtemporaryを変更できる。\
@@ -72,18 +74,13 @@ callerの元の値はcall後も保持する。
 ## 4. Arguments
 <!-- ond-spec-id: targets/kagura-v1/abi-arguments -->
 
-source-level argument を宣言順に ABI word 列へ変換する。
+引数は宣言順に処理し、各値のword列を[値の分類](#3-value-classification)から得る。\
+memory returnではcaller-owned return areaの先頭addressを1 wordのhidden argumentとして置き、その後ろにuser argumentを続ける。
 
-- Direct-1 は 1 word、Direct-2 は低位・高位の順に2 wordを追加する
-- Indirect は temporary の pointer 1 word を追加する
-
-先頭 6 word を `r1..r6` に置き、残りを `CFA + 0`, `CFA + 4`, ... に置く。\
-各wordは連続して配置し、値の前にalignmentのための空きwordを挿入しない。\
-Direct-2の低位wordが `r6` に置かれる場合、その高位wordを `CFA + 0` に置く。\
-stack argument area は caller が確保し、全体を 8-byte 境界へ切り上げる。
-
-memory return を使う関数では、return area の pointer を先頭の hidden argument word とする。\
-user argument はその後ろへ続ける。
+各引数の全wordが残りの `r1..r6` に収まる間は、順に空いているregisterへ置く。\
+全wordが収まらない最初の引数から最後の引数までは、各値の全wordを順に `CFA + 0`、`CFA + 4`、…へ置く。\
+stack上の値の先頭と各wordは4-byte alignedとし、word列を連続して置く。\
+callerが確保するstack argument areaのsizeはstackへ置くword数の4倍とする。
 
 ## 5. Return Values
 <!-- ond-spec-id: targets/kagura-v1/abi-return-values -->
@@ -93,18 +90,18 @@ user argument はその後ろへ続ける。
 - すべて Direct で合計 4 word 以下なら `r1..r4` で返す
 - Indirect value を含む場合、または合計 5 word 以上なら、すべての戻り値を caller-owned return area へ書く
 
-return area は戻り値を field とする record として配置する。\
-Direct-1 は 4-byte slot、Direct-2 と Indirect value は通常の memory layout を使い、各値を最大 4-byte の natural alignment へ揃える。
+caller-owned return areaは戻り値を宣言順のfieldとするrecordとして配置する。\
+各fieldのoffset、alignment、sizeとrecord全体のsizeは[通常のstruct layout](./machine.md#5-data-layout)に従う。\
+たとえば `([1]u8, u8, u16, i32)` のfield offsetは0、1、2、4で、recordのsizeは8 byte、alignmentは4 byteとなる。\
+ゼロサイズfieldはsize 0とし、return area全体の物理予約には最低1 byteを使う。
 
-狭いDirect-1のslotも配置alignmentは元の型に従うため、word境界とは限らない（例: `([1]u8, u8, u16, i32)` はoffset 0/1/6/12）。\
-狭いslotの値は型幅で読み書きし、未使用の上位byteは0として書く。\
-各値を[配置とアクセス幅](./machine.md#5-data-layout)に従って読み書きする。\
-ゼロサイズのIndirect fieldはrecord内でsize=0を維持し、return area全体の物理予約は最低1 byteとする。
+calleeは全戻り値を確定し、各fieldへ型のアクセス幅で書き込む。\
+このcopyの途中ではsafepointを実行しない。
 
 ## 6. Stack Frame
 <!-- ond-spec-id: targets/kagura-v1/abi-stack-frame -->
 
-callee は `CFA` より低い address に、8-byte の倍数の frame を確保する。
+callee は `CFA` より低い address に、4-byte の倍数の frame を確保する。
 
 ```text
 high address

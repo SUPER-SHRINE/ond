@@ -218,8 +218,10 @@ trap の文字列が `expected` なら `reason = "expected"` を指定します�
 
 ```ond
 func UnalignedStore() {
-    var value = 0x8001 as *u32
-    *value = 1
+    unsafe {
+        var value = 0x8001 as raw *u32
+        *value = 1
+    }
 }
 ```
 

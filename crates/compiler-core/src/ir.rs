@@ -312,10 +312,6 @@ pub mod ast {
             args: Vec<Expr>,
             span: Span,
         },
-        AllocType {
-            ty: Type,
-            span: Span,
-        },
         LayoutQuery {
             ty: Type,
             alignment: bool,
@@ -339,10 +335,6 @@ pub mod ast {
         Composite {
             ty: Type,
             elements: Vec<CompositeElement>,
-            span: Span,
-        },
-        New {
-            ty: Type,
             span: Span,
         },
     }
@@ -400,13 +392,11 @@ pub mod ast {
                 Self::Unary { span, .. }
                 | Self::Binary { span, .. }
                 | Self::Call { span, .. }
-                | Self::AllocType { span, .. }
                 | Self::LayoutQuery { span, .. }
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }
                 | Self::Cast { span, .. }
-                | Self::Composite { span, .. }
-                | Self::New { span, .. } => *span,
+                | Self::Composite { span, .. } => *span,
             }
         }
     }
@@ -753,7 +743,6 @@ pub mod hir {
             value: Box<Expr>,
             length: u32,
         },
-        Intrinsic(crate::semantic::Intrinsic),
         Call(Box<Call>),
         Unary {
             op: ast::UnaryOp,

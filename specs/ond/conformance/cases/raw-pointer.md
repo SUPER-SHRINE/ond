@@ -4,7 +4,7 @@
 ## Kagura scalar accessとaddress wrap
 <!-- ond-spec-id: conformance/raw-pointer/scalar-access-wrap -->
 
-要件は`PTR-02`、適用版はOnd Language v1とKagura v1とする。次の完全な`main.ond`をCore検査後にKagura実行する。deviceは`0x20000000`から64 byteの読み書きを受け付け、初期値をoffset 0のu8=11、offset 2のu16=1234、offset 4のu8=22とし、その他のbyteを`0xcc`とする。各accessの方向、device内offset、幅をsource順で記録する。
+要件は`PTR-02`と`MEM-04`、適用版はOnd Language v1とKagura v1とする。次の完全な`main.ond`をCore検査後にKagura実行する。deviceは`0x20000000`から64 byteの読み書きを受け付け、初期値をoffset 0のu8=11、offset 2のu16=1234、offset 4のu8=22とし、その他のbyteを`0xcc`とする。各accessの方向、device内offset、幅をsource順で記録する。
 
 ```ond
 package main
