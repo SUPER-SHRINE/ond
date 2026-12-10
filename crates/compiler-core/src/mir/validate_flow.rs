@@ -36,6 +36,10 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         }
         InstructionKind::SliceRange { slice, lo, hi } => values.extend([*slice, *lo, *hi]),
         InstructionKind::SliceMeasure { slice, .. } => values.push(*slice),
+        InstructionKind::InterfacePack { value, .. }
+        | InstructionKind::InterfaceNarrow { value }
+        | InstructionKind::InterfaceReceiver { value }
+        | InstructionKind::InterfaceLookup { value, .. } => values.push(*value),
         InstructionKind::AddressOf(p) | InstructionKind::Load { place: p, .. } => {
             place(p, &mut values)
         }

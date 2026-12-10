@@ -151,9 +151,12 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
             Some(TypeKind::F32) => Value::Float(0.0),
             Some(TypeKind::F64) => Value::Double(0.0),
             Some(TypeKind::Q16 | TypeKind::Q32) => Value::Fixed(0),
-            Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_) | TypeKind::Function(_)) => {
-                Value::Nil
-            }
+            Some(
+                TypeKind::Pointer(_)
+                | TypeKind::RawPointer(_)
+                | TypeKind::Function(_)
+                | TypeKind::Interface(_),
+            ) => Value::Nil,
             Some(TypeKind::Slice(_)) => Value::SliceZero,
             Some(TypeKind::Array { .. } | TypeKind::Struct(_)) => Value::Aggregate(Vec::new()),
             _ if types.is_integer(expr.ty) => Value::Int(BigInt::zero()),

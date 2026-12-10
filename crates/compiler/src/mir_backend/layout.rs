@@ -26,6 +26,7 @@ pub fn scalar(
         Some(U64 | F64 | Pointer(_)) => (8, false, false),
         Some(I64 | Q32) => (8, true, false),
         Some(Slice(_)) => (16, false, false),
+        Some(Interface(_)) => (12, false, false),
         Some(RawPointer(_) | Function(_)) => (4, false, false),
         _ => {
             return Err(error(
@@ -119,21 +120,17 @@ pub struct DataLayout {
     pub fields: Vec<u32>,
 }
 pub(super) fn words(types: &mir::TypeTable, ty: mir::TypeId) -> u32 {
-    if matches!(types.underlying_kind(ty), Some(mir::TypeKind::Slice(_))) {
-        4
-    } else if matches!(
-        types.underlying_kind(ty),
+    match types.underlying_kind(ty) {
+        Some(mir::TypeKind::Slice(_)) => 4,
+        Some(mir::TypeKind::Interface(_)) => 3,
         Some(
             mir::TypeKind::U64
-                | mir::TypeKind::I64
-                | mir::TypeKind::F64
-                | mir::TypeKind::Q32
-                | mir::TypeKind::Pointer(_)
-        )
-    ) {
-        2
-    } else {
-        1
+            | mir::TypeKind::I64
+            | mir::TypeKind::F64
+            | mir::TypeKind::Q32
+            | mir::TypeKind::Pointer(_),
+        ) => 2,
+        _ => 1,
     }
 }
 
@@ -144,7 +141,11 @@ pub fn aggregate(types: &mir::TypeTable, ty: mir::TypeId) -> bool {
     )
 }
 pub(super) fn copy_by_leaves(types: &mir::TypeTable, ty: mir::TypeId) -> bool {
-    aggregate(types, ty) || matches!(types.underlying_kind(ty), Some(mir::TypeKind::Slice(_)))
+    aggregate(types, ty)
+        || matches!(
+            types.underlying_kind(ty),
+            Some(mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_))
+        )
 }
 pub(super) fn align(n: u32, a: u32, span: Span) -> Result<u32, Diagnostic> {
     n.checked_add(a - 1)
@@ -228,9 +229,9 @@ pub(super) fn leaves(
                     walk(types, f.ty, offset + o, span, out)?;
                 }
             }
-            Some(mir::TypeKind::Slice(_)) => {
+            Some(mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_)) => {
                 let word = scalar(types, mir::TypeId::U32, span)?;
-                out.extend((0..4).map(|i| (offset + 4 * i, word)));
+                out.extend((0..words(types, ty)).map(|i| (offset + 4 * i, word)));
             }
             _ => out.push((offset, scalar(types, ty, span)?)),
         }

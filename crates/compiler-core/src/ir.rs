@@ -141,6 +141,7 @@ pub mod ast {
     pub struct Field {
         pub name: Ident,
         pub ty: Type,
+        pub embedded: bool,
         pub span: Span,
     }
 
@@ -265,10 +266,20 @@ pub mod ast {
             fields: Vec<Field>,
             span: Span,
         },
+        Interface {
+            members: Vec<InterfaceMember>,
+            span: Span,
+        },
         Func {
             signature: TypeSignature,
             span: Span,
         },
+    }
+
+    #[derive(Debug, Clone)]
+    pub enum InterfaceMember {
+        Embedded(Path),
+        Method(Ident, TypeSignature),
     }
 
     #[derive(Debug, Clone)]
@@ -733,6 +744,15 @@ pub mod hir {
     }
 
     #[derive(Debug, Clone)]
+    pub struct InterfaceBinding {
+        pub key: crate::semantic::MethodKey,
+        pub path: Vec<(u32, TypeId)>,
+        pub symbol: String,
+        pub signature: FunctionType,
+        pub function_type: TypeId,
+    }
+
+    #[derive(Debug, Clone)]
     pub enum ExprKind {
         Zero,
         Integer(u64),
@@ -773,6 +793,17 @@ pub mod hir {
             capacity: bool,
         },
         Function(String),
+        InterfaceMethod {
+            receiver: Box<Expr>,
+            key: crate::semantic::MethodKey,
+            receiver_type: TypeId,
+        },
+        InterfacePack {
+            value: Box<Expr>,
+            pointer_type: TypeId,
+            methods: Vec<InterfaceBinding>,
+        },
+        InterfaceNarrow(Box<Expr>),
         EvaluatedLength {
             value: Box<Expr>,
             length: u32,

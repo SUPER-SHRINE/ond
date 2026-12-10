@@ -22,7 +22,7 @@ func main() {
 
 変換可能な型と定数値の範囲条件は型ごとに定められています。\
 \
-同じunderlying typeを持つ定義型は、宣言したpackageが異なる場合も`as`で相互に変換できます。例えばstructを変換するときは、fieldの名前、順序、型がそれぞれ一致する必要があります。
+同じunderlying typeを持つ定義型は、宣言したpackageが異なる場合も`as`で相互に変換できます。例えばstructを変換するときは、fieldの名前、順序、型、埋め込みの有無がそれぞれ一致する必要があります。
 
 この例の共通manifestとcompile/link手順は[最初のプログラム](../../getting-started/first-program.md)を参照してください。
 

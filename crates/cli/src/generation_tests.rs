@@ -204,8 +204,8 @@ fn root_nominals_use_manifest_identity_in_generation_and_interface() {
     let boxed = json!({"package":"p","name":"box"});
     let public = json!({"package":"p","name":"Public"});
     let mut nominals = vec![
-        json!({"identity":boxed,"underlying":{"Struct":[{"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}),
-        json!({"identity":public,"underlying":{"Struct":[{"name":"Value","ty":{"Defined":boxed},"private_owner":null}]},"methods":[]}),
+        json!({"identity":boxed,"underlying":{"Struct":[{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}),
+        json!({"identity":public,"underlying":{"Struct":[{"embedded":false,"name":"Value","ty":{"Defined":boxed},"private_owner":null}]},"methods":[]}),
     ];
     nominals.sort_by_key(|value| value["identity"].to_string());
     assert_eq!(g["nominals"], json!(nominals));
@@ -372,7 +372,7 @@ fn constant_owners_and_methods_use_declaration_identity() {
         .unwrap();
     assert_eq!(
         boxed["methods"],
-        json!([{"name":"Get","identity":method,"pointer_receiver":false,"signature":{"parameters":[],"returns":["U8"]}}])
+        json!([{"name":"Get","identity":method,"pointer_receiver":false,"private_owner":null,"signature":{"parameters":[],"returns":["U8"]}}])
     );
 }
 
@@ -430,7 +430,7 @@ fn qualified_field_types_survive_value_node_coalescing() {
         let identity = json!({"package":"main/lib","name":"Node"});
         assert_eq!(
             g["nominals"],
-            json!([{"identity":identity,"underlying":{"Struct":[{"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}])
+            json!([{"identity":identity,"underlying":{"Struct":[{"embedded":false,"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}])
         );
         assert!(
             g["types"]
@@ -446,7 +446,7 @@ fn qualified_field_types_survive_value_node_coalescing() {
             json!("U32"),
             json!({"Defined":identity}),
             json!({"Pointer":{"Defined":identity}}),
-            json!({"Struct":[{"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"name":"Value","ty":"U8","private_owner":null}]}),
+            json!({"Struct":[{"embedded":false,"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]}),
             json!({"Function":{"parameters":[],"returns":[]}}),
             json!({"Function":{"parameters":[],"returns":["U32"]}}),
             json!({"Function":{"parameters":["U32"],"returns":["U32"]}}),

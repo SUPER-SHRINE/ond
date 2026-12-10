@@ -44,7 +44,7 @@ fn pkg01_source_files_have_complete_public_hash_input() {
     .map(
         |(path, text)| serde_json::json!({"path":path,"content_hash":cache::hash(text.as_bytes())}),
     );
-    let input = serde_json::json!({"contract":{"revision":11,"target":"kagura-v1","abi":"ond-kagura-v3"},"compiler_id":id,"manifest_hash":cache::hash(b"[project]\nname = \"p\"\n"),"package":"p","sources":sources,"dependencies":{},"generation":generation});
+    let input = serde_json::json!({"contract":{"revision":12,"target":"kagura-v1","abi":"ond-kagura-v3"},"compiler_id":id,"manifest_hash":cache::hash(b"[project]\nname = \"p\"\n"),"package":"p","sources":sources,"dependencies":{},"generation":generation});
     let result = compile(f.request(), &id).unwrap();
     assert_eq!(
         result.manifest.packages[0].build_id,
@@ -216,14 +216,38 @@ fn suffix_files_require_the_same_entry_and_syntax_contract() {
 
 #[test]
 fn obsolete_cached_artifact_is_regenerated_but_explicit_old_revision_is_rejected() {
-    let f = Fixture::new();
+    let f = source_project();
     let id = compiler_identity().unwrap();
     let cold = compile(f.request(), &id).unwrap();
     let reference = &cold.manifest.packages[0];
-    let mut artifact = cache::read_artifact(reference).unwrap();
-    artifact.contract.revision = 8;
+    let mut artifact = serde_json::to_value(cache::read_artifact(reference).unwrap()).unwrap();
+    artifact["contract"]["revision"] = 11.into();
+    for ty in artifact["interface"]["types"].as_array_mut().unwrap() {
+        if let Some(fields) = ty["kind"]
+            .get_mut("Struct")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for field in fields {
+                field.as_object_mut().unwrap().remove("embedded");
+            }
+        }
+        for method in ty["methods"].as_array_mut().unwrap() {
+            method.as_object_mut().unwrap().remove("private_owner");
+        }
+    }
     // cache索引の参照先も旧形式へ対応づけ、checksumだけの拒否と区別する。
-    let old = cache::publish(reference.path.parent().unwrap(), &artifact).unwrap();
+    let mut old = reference.clone();
+    let previous = cache::encode(&artifact).unwrap();
+    old.content_hash = cache::hash(&previous);
+    old.path = old
+        .path
+        .with_file_name(format!("{}-{}.ondpkg", old.build_id, old.content_hash));
+    fs::write(&old.path, previous).unwrap();
+    fs::write(
+        old.path.with_file_name(format!("{}.json", old.build_id)),
+        cache::encode(&old).unwrap(),
+    )
+    .unwrap();
     for entry in fs::read_dir(reference.path.parent().unwrap()).unwrap() {
         let path = entry.unwrap().path();
         if path
@@ -246,7 +270,7 @@ fn obsolete_cached_artifact_is_regenerated_but_explicit_old_revision_is_rejected
     assert!(recovered.frontend_ran);
     assert!(recovered.rebuilt.contains(&".".into()));
     let mut explicit = recovered.manifest;
-    explicit.contract.revision = 8;
+    explicit.contract.revision = 11;
     let mut explicit_artifact = explicit.clone();
     explicit_artifact.contract.revision = ond_protocol::REVISION;
     explicit_artifact.packages[0] = old;

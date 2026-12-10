@@ -1,6 +1,6 @@
 # nil値
 
-`nil`はpointerまたは関数pointer型のnil値です。\
+`nil`はmanaged pointer、関数pointer、interface型のnil値です。\
 \
 型を決める文脈が必要です。
 
@@ -23,9 +23,10 @@ func main() {
 ## nilを比較する
 
 同じ型のpointer値は`==`や`!=`で比較できます。\
+interface値を比較するときは `reader == nil` のように書きます。\
 \
 nil pointerを参照外しする前に、nilでないことを確認してください。
 
 この例の共通manifestとcompile/link手順は[最初のプログラム](../../getting-started/first-program.md)を参照してください。
 
-nilの型条件は[型仕様](../../../../specs/ond/language/v1/types.md#型同一性)に定義されています。
+nilの型条件は[型仕様](../../../../specs/ond/language/v1/types.md#nilとpointer)に定義されています。

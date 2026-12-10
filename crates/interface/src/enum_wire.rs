@@ -1,5 +1,5 @@
 //! Unit enum values use JSON strings; only data variants use tagged objects.
-use crate::{Field, Kind, Signature, TypeRef, Value, ValueKind};
+use crate::{Field, InterfaceMethod, Kind, Signature, TypeRef, Value, ValueKind};
 use serde::{Deserialize, Deserializer, de::Error};
 
 impl<'de> Deserialize<'de> for Kind {
@@ -12,6 +12,7 @@ impl<'de> Deserialize<'de> for Kind {
             Slice(TypeRef),
             Function(Signature),
             Struct(Vec<Field>),
+            Interface(Vec<InterfaceMethod>),
             Defined(TypeRef),
             RawPointer(TypeRef),
         }
@@ -45,6 +46,7 @@ impl<'de> Deserialize<'de> for Kind {
                 Payload::Array { length, element } => Kind::Array { length, element },
                 Payload::Function(value) => Kind::Function(value),
                 Payload::Struct(value) => Kind::Struct(value),
+                Payload::Interface(value) => Kind::Interface(value),
                 Payload::Defined(value) => Kind::Defined(value),
             },
         })

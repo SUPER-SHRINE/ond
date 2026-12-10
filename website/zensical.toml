@@ -204,6 +204,7 @@ nav = [
       "specs/ond/conformance/cases/boundaries-declarations.md",
       "specs/ond/conformance/cases/boundaries-operators.md",
       "specs/ond/conformance/cases/build-observations.md",
+      "specs/ond/conformance/cases/composition.md",
       "specs/ond/conformance/cases/debug-fault-contracts.md",
       "specs/ond/conformance/cases/diagnostic-causes.md",
       "specs/ond/conformance/cases/executable-binaries.md",

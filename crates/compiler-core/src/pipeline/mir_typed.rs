@@ -1,4 +1,5 @@
 //! Typed HIR to MIR CFG construction.
+mod composition;
 mod inline_asm;
 mod memory;
 use crate::{
@@ -13,14 +14,34 @@ pub(crate) fn lower_to_mir(
     hir: &hir::Project,
     elide_narrow_roundtrips: bool,
 ) -> Result<mir::Project, FrontendError> {
-    let lower_function = |function| lower_function(&hir.types, function, elide_narrow_roundtrips);
     let mut packages = Vec::new();
     for package in &hir.packages {
         let mut functions = Vec::new();
+        let mut adapters = Vec::new();
         for item in &package.items {
             if let hir::Item::Func(function) = item {
-                functions.push(lower_function(function)?);
+                functions.push(lower_function(
+                    &hir.types,
+                    function,
+                    elide_narrow_roundtrips,
+                    &mut adapters,
+                )?);
             }
+        }
+        let initializer = package
+            .initializer
+            .as_ref()
+            .map(|function| {
+                lower_function(&hir.types, function, elide_narrow_roundtrips, &mut adapters)
+            })
+            .transpose()?;
+        for adapter in adapters {
+            functions.push(lower_function(
+                &hir.types,
+                &adapter,
+                elide_narrow_roundtrips,
+                &mut Vec::new(),
+            )?);
         }
         packages.push(mir::Package {
             id: package.id,
@@ -62,11 +83,7 @@ pub(crate) fn lower_to_mir(
                     })
                 })
                 .collect::<Result<Vec<_>, FrontendError>>()?,
-            initializer: package
-                .initializer
-                .as_ref()
-                .map(lower_function)
-                .transpose()?,
+            initializer,
         });
     }
     Ok(mir::Project {
@@ -123,6 +140,7 @@ fn lower_function(
     types: &crate::semantic::TypeTable,
     function: &hir::FuncItem,
     elide_narrow_roundtrips: bool,
+    adapters: &mut Vec<hir::FuncItem>,
 ) -> Result<mir::Function, FrontendError> {
     let (locals, parameters) = match &function.body {
         hir::Body::Typed(body) => {
@@ -158,6 +176,8 @@ fn lower_function(
 
     let mut builder = FunctionBuilder {
         types,
+        function_name: &function.canonical_name,
+        adapters,
         locals,
         values: Vec::new(),
         blocks: Vec::new(),
@@ -338,6 +358,8 @@ fn prepare_address_taken_parameters(function: &mut mir::Function, mut next_id: u
 
 struct FunctionBuilder<'a> {
     types: &'a crate::semantic::TypeTable,
+    function_name: &'a str,
+    adapters: &'a mut Vec<hir::FuncItem>,
     locals: Vec<mir::Local>,
     values: Vec<mir::Value>,
     blocks: Vec<mir::BasicBlock>,
@@ -746,6 +768,15 @@ impl FunctionBuilder<'_> {
                 slice: self.lower_expr(slice)?,
                 capacity: *capacity,
             },
+            hir::ExprKind::InterfacePack {
+                value,
+                pointer_type,
+                methods,
+            } => self.lower_interface_pack(value, *pointer_type, methods)?,
+            hir::ExprKind::InterfaceNarrow(value) => mir::InstructionKind::InterfaceNarrow {
+                value: self.lower_expr(value)?,
+            },
+            hir::ExprKind::InterfaceMethod { .. } => return None,
             hir::ExprKind::EvaluatedLength { value, length } => {
                 self.lower_expr(value)?;
                 mir::InstructionKind::Constant(mir::Constant::Integer {
@@ -945,15 +976,25 @@ impl FunctionBuilder<'_> {
     fn lower_call(&mut self, call: &hir::Call) -> Option<Vec<mir::ValueId>> {
         // Evaluate the callee first, then arguments left to right. A direct
         // function reference has no evaluation effects of its own.
-        let callee = match &call.callee.kind {
-            hir::ExprKind::Function(symbol) => mir::Callee::Direct(symbol.clone()),
-            _ => mir::Callee::Indirect(self.lower_expr(&call.callee)?),
+        let (callee, signature, arguments) = if let hir::ExprKind::InterfaceMethod {
+            receiver,
+            key,
+            receiver_type,
+        } = &call.callee.kind
+        {
+            self.lower_interface_callee(call, receiver, key, *receiver_type)?
+        } else {
+            let callee = match &call.callee.kind {
+                hir::ExprKind::Function(symbol) => mir::Callee::Direct(symbol.clone()),
+                _ => mir::Callee::Indirect(self.lower_expr(&call.callee)?),
+            };
+            let arguments = call
+                .arguments
+                .iter()
+                .map(|arg| self.lower_expr(arg))
+                .collect::<Option<Vec<_>>>()?;
+            (callee, call.signature.clone(), arguments)
         };
-        let arguments = call
-            .arguments
-            .iter()
-            .map(|arg| self.lower_expr(arg))
-            .collect::<Option<Vec<_>>>()?;
         let results = call
             .signature
             .returns
@@ -972,7 +1013,7 @@ impl FunctionBuilder<'_> {
             results.clone(),
             mir::InstructionKind::Call {
                 callee,
-                signature: call.signature.clone(),
+                signature,
                 arguments,
                 effects: mir::CallEffects::Unknown,
             },

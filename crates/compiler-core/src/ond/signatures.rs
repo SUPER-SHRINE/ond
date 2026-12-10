@@ -12,6 +12,7 @@ impl Parser {
                     .name
                     .expect("declaration parser requires parameter names"),
                 ty: parameter.ty,
+                embedded: false,
                 span: parameter.span,
             })
             .collect();

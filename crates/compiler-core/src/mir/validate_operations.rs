@@ -72,7 +72,7 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     }
                     Constant::Nil(ty) => matches!(
                         types.underlying_kind(*ty),
-                        Some(TypeKind::Pointer(_) | TypeKind::Function(_))
+                        Some(TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_))
                     ),
                     Constant::Function { ty, signature, .. } => {
                         matches!(types.underlying_kind(*ty), Some(TypeKind::Function(actual)) if actual == signature)
@@ -103,7 +103,7 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                             || types.fixed_fraction(ty).is_some()
                             || matches!(
                                 types.underlying_kind(ty),
-                                Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Function(_))
+                                Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_))
                             )
                     }
                     BinaryOp::LessSigned
@@ -156,6 +156,30 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                 }
                 InstructionKind::SliceMeasure { slice, .. } => {
                     ty(*slice).and_then(element).is_some() && result == Some(TypeId::U32)
+                }
+                InstructionKind::InterfacePack { value, by_reference, keys, table } => {
+                    let pointer = ty(*value).is_some_and(|ty| matches!(types.underlying_kind(ty), Some(TypeKind::Pointer(_))));
+                    pointer == *by_reference && !table.is_empty()
+                        && matches!(result.and_then(|ty| types.underlying_kind(ty)),
+                            Some(TypeKind::Interface(methods)) if methods.iter().map(|method| &method.key).eq(keys))
+                }
+                InstructionKind::InterfaceNarrow { value } => {
+                    matches!((ty(*value).and_then(|ty| types.underlying_kind(ty)), result.and_then(|ty| types.underlying_kind(ty))),
+                        (Some(TypeKind::Interface(source)), Some(TypeKind::Interface(target)))
+                            if target.iter().all(|method| source.contains(method)))
+                }
+                InstructionKind::InterfaceReceiver { value } => {
+                    matches!(ty(*value).and_then(|ty| types.underlying_kind(ty)), Some(TypeKind::Interface(_)))
+                        && matches!(result.and_then(|ty| types.kind(ty)), Some(TypeKind::Pointer(TypeId::BOOL)))
+                }
+                InstructionKind::InterfaceLookup { value, key } => {
+                    let source = ty(*value).and_then(|ty| types.underlying_kind(ty));
+                    let target = result.and_then(|ty| types.underlying_kind(ty));
+                    matches!((source, target), (Some(TypeKind::Interface(methods)), Some(TypeKind::Function(signature)))
+                        if signature.parameters.first().is_some_and(|ty| matches!(types.kind(*ty), Some(TypeKind::Pointer(TypeId::BOOL))))
+                            && methods.iter().any(|method| &method.key == key
+                                && method.signature.parameters == signature.parameters[1..]
+                                && method.signature.returns == signature.returns))
                 }
                 InstructionKind::Check(Check::SliceBounds { slice, index }) => {
                     ty(*slice).and_then(element).is_some() && u32_value(*index)

@@ -42,7 +42,33 @@ heap/stack境界名と入力ObjectのLocal/Exported定義との衝突はlink err
 entryはExported Functionであり、branch relocationの解決先は実行可能なText内である。\
 reserved runtime symbolとの衝突、不正なimport定義、checked address overflowもlink errorとなる。\
 GC metadataを含むObjectには[GCのlink時検査](./targets/kagura-v1/gc.md#link時のmetadata検査)を適用する。\
+Interface tableと参照には[Interface tableのlink](#interface-tableのlink)を適用する。\
 解決結果は最終load address、patch済みinitialized bytes、section memory size、entry point、heap/stack boundaries、resolved symbolsを含む。
+
+## Interface tableのlink
+<!-- ond-spec-id: linking/interface-tables -->
+
+[Interface dispatch](./targets/kagura-v1/abi.md#interface-dispatch)のtableとadapterを含むObjectには、以下を適用する。\
+名前のprefix `P` はU+0001の直後に `ond.interface.` を連結した文字列とする。\
+LinkPlanのentry、heap、stack境界にはこのnamespaceの外にある名前を指定する。
+
+| 対象 | symbol名と成立条件 |
+| --- | --- |
+| Table | `P + "table." + suffix`。`suffix`は空でない。同じObjectのtableは互いに重ならない。`Local / Object / Rodata`で、section alignmentは4以上、table offsetは4-byte aligned |
+| Adapter | `P + "adapter." + suffix + "." + i`。`i`は対応table内の0始まり組番号を先頭zeroなしの10進表記で示す。同じObjectに置く`Local / Function / Text`で、sizeは正の4の倍数 |
+| Selector | `P + "selector." + H(name) + "." + H(owner)`。`H`はUTF-8 bytes各byteを小文字hex 2桁に変換して連結する。`name`は非空、`owner`は公開名なら空文字、非公開名なら宣言package。公開名の判定は[字句規則](./language/v1/lexical.md#source形式)に従う |
+
+table symbolのsizeは組数`N`に対して`4 + 8 × N`、`N`は1以上とする。\
+先頭wordにその件数を格納し、後続のselectorとadapterのslotはzeroで初期化して、それぞれにaddend 0の`Abs32`を1件指定する。\
+selector名はUTF-8へ復号可能なcanonical表記を使い、table内でmethod keyの昇順に厳密に並べる。\
+table内のrelocationはこのslotだけに置く。
+
+selectorとtableを参照するtable外のrelocationは`Text`内のaddend 0の`Abs32`とし、table参照は同じObjectの定義を指定する。\
+入力Objectでselector symbolを宣言する場合は`Imported / Object`とする。\
+linkerはtableまたは`Text`から参照される各selector名と、入力のImported selector宣言の集合を作る。\
+通常Objectと[GC metadata](./targets/kagura-v1/gc.md#ディレクトリとpackage-table)の後ろに、selector名の昇順で`Rodata`に4-byte alignedのzero wordを各1個確保し、そのwordを指す`Exported / Object` symbolを生成する。\
+linkerは相異なるselector名に相異なるaddressを割り当て、tableに現れない呼出し用のselector名にも同じ規則を適用する。\
+以上の形式と参照の違反はlink errorとなる。
 
 ## 最終配置とstartup
 <!-- ond-spec-id: linking/final-binary-placement -->

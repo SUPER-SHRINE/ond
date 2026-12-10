@@ -75,6 +75,7 @@ impl Parser {
             span: join_spans(receiver_name.span, type_span(&receiver_ty)),
             name: receiver_name,
             ty: receiver_ty,
+            embedded: false,
         };
         self.expect(TokenKind::RParen, "`)`")?;
         let name = match self.current().kind {
@@ -269,7 +270,7 @@ impl Parser {
             let ty = self.parse_type()?;
             let span = join_spans(name.span, type_span(&ty));
             self.expect(TokenKind::RParen, "`)`")?;
-            Some(Box::new(ast::Field { name, ty, span }))
+            Some(Box::new(ast::Field { name, ty, embedded: false, span }))
         } else {
             None
         };
@@ -330,11 +331,18 @@ impl Parser {
                 self.expect(TokenKind::LBrace, "`{`")?;
                 let mut fields = Vec::new();
                 while !self.at(TokenKind::RBrace) {
-                    let name = self.expect_ident()?;
-                    self.expect(TokenKind::Colon, "`:`")?;
-                    let ty = self.parse_type()?;
-                    let span = join_spans(name.span, type_span(&ty));
-                    fields.push(ast::Field { name, ty, span });
+                    if self.peek_kind(1) == Some(TokenKind::Colon) {
+                        let name = self.expect_ident()?;
+                        self.expect(TokenKind::Colon, "`:`")?;
+                        let ty = self.parse_type()?;
+                        let span = join_spans(name.span, type_span(&ty));
+                        fields.push(ast::Field { name, ty, embedded: false, span });
+                    } else {
+                        let path = self.parse_path()?;
+                        let name = path.segments.last().expect("nonempty path").clone();
+                        let span = path.span;
+                        fields.push(ast::Field { name, ty: ast::Type::Named(path), embedded: true, span });
+                    }
                     self.expect_semi()?;
                 }
                 let end = self.expect(TokenKind::RBrace, "`}`")?;
@@ -342,6 +350,24 @@ impl Parser {
                     fields,
                     span: join_spans(start, end),
                 })
+            }
+            TokenKind::Interface => {
+                let start = self.bump().span;
+                self.expect(TokenKind::LBrace, "`{`")?;
+                let mut members = Vec::new();
+                while !self.at(TokenKind::RBrace) {
+                    let member = if self.peek_kind(1) == Some(TokenKind::LParen) {
+                        let name = self.expect_binding_ident()?;
+                        let signature = self.parse_type_signature(false)?;
+                        ast::InterfaceMember::Method(name, signature)
+                    } else {
+                        ast::InterfaceMember::Embedded(self.parse_path()?)
+                    };
+                    members.push(member);
+                    self.expect_semi()?;
+                }
+                let end = self.expect(TokenKind::RBrace, "`}`")?;
+                Ok(ast::Type::Interface { members, span: join_spans(start, end) })
             }
             TokenKind::Func => {
                 let start = self.bump().span;
@@ -1137,6 +1163,7 @@ fn type_span(ty: &ast::Type) -> Span {
         | ast::Type::Slice(_, span)
         | ast::Type::Array { span, .. }
         | ast::Type::Struct { span, .. }
+        | ast::Type::Interface { span, .. }
         | ast::Type::Func { span, .. } => *span,
     }
 }

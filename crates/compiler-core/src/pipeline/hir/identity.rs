@@ -62,6 +62,9 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
             write!(output, "s{}:", structure.fields.len()).unwrap();
             for field in &structure.fields {
                 text(output, &field.name);
+                if field.embedded {
+                    output.push('b');
+                }
                 match field.private_owner {
                     Some(owner) => {
                         output.push('o');
@@ -77,6 +80,18 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
                     None => output.push('e'),
                 }
                 encode(output, field.ty, types, universe);
+            }
+        }
+        TypeKind::Interface(methods) => {
+            write!(output, "g{}:", methods.len()).unwrap();
+            for method in methods {
+                text(output, &method.key.name);
+                text(
+                    output,
+                    method.key.private_owner.as_deref().unwrap_or_default(),
+                );
+                sequence(output, &method.signature.parameters, types, universe);
+                sequence(output, &method.signature.returns, types, universe);
             }
         }
         TypeKind::Bool => output.push('b'),

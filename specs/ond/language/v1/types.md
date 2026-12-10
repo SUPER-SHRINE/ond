@@ -1,7 +1,7 @@
 # 型と値構造
 <!-- ond-spec-id: language/v1-types -->
 
-本章は型、型同一性、pointer、array、struct、methodを定義する。
+本章は型、型同一性、pointer、array、struct、method、interfaceを定義する。
 
 ## 構文
 <!-- ond-spec-id: language/v1-types-grammar-reference -->
@@ -46,6 +46,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - `[N]T`
 - `[]T`
 - `struct`
+- `interface`
 
 関数が値を返さない場合はarrowと戻り値型を書かない。\
 空の戻り値リスト`-> ()`は関数宣言・関数型ともcompile errorとなる。
@@ -64,12 +65,13 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 
 - 型の同一性は以下の宣言identityと構造により定まる
 - defined typeは各宣言に固有の型であり、構造が一致しても別の宣言の型とは同一にならない
-- 無名のstruct型はfieldの個数・順序・名前・型が一致する場合に同一となる
+- 無名のstruct型はfieldの個数・順序・名前・型・埋め込みの有無が一致する場合に同一となる
   - 非公開fieldの名前には宣言packageの同一性も含める
   - 公開fieldの名前はpackageに依存しない
 - 配列型は長さと要素型、slice型は要素型、managed reference型とraw pointer型はそれぞれ同じconstructorを用い、かつ参照先の型が一致する場合に同一となる
   - 推論長配列も長さ確定後は同じ規則を使う
 - 関数型の同一性はparameter型の列と戻り値型の列により定まる
+- 無名のinterface型の同一性は[interfaceのmethod集合](#interface)のkeyと対応するsignatureで定まる
 - 要素型・field型・参照先型・parameter型・戻り値型の比較では、defined typeの区別を維持する
   - 比較する各構成型に宣言固有identityを適用する
 
@@ -88,7 +90,8 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 浮動小数点型のリテラルは[浮動小数点規則](./runtime-behavior.md#floating-point-arithmetic)、固定小数点型のリテラルは[固定小数点規則](./runtime-behavior.md#fixed-point-arithmetic)に従う。
 
 型変換は `value as T` と書く。\
-対象となる型の最外層がdefined typeである間は、その型宣言のunderlying typeを辿る。\
+変換先がinterfaceのときは[interfaceへの変換](#interfaceへの変換)に従う。\
+それ以外の変換では、対象となる型の最外層がdefined typeである間は、その型宣言のunderlying typeを辿る。\
 変換元と変換先で得た型が上記の同一性を満たす場合は明示変換が成立し、変換先の型で変換元と同じ値を得る。\
 この変換はスカラー値の格納bitsを保ち、配列の要素とstructのfieldの値を変換結果へコピーする。\
 この条件は異なるpackageで宣言した型にも適用する。構成型に含まれるdefined typeの宣言identityと非公開fieldの所属packageは、型同一性の比較に含める。\
@@ -141,7 +144,7 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 managed referenceが関わる明示変換は、両型のunderlying typeが同じ`*T`である場合に成立する。\
 raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)に従う。
 
-`nil`はmanaged reference型とfunction pointer型のzero valueを表す。\
+`nil`はmanaged reference型、function pointer型、interface型のzero valueを表す。\
 代入、引数、return、比較などで対応する型文脈を必要とし、型文脈を得ない入力はcompile errorとなる。
 
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
@@ -198,7 +201,7 @@ lookup := [8]u32{2: 100, 5: 200}
 inferred := [...]u32{10, 20, 30}
 ```
 
-- struct literal は `T{field: value}` の field 名付き形式だけを許可する
+- struct literal は `T{field: value}` の field 名付き形式とし、keyは`T`の直接field名とする
 - array literal は key のない要素と、compile-time integer index を key とする `index: value` を許可する
   - 最初の key なし要素の index は 0、以降は直前の要素の index に 1 を加えた値とする
 - `[...]T` の長さは最大 index に 1 を加えた値とし、その長さが `2^32-1` を超える場合は compile error とする
@@ -208,6 +211,30 @@ inferred := [...]u32{10, 20, 30}
 - 初期化式は source 上の左から右へ 1 回ずつ評価する
 - nested composite literalもそれぞれ型を明示する
 - composite literalは指定型の値を生成し、`&T{...}`の参照先は[メモリ管理](./execution.md#メモリ管理)に従い生成する
+
+### Structの埋め込み
+<!-- ond-spec-id: type-system/struct-embedding -->
+
+structのfield列に型名 `A` またはpackage修飾型名 `pkg.A` を置くと、その型の値を保持する埋め込みfieldを宣言する。\
+型名が参照する型は、underlying typeがstructであるdefined typeに限る。\
+field名は型名の最後のidentifier `A` とし、直接field名の一意性、fieldの可視性、layout、初期化および値copyには通常のfield規則を適用する。\
+`B` の埋め込みfieldが型 `A` であるとき、`A` の値は `b.A` のようにfieldを選択して取り出す。
+
+### Member選択
+<!-- ond-spec-id: type-system/member-selection -->
+
+structのselector `x.M` はfieldまたはmethodへの経路を選択する。\
+深さ0をreceiver型の直接fieldと直接methodとし、埋め込みfieldを1段辿るごとに深さを1増やす。\
+method候補には[通常のmethod呼出し](#method)が要求するreceiver条件を適用する。
+
+各経路では末端memberの可視性を判定する。\
+可視な候補を持つ最小深度を採用し、その深度に経路が1本あれば選択する。\
+候補がない場合や、同じ最小深度に複数の経路がある場合はcompile errorとなる。\
+同じ宣言へ至る別々の埋め込み経路も個別の候補として数える。
+
+選択後はbaseを一度評価し、選択した埋め込み経路を辿った対象にfieldアクセスまたはmethod呼出しを適用する。\
+fieldのaddressabilityはそのstorageを明示的なfield選択で参照した場合と同じとする。\
+`x.A.M` のようにselectorを複数書いた場合は、記述された各selectorで独立にmember選択と可視性を検査する。
 
 ### Method
 <!-- ond-spec-id: type-system/methods -->
@@ -221,9 +248,10 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 ```
 
 - receiverは `T` または `*T` で、`T`を宣言したpackage内でだけ宣言できる
-  - `T`のunderlying typeはstructに限らない
+  - `T`のunderlying typeには[interface](#interface)で定義する型以外の型を使用できる
 - value receiverは値をcopyし、pointer receiverはpointer値を渡す
-  - method呼出しでは完全一致、addressableなreceiverの1段のaddress取得、pointer receiverの1段の参照外しの順で候補を選ぶ
+  - method呼出しではreceiverの完全一致、addressableな値receiverの1段のaddress取得、receiverの1段の参照外しを許す
+  - 埋め込み経路から得るreceiverにも同じ調整を適用する
   - 通常のfieldアクセスと明示変換はそれぞれの規則で解決する
 - `nil`のpointer receiverも呼び出せる
   - 呼出し自体はfaultせず、method内でそのpointerを参照外しした時点で[managed referenceの参照外し](./runtime-behavior.md#managed-reference)を適用する
@@ -236,3 +264,54 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 - method selectorは上記のmethod callのcalleeとして使う
   - callを伴わないmethod値と`Type.Method`による関数値参照はcompile errorとなる
   - function pointer値として渡す関数は[トップレベル関数](./declarations.md#関数)の規則に従う
+
+## Interface
+<!-- ond-spec-id: type-system/interfaces -->
+
+interface型は1個以上のmethod要件を持つ。\
+各method要件のkeyはmethod名と、名前が非公開の場合はその宣言の論理package pathで構成する。\
+signatureはreceiverを含まないparameter型の列と戻り値型の列とし、同一性は[型同一性](#型同一性)に従う。\
+呼出し側から選択できるmethod要件には[methodの可視性](#method)を適用する。
+
+interfaceのmethod集合は、直接書いたmethod要件と、構成するinterfaceのmethod集合の和集合とする。\
+構成memberの型名は、underlying typeがinterfaceであるdefined typeを参照する。\
+同じkeyと同じsignatureのmethod要件は1つにまとめ、同じkeyでsignatureが異なる場合や、構成経路が循環する場合はcompile errorとする。\
+構成経路は構成memberとして記述した型名だけを辿る。
+
+interface値はnil、またはreceiverのstorageと各method要件を満たすmethod実装との組である。\
+copyはこの組を保持し、同じstorageとmethod実装を使う。\
+interface値をoperandに取る比較は、片方をinterface型の式、もう片方を`nil`とする`==`と`!=`であり、結果型は`bool`とする。\
+`==`はinterface値がnilのときにtrue、`!=`はその反転を返す。
+
+interface selectorは呼出しのcalleeとして使い、指定したmethod要件のsignatureを引数と戻り値に適用する。\
+receiverと引数は[関数呼出しの評価順](./runtime-behavior.md#式の評価)で一度ずつ評価する。\
+引数の評価を終えた時点で、先に評価したreceiverがnilならtrapで停止する。\
+それ以外はreceiverのstorageから選択された実装を呼び出す。
+
+### Concrete型のmethod集合
+<!-- ond-spec-id: type-system/concrete-method-set -->
+
+defined typeまたはstruct型 `T` の値のmethod集合ではvalue receiver、managed reference `*T` の集合ではvalue receiverとpointer receiverを候補とする。\
+無名struct型では埋め込みfieldを経由するmethodが候補となる。\
+埋め込みstructを辿る場合は、外側の型が値かmanaged referenceかに応じてこの候補条件を埋め込み先にも適用する。\
+各keyについて[member選択](#member選択)を適用し、一意の最浅経路がmethodを指す場合にそのmethodを集合へ入れる。\
+非公開memberの照合は当該keyの宣言packageから行い、公開memberの照合には各packageから共通に見えるmemberを用いる。\
+値をaddressableにできるかどうかは、この集合に影響しない。
+
+### Interfaceへの変換
+<!-- ond-spec-id: type-system/interface-conversions -->
+
+`x as I` は、静的な変換元型のmethod集合に `I` の各keyと完全に同じsignatureのmethodがある場合に成立する。\
+変換元には、[concrete型のmethod集合](#concrete型のmethod集合)を持つ型またはinterface型を用いる。\
+assignment、argument、returnには[型同一性](#型)を適用する。
+
+変換元の式を一度評価し、変換元の型によって結果を次のように定める。
+
+| 静的な変換元型 | 結果 |
+| --- | --- |
+| concrete value型 `T` | 評価時点の値を通常の値copyで新しいmanaged storageに格納し、選択された各実装と組み合わせる |
+| managed reference型 `*T` およびunderlying typeがmanaged referenceであるdefined type | nilならnilとし、それ以外は参照が指すstorageを静的な変換元型の集合から選択された各実装と組み合わせる |
+| interface型 | nilならnilとし、それ以外はstorageと変換先の各keyに対応する元の実装を保持する |
+
+methodを呼び出すときは、concrete型で選択した埋め込み経路をstorageから辿り、value receiverにはその時点の値のcopy、pointer receiverにはその対象storageへのmanaged referenceを渡す。\
+storageの生存期間と確保失敗は[メモリ管理](./execution.md#メモリ管理)に従う。

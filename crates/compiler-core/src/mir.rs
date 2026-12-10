@@ -8,12 +8,14 @@ mod validate_operations;
 mod validate_types;
 
 use crate::project::PackageId;
-pub use crate::semantic::{FunctionType, TypeId, TypeKind, TypeTable};
+pub use crate::semantic::{FunctionType, MethodKey, TypeId, TypeKind, TypeTable};
 use crate::source::Span;
 
 pub use display::format_project;
 pub(crate) use narrow_f32_roundtrip::elide_narrow_f32_roundtrips;
 pub use validate::{ValidationError, validate_function, validate_project};
+
+pub const INTERFACE_ADAPTER_PREFIX: &str = "\u{1}ond.interface.adapter.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -167,6 +169,22 @@ pub enum InstructionKind {
         slice: ValueId,
         capacity: bool,
     },
+    InterfacePack {
+        value: ValueId,
+        by_reference: bool,
+        table: String,
+        keys: Vec<crate::semantic::MethodKey>,
+    },
+    InterfaceNarrow {
+        value: ValueId,
+    },
+    InterfaceReceiver {
+        value: ValueId,
+    },
+    InterfaceLookup {
+        value: ValueId,
+        key: crate::semantic::MethodKey,
+    },
     AddressOf(Place),
     LocalStorageLive(LocalId),
     Load {
@@ -212,7 +230,27 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::Constant(_) | Self::Unary { .. } | Self::SliceMeasure { .. } => Effects::PURE,
+            Self::Constant(_)
+            | Self::Unary { .. }
+            | Self::SliceMeasure { .. }
+            | Self::InterfacePack {
+                by_reference: true, ..
+            }
+            | Self::InterfaceNarrow { .. }
+            | Self::InterfaceReceiver { .. } => Effects::PURE,
+            Self::InterfacePack {
+                by_reference: false,
+                ..
+            } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: true,
+                calls: true,
+            },
+            Self::InterfaceLookup { .. } => Effects {
+                memory: MemoryEffect::Read,
+                may_trap: true,
+                calls: false,
+            },
             Self::SliceMake { .. } | Self::SliceAppend { .. } => Effects {
                 memory: MemoryEffect::ReadWrite,
                 may_trap: true,

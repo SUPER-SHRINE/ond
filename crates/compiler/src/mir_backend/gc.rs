@@ -20,7 +20,9 @@ pub(super) fn contains_references(types: &mir::TypeTable, ty: mir::TypeId) -> bo
             return false;
         }
         match types.underlying_kind(ty) {
-            Some(mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_)) => true,
+            Some(
+                mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_),
+            ) => true,
             Some(mir::TypeKind::Array { length, element }) => {
                 *length != 0 && visit(types, *element, seen)
             }
@@ -214,7 +216,9 @@ impl TableWriter<'_> {
         }
         let span = Span::synthetic();
         match types.underlying_kind(ty) {
-            Some(mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_)) => {
+            Some(
+                mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_) | mir::TypeKind::Interface(_),
+            ) => {
                 let start = self.start()?;
                 self.word(1);
                 self.symbol(descriptor_symbol(ty), start, SymbolBinding::Local)
@@ -276,6 +280,16 @@ impl Context<'_> {
         local: mir::LocalId,
     ) -> Result<(), Diagnostic> {
         let ty = self.f.locals[local.0 as usize].ty;
+        self.allocate_value(i, ty)?;
+        self.e.store(1, self.frame.local(local));
+        Ok(())
+    }
+
+    pub(super) fn allocate_value(
+        &mut self,
+        i: &mir::Instruction,
+        ty: mir::TypeId,
+    ) -> Result<(), Diagnostic> {
         self.e
             .immediate(1, layout::data(&self.p.types, ty, i.span)?.size);
         if contains_references(&self.p.types, ty) {
@@ -284,9 +298,7 @@ impl Context<'_> {
         } else {
             self.e.immediate(2, 0);
         }
-        self.gc_allocate(i)?;
-        self.e.store(1, self.frame.local(local));
-        Ok(())
+        self.gc_allocate(i)
     }
 
     pub(super) fn allocate_backing(

@@ -937,16 +937,7 @@ fn find_in_type<'a>(
     function: Option<CompletionScope<'a>>,
 ) -> Option<Reference<'a>> {
     match ty {
-        ast::Type::Named(path) => path
-            .segments
-            .iter()
-            .position(|ident| contains(ident.span, offset))
-            .map(|segment| Reference::Name {
-                path,
-                segment,
-                function,
-                type_position: true,
-            }),
+        ast::Type::Named(path) => type_path_reference(path, offset, function),
         ast::Type::Pointer(inner, _)
         | ast::Type::RawPointer(inner, _)
         | ast::Type::Slice(inner, _) => find_in_type(inner, offset, function),
@@ -957,17 +948,44 @@ fn find_in_type<'a>(
         ast::Type::Struct { fields, .. } => fields
             .iter()
             .find_map(|field| find_in_type(&field.ty, offset, function)),
-        ast::Type::Func { signature, .. } => signature
-            .params
-            .iter()
-            .find_map(|field| find_in_type(&field.ty, offset, function))
-            .or_else(|| {
-                signature
-                    .results
-                    .iter()
-                    .find_map(|ty| find_in_type(ty, offset, function))
-            }),
+        ast::Type::Func { signature, .. } => signature_reference(signature, offset, function),
+        ast::Type::Interface { members, .. } => members.iter().find_map(|member| match member {
+            ast::InterfaceMember::Embedded(path) => type_path_reference(path, offset, function),
+            ast::InterfaceMember::Method(_, signature) => {
+                signature_reference(signature, offset, function)
+            }
+        }),
     }
+}
+
+fn type_path_reference<'a>(
+    path: &'a ast::Path,
+    offset: usize,
+    function: Option<CompletionScope<'a>>,
+) -> Option<Reference<'a>> {
+    let segment = path
+        .segments
+        .iter()
+        .position(|ident| contains(ident.span, offset))?;
+    Some(Reference::Name {
+        path,
+        segment,
+        function,
+        type_position: true,
+    })
+}
+
+fn signature_reference<'a>(
+    signature: &'a ast::TypeSignature,
+    offset: usize,
+    function: Option<CompletionScope<'a>>,
+) -> Option<Reference<'a>> {
+    signature
+        .params
+        .iter()
+        .map(|param| &param.ty)
+        .chain(&signature.results)
+        .find_map(|ty| find_in_type(ty, offset, function))
 }
 
 fn resolve_expr_type(

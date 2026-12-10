@@ -70,7 +70,7 @@ pub(crate) fn package_and_type_ids(
             let Some(receiver) = item.receiver else {
                 continue;
             };
-            if !public(&item.name) || attached.contains(&item.canonical_name) {
+            if attached.contains(&item.canonical_name) {
                 continue;
             }
             let (base, pointer_receiver) = match project.types.get(receiver).map(|ty| &ty.kind) {
@@ -89,8 +89,14 @@ pub(crate) fn package_and_type_ids(
                     .map(|parameter| parameter.ty),
                 item.signature.returns.iter().copied(),
             )?;
+            let owner = writer.types[local as usize]
+                .name
+                .as_deref()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(package, _)| package.to_owned());
             writer.types[local as usize].methods.push(ConcreteMethod {
                 name: item.name.clone(),
+                private_owner: if public(&item.name) { None } else { owner },
                 signature,
                 pointer_receiver,
                 symbol: item.canonical_name.clone(),
@@ -191,11 +197,27 @@ impl Writer<'_> {
                     fields.push(Field {
                         name: field.name,
                         ty: self.ty(field.ty)?,
+                        embedded: field.embedded,
                         private_owner: owner,
                     });
                 }
                 Kind::Struct(fields)
             }
+            TypeKind::Interface(methods) => Kind::Interface(
+                methods
+                    .into_iter()
+                    .map(|method| {
+                        Ok(ond_interface::InterfaceMethod {
+                            name: method.key.name,
+                            private_owner: method.key.private_owner,
+                            signature: self.signature(
+                                method.signature.parameters.into_iter(),
+                                method.signature.returns.into_iter(),
+                            )?,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+            ),
         };
         self.types[local as usize] = Type {
             name: if matches!(kind, Kind::Defined(_)) {

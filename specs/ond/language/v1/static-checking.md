@@ -75,6 +75,7 @@ RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従�
 - builtin raw pointer indexは型`u32`のindexを要求する
 - raw pointerを含む明示`as`変換は、`u32`と`raw *T`の間、および同じ`raw *T`をunderlying型とする型の間で成立する。変換はaddressを保つ。unsuffixed integer literalは変換元文脈の`u32`として解釈する
 - builtin raw dereference/indexは`bool`、幅32bit以下の整数、`f32`、`q16`、およびそれらをunderlying型とするdefined typeに限る
+- 埋め込みfieldおよびinterfaceの構成条件は[型の定義](./types.md#structの埋め込み)と[interface](./types.md#interface)に従う
 - `NamedType` と `QualifiedIdent` は type 名としても value 名としても文脈で解釈する
   - package-qualified name の右辺は exported な top-level 名でなければならない
 
@@ -103,6 +104,7 @@ v1 は次の式を持つ。
 - 浮動小数点型の `+`, `-`, `*`, `/`
 - 固定小数点型の `+`, `-`, `*`, `/`, `%`
 - 同じ integer 型、`bool`、同一のmanaged reference型、同じ function pointer 型に対する `==`, `!=`
+- interface型の式と`nil`に対する[比較](./types.md#interface)
 - 同じ浮動小数点型または同じ固定小数点型に対する `==`, `!=`, `<`, `<=`, `>`, `>=`
 - integer に対する `<`, `<=`, `>`, `>=`
 - `bool` に対する `!`, `&&`, `||`

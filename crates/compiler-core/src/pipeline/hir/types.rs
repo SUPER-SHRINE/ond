@@ -35,6 +35,7 @@ pub(super) struct TypePackage {
     pub(super) generation: RefCell<super::generation::Collector>,
     pub(super) id: PackageId,
     pub(super) logical_path: String,
+    pub(super) method_owner: String,
     pub(super) imports: BTreeMap<FileId, BTreeMap<String, PackageId>>,
     pub(super) declarations: BTreeMap<String, TypeDeclaration>,
     pub(super) constants: BTreeMap<String, (Option<ast::Type>, ast::Expr)>,
@@ -52,6 +53,7 @@ pub(super) fn collect_type_universe(
     types: &mut crate::semantic::TypeTable,
 ) -> Vec<TypePackage> {
     let sources = std::sync::Arc::new(loaded.sources.clone());
+    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
     ast.packages
         .iter()
         .filter_map(|package| {
@@ -174,6 +176,13 @@ pub(super) fn collect_type_universe(
                 generation: RefCell::default(),
                 id: source.id,
                 logical_path: package.logical_path.clone(),
+                method_owner: if package.logical_path == "." && source.directory == loaded.root {
+                    root_name
+                        .clone()
+                        .unwrap_or_else(|| package.logical_path.clone())
+                } else {
+                    package.logical_path.clone()
+                },
                 imports,
                 declarations,
                 constants,
@@ -286,10 +295,13 @@ pub(super) fn resolve_defined_type(
     if !matches!(types.kind(type_id), Some(TypeKind::Pending)) {
         return Some(type_id);
     }
+    // Indirect references need only the reserved identity. Resolve each pending
+    // declaration at its own root, so a signature cannot introduce an apparent
+    // cycle into the graph of bare interface embeddings.
+    if indirected {
+        return Some(type_id);
+    }
     if visiting.contains(&type_id) {
-        if indirected {
-            return Some(type_id);
-        }
         diagnostics.push(Diagnostic::error(
             declaration.span,
             format!("direct recursive type `{name}` is not allowed"),
@@ -328,7 +340,7 @@ pub(super) fn resolve_type(
     visiting: &mut BTreeSet<crate::semantic::TypeId>,
     diagnostics: &mut Diagnostics,
 ) -> Option<crate::semantic::TypeId> {
-    use crate::semantic::{FunctionType, StructField, StructType, TypeId, TypeKind};
+    use crate::semantic::{InterfaceMethod, MethodKey, StructField, StructType, TypeId, TypeKind};
 
     match ty {
         ast::Type::Named(path) if path.segments.len() == 1 => {
@@ -535,9 +547,20 @@ pub(super) fn resolve_type(
                     visiting,
                     diagnostics,
                 )?;
+                if field.embedded
+                    && !matches!(types.kind(ty), Some(TypeKind::Pending))
+                    && !named_struct(types, ty)
+                {
+                    diagnostics.push(Diagnostic::error(
+                        field.span,
+                        "embedded field requires a named struct value type",
+                    ));
+                    return None;
+                }
                 resolved.push(StructField {
                     name: field.name.name.clone(),
                     ty,
+                    embedded: field.embedded,
                     private_owner: (!field
                         .name
                         .name
@@ -552,40 +575,114 @@ pub(super) fn resolve_type(
             types.record_struct_layout_site(id, *span);
             Some(id)
         }
+        ast::Type::Interface { members, span } => {
+            let package = universe.iter().find(|package| package.id == package_id)?;
+            let mut resolved = BTreeMap::new();
+            for member in members {
+                let (methods, at) = match member {
+                    ast::InterfaceMember::Embedded(path) => {
+                        let ty = resolve_type(
+                            package_id,
+                            &ast::Type::Named(path.clone()),
+                            universe,
+                            types,
+                            false,
+                            visiting,
+                            diagnostics,
+                        )?;
+                        let Some(TypeKind::Interface(methods)) = types.underlying_kind(ty) else {
+                            diagnostics.push(Diagnostic::error(
+                                path.span,
+                                "embedded interface member requires a named interface type",
+                            ));
+                            return None;
+                        };
+                        (methods.clone(), path.span)
+                    }
+                    ast::InterfaceMember::Method(name, signature) => {
+                        if name.name == "_" {
+                            diagnostics.push(Diagnostic::error(
+                                name.span,
+                                "blank identifier cannot name a method",
+                            ));
+                            return None;
+                        }
+                        let signature = resolve_type_signature(
+                            package_id,
+                            signature,
+                            universe,
+                            types,
+                            visiting,
+                            diagnostics,
+                        )?;
+                        let method = InterfaceMethod {
+                            key: MethodKey::new(&name.name, &package.method_owner),
+                            signature,
+                        };
+                        (vec![method], name.span)
+                    }
+                };
+                for method in methods {
+                    if let Some(previous) =
+                        resolved.insert(method.key.clone(), method.signature.clone())
+                        && previous != method.signature
+                    {
+                        diagnostics.push(Diagnostic::error(
+                            at,
+                            format!("conflicting interface method `{}`", method.key.name),
+                        ));
+                        return None;
+                    }
+                }
+            }
+            if resolved.is_empty() {
+                diagnostics.push(Diagnostic::error(
+                    *span,
+                    "interface requires at least one method",
+                ));
+                return None;
+            }
+            let methods = resolved
+                .into_iter()
+                .map(|(key, signature)| InterfaceMethod { key, signature })
+                .collect();
+            Some(types.intern(TypeKind::Interface(methods), *span))
+        }
         ast::Type::Func { signature, span } => {
-            let mut parameters = Vec::new();
-            for parameter in &signature.params {
-                parameters.push(resolve_type(
-                    package_id,
-                    &parameter.ty,
-                    universe,
-                    types,
-                    true,
-                    visiting,
-                    diagnostics,
-                )?);
-            }
-            let mut returns = Vec::new();
-            for result in &signature.results {
-                returns.push(resolve_type(
-                    package_id,
-                    result,
-                    universe,
-                    types,
-                    true,
-                    visiting,
-                    diagnostics,
-                )?);
-            }
-            Some(types.function(
-                FunctionType {
-                    parameters,
-                    returns,
-                },
-                *span,
-            ))
+            let signature = resolve_type_signature(
+                package_id,
+                signature,
+                universe,
+                types,
+                visiting,
+                diagnostics,
+            )?;
+            Some(types.function(signature, *span))
         }
     }
+}
+
+fn resolve_type_signature(
+    package: PackageId,
+    signature: &ast::TypeSignature,
+    universe: &[TypePackage],
+    types: &mut crate::semantic::TypeTable,
+    visiting: &mut BTreeSet<crate::semantic::TypeId>,
+    diagnostics: &mut Diagnostics,
+) -> Option<crate::semantic::FunctionType> {
+    let mut resolve = |ty| resolve_type(package, ty, universe, types, true, visiting, diagnostics);
+    Some(crate::semantic::FunctionType {
+        parameters: signature
+            .params
+            .iter()
+            .map(|parameter| resolve(&parameter.ty))
+            .collect::<Option<_>>()?,
+        returns: signature
+            .results
+            .iter()
+            .map(resolve)
+            .collect::<Option<_>>()?,
+    })
 }
 
 pub(super) fn resolve_all_defined_types(
@@ -615,6 +712,26 @@ pub(super) fn resolve_all_defined_types(
             diagnostics,
         );
     }
+    if diagnostics.is_empty() {
+        for definition in types.definitions() {
+            if let crate::semantic::TypeKind::Struct(structure) = &definition.kind {
+                for field in &structure.fields {
+                    if field.embedded && !named_struct(types, field.ty) {
+                        diagnostics.push(Diagnostic::error(
+                            field.span,
+                            "embedded field requires a named struct value type",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn named_struct(types: &crate::semantic::TypeTable, ty: crate::semantic::TypeId) -> bool {
+    use crate::semantic::TypeKind;
+    matches!(types.kind(ty), Some(TypeKind::Defined { .. }))
+        && matches!(types.underlying_kind(ty), Some(TypeKind::Struct(_)))
 }
 
 fn resolve_array_length(expr: &ast::Expr) -> Option<u32> {

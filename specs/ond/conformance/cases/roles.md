@@ -2,7 +2,7 @@
 <!-- ond-spec-id: conformance/cases/roles -->
 
 要件は`ROLE-01`〜`ROLE-10`とし、各節で対応する規範と観測操作を指定する。\
-適用版はOnd Language v1、Contract revision 11、target kagura-v1、ABI ond-kagura-v3である。\
+適用版はOnd Language v1、Contract revision 12、target kagura-v1、ABI ond-kagura-v3である。\
 各行は独立したprojectで、既存cacheと依存projectは、そのcaseが指定する場合だけ置く。\
 入力はUTF-8、LF区切り、末尾LFありとし、`<br>`はLF、HTML entityは元の文字へ復号する。\
 特記しないcompile操作はproject rootで`ond compile .`を実行し、成功はexit 0、source/config入力の失敗はexit 1と原因診断を比較する。\
@@ -291,7 +291,7 @@ cache操作では同じcompilerを用い、各行の最初はcacheなしでcompi
 | ROLE-07.selected-hash | 同じsourceをrole未指定・Debug・Releaseの3構成でcompile | generationが等しくてもroles.selectedがnull・Debug・Releaseと異なるため、各構成のPackageBuildInput bytesとpackage build_idが異なる |
 | ROLE-07.role-input | DebugのPackageBuildInputをcanonical化 | roles fieldは`{"names":["Debug","Development","Release"],"selected":"Debug"}`、他のfieldは公開入力規則から構成 |
 | ROLE-07.primary-input | 指定なしのPackageBuildInputをcanonical化 | roles fieldは`{"names":["Debug","Development","Release"],"selected":null}` |
-| ROLE-07.unconfigured-hash | [HASH-01.package-empty](./package-hash.md#hash-01package-empty)を実行 | roles fieldを省略し、既定の完全入力525 bytesと指定SHA-256を維持 |
+| ROLE-07.unconfigured-hash | [HASH-01.package-empty](./package-hash.md#hash-01package-empty)を実行 | roles fieldを省略し、既定の完全入力526 bytesと指定SHA-256を維持 |
 | ROLE-07.dependency-role-reset | 前節のdependency-added-roleでwarm後、gameのsupport.roleを削除 | 依存をrole未指定の構成へ戻し、本体解析とbuild_idを失効させ、Resultは11から22へ変化 |
 | ROLE-07.configuration | 既定入力をwarm後、namesへShippingを追加 | 役割宣言集合を含む入力と索引を再計算し、以前の一致を前提にfrontendを省略しない |
 | ROLE-07.raw-source | Releaseでcompileし、非選択のDebug role blockの空白だけを編集 | SourceHashは原文全bytesの変更を反映し、変化前のhashを再利用しない |

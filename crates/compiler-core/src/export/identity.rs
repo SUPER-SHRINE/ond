@@ -117,13 +117,37 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
                         .transpose()?
                         .unwrap_or_else(|| "null".into());
                     Ok(format!(
-                        "{{\"name\":{},\"private_owner\":{owner},\"ty\":{}}}",
+                        "{{\"embedded\":{},\"name\":{},\"private_owner\":{owner},\"ty\":{}}}",
+                        field.embedded,
                         quote(&field.name),
                         type_expr(project, field.ty)?
                     ))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             format!("{{\"Struct\":[{}]}}", fields.join(","))
+        }
+        TypeKind::Interface(methods) => {
+            let methods = methods
+                .iter()
+                .map(|method| {
+                    let owner = method
+                        .key
+                        .private_owner
+                        .as_deref()
+                        .map(quote)
+                        .unwrap_or_else(|| "null".into());
+                    Ok(format!(
+                        "{{\"name\":{},\"private_owner\":{owner},\"signature\":{}}}",
+                        quote(&method.key.name),
+                        signature(
+                            project,
+                            &method.signature.parameters,
+                            &method.signature.returns
+                        )?
+                    ))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            format!("{{\"Interface\":[{}]}}", methods.join(","))
         }
         TypeKind::Pending => return Err("cannot export pending type identity".into()),
     })

@@ -319,6 +319,7 @@ func main() {
     var data = left.Create(42)
     _ = data[0][0]
 }
+
 "#,
     );
     fixture.put(
@@ -352,6 +353,91 @@ func Create(value:u32) -> Table { return [][]u32{[]u32{value}} as Table }
     let cold = link(request_link(cold.manifest)).unwrap();
     let warm = link(request_link(warm.manifest)).unwrap();
     assert_eq!(cache::encode(&cold).unwrap(), cache::encode(&warm).unwrap());
+}
+
+#[test]
+fn composition_tables_and_owner_keys_survive_package_cache_reuse() {
+    use ond_protocol::interface::{Export, Kind};
+
+    let fixture = Fixture::new();
+    let main = r#"
+package main
+import "test/left"
+type Private interface { see() -> u32 }
+type Public interface { Read() -> u32 }
+type Wrapped struct { left.Value }
+func (value:Wrapped) see() -> u32 { return value.Read() }
+func main() {
+    var v = Wrapped{Value:left.Value{Number:42}}
+    var local = v as Private
+    _ = local.see()
+    _ = (left.Create(23) as Public).Read()
+}
+"#;
+    fixture.put("main.ond", main);
+    fixture.put(
+        "left/left.ond",
+        r#"
+package left
+type Value struct { Number:u32 }
+func (v:Value) Read() -> u32 { return v.Number }
+type Extra interface { Read() -> u32; hidden() }
+func (v:Value) hidden() {}
+func Create(n:u32) -> Extra { return Value{Number:n} as Extra }
+"#,
+    );
+    let id = compiler_identity().unwrap();
+    let cold = compile(fixture.request(), &id).unwrap();
+    let warm = compile(fixture.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+
+    let root = warm
+        .manifest
+        .packages
+        .iter()
+        .find(|item| item.package == "test")
+        .unwrap();
+    let artifact = cache::read_artifact(root).unwrap();
+    let interface = artifact.interface;
+    let Export::Type(private) = interface.exports["Private"] else {
+        panic!("interface export")
+    };
+    let Kind::Defined(underlying) = interface.types[private as usize].kind else {
+        panic!("named interface")
+    };
+    let Kind::Interface(methods) = &interface.types[underlying as usize].kind else {
+        panic!("interface method set")
+    };
+    assert_eq!(methods[0].private_owner.as_deref(), Some("test"));
+    let Export::Type(wrapped) = interface.exports["Wrapped"] else {
+        panic!("wrapped export")
+    };
+    let Kind::Defined(underlying) = interface.types[wrapped as usize].kind else {
+        panic!("named struct")
+    };
+    let Kind::Struct(fields) = &interface.types[underlying as usize].kind else {
+        panic!("struct field metadata")
+    };
+    assert!(fields[0].embedded);
+    assert_eq!(
+        interface.types[wrapped as usize].methods[0]
+            .private_owner
+            .as_deref(),
+        Some("test")
+    );
+
+    let cold_image = link(request_link(cold.manifest)).unwrap();
+    let warm_image = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(
+        cache::encode(&cold_image).unwrap(),
+        cache::encode(&warm_image).unwrap()
+    );
+
+    fixture.put("main.ond", &main.replace("Create(23)", "Create(24)"));
+    let partial = compile(fixture.request(), &id).unwrap();
+    assert_eq!(partial.rebuilt, ["."]);
+    assert!(partial.reused.iter().any(|package| package == "test/left"));
+    link(request_link(partial.manifest)).unwrap();
 }
 
 fn request_link(manifest: ond_protocol::CompilationManifest) -> LinkRequest {

@@ -5,6 +5,9 @@ mod bounds_tests;
 #[cfg(test)]
 mod branch_tests;
 mod calls;
+mod composition;
+#[cfg(test)]
+mod composition_tests;
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]
@@ -228,7 +231,11 @@ fn codegen_selected_using(
                     }));
                 symbols.push(Symbol {
                     name: f.name.clone(),
-                    binding: SymbolBinding::Exported,
+                    binding: if f.name.starts_with(mir::INTERFACE_ADAPTER_PREFIX) {
+                        SymbolBinding::Local
+                    } else {
+                        SymbolBinding::Exported
+                    },
                     kind: SymbolKind::Function,
                     section: Some(SectionKind::Text),
                     offset: start,
@@ -264,6 +271,7 @@ fn codegen_selected_using(
                     }],
                 });
             }
+            composition::write_tables(package, &mut rodata, &mut symbols, &mut rodata_relocations)?;
             std::mem::take(&mut emitter.gc).write(
                 &project.types,
                 package,

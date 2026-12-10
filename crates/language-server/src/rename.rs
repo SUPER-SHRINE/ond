@@ -475,14 +475,28 @@ fn collect_type_declarations(ty: &ast::Type, records: &mut Vec<DeclarationRecord
                 collect_type_declarations(&field.ty, records);
             }
         }
-        ast::Type::Func { signature, .. } => {
-            for param in &signature.params {
-                collect_type_declarations(&param.ty, records);
-            }
-            for result in &signature.results {
-                collect_type_declarations(result, records);
+        ast::Type::Func { signature, .. } => collect_signature_declarations(signature, records),
+        ast::Type::Interface { members, .. } => {
+            for member in members {
+                if let ast::InterfaceMember::Method(_, signature) = member {
+                    collect_signature_declarations(signature, records);
+                }
             }
         }
+    }
+}
+
+fn collect_signature_declarations(
+    signature: &ast::TypeSignature,
+    records: &mut Vec<DeclarationRecord>,
+) {
+    for ty in signature
+        .params
+        .iter()
+        .map(|param| &param.ty)
+        .chain(&signature.results)
+    {
+        collect_type_declarations(ty, records);
     }
 }
 
@@ -663,21 +677,37 @@ fn collect_type_identifier_spans(ty: &ast::Type, spans: &mut Vec<Span>) {
         }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
-                spans.push(field.name.span);
+                if !field.embedded {
+                    spans.push(field.name.span);
+                }
                 collect_type_identifier_spans(&field.ty, spans);
             }
         }
-        ast::Type::Func { signature, .. } => {
-            for param in &signature.params {
-                if let Some(name) = &param.name {
-                    spans.push(name.span);
+        ast::Type::Func { signature, .. } => collect_signature_identifier_spans(signature, spans),
+        ast::Type::Interface { members, .. } => {
+            for member in members {
+                match member {
+                    ast::InterfaceMember::Embedded(path) => {
+                        spans.extend(path.segments.iter().map(|ident| ident.span))
+                    }
+                    ast::InterfaceMember::Method(_, signature) => {
+                        collect_signature_identifier_spans(signature, spans)
+                    }
                 }
-                collect_type_identifier_spans(&param.ty, spans);
-            }
-            for result in &signature.results {
-                collect_type_identifier_spans(result, spans);
             }
         }
+    }
+}
+
+fn collect_signature_identifier_spans(signature: &ast::TypeSignature, spans: &mut Vec<Span>) {
+    for param in &signature.params {
+        if let Some(name) = &param.name {
+            spans.push(name.span);
+        }
+        collect_type_identifier_spans(&param.ty, spans);
+    }
+    for result in &signature.results {
+        collect_type_identifier_spans(result, spans);
     }
 }
 
