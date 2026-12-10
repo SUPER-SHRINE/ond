@@ -31,12 +31,17 @@ pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
         | ExprKind::Nil => true,
         ExprKind::Composite(values) => values.iter().all(|(_, value)| is_constant(value, types)),
         ExprKind::Field { base, .. } => is_constant(base, types),
-        ExprKind::Index { base, index } => is_constant(base, types) && is_constant(index, types),
+        ExprKind::Index { base, index } => {
+            !types.is_raw_pointer(base.ty) && is_constant(base, types) && is_constant(index, types)
+        }
         ExprKind::EvaluatedLength { value, .. } => is_constant(value, types),
         ExprKind::Unary { operand, .. } => is_constant(operand, types),
         ExprKind::Binary { lhs, rhs, .. } => is_constant(lhs, types) && is_constant(rhs, types),
         ExprKind::Cast { value } => {
-            !matches!(types.underlying_kind(expr.ty), Some(TypeKind::Pointer(_)))
+            !matches!(
+                types.underlying_kind(expr.ty),
+                Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
+            ) && !types.is_raw_pointer(value.ty)
                 && is_constant(value, types)
         }
         _ => false,
@@ -79,6 +84,7 @@ pub(crate) fn evaluate(expr: &Expr, types: &TypeTable) -> Result<Expr, String> {
         Value::Fixed(raw) => {
             ExprKind::Fixed(fixed_bits(raw, types.fixed_fraction(expr.ty).unwrap())?)
         }
+        Value::Nil if types.is_raw_pointer(expr.ty) => ExprKind::Zero,
         Value::Nil => ExprKind::Nil,
         Value::Aggregate(values) => ExprKind::Composite(values),
     };
@@ -143,7 +149,9 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
             Some(TypeKind::F32) => Value::Float(0.0),
             Some(TypeKind::F64) => Value::Double(0.0),
             Some(TypeKind::Q16 | TypeKind::Q32) => Value::Fixed(0),
-            Some(TypeKind::Pointer(_) | TypeKind::Function(_)) => Value::Nil,
+            Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_) | TypeKind::Function(_)) => {
+                Value::Nil
+            }
             Some(TypeKind::Array { .. } | TypeKind::Struct(_)) => Value::Aggregate(Vec::new()),
             _ if types.is_integer(expr.ty) => Value::Int(BigInt::zero()),
             _ => return Err("invalid constant zero type".into()),

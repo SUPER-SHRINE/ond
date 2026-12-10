@@ -24,9 +24,9 @@ func first() -> u32 { State = State * 10 + 1; return 3 }
 func second() -> u32 { State = State * 10 + 2; return 4 }
 func main() {
     var result:u32
-    asm (r1 <- first(), r2 <- second(), r3 -> result,) {
+    unsafe { asm (r1 <- first(), r2 <- second(), r3 -> result,) {
         ADD r3, r1, r2, 0
-    }
+    } }
     *(536871168 as u32 as *u32) = State * 100 + result
 }
 ```
@@ -45,7 +45,7 @@ package main
 func main() {
     var r1:u32 = 9
     var result:u32
-    asm (r2 <- r1, r3 -> result) { ADD r3, r2, r0, 1 }
+    unsafe { asm (r2 <- r1, r3 -> result) { ADD r3, r2, r0, 1 } }
     *(536871168 as u32 as *u32) = result
 }
 ```
@@ -62,18 +62,18 @@ func main() {
 package main
 func signed() -> i8 {
     var value:i8 = -2
-    asm (r1 <-> value) { ADD r1, r1, r0, 0 }
+    unsafe { asm (r1 <-> value) { ADD r1, r1, r0, 0 } }
     return value
 }
 func truth() -> bool {
     var value:bool
-    asm (r1 -> value) { ADD r1, r0, r0, 2 }
+    unsafe { asm (r1 -> value) { ADD r1, r0, r0, 2 } }
     return value
 }
 func floating() -> f32 {
     var value:f32 = 1.5
     var result:f32
-    asm (r1 <- value, r2 -> result) { ADD r2, r1, r0, 0 }
+    unsafe { asm (r1 <- value, r2 -> result) { ADD r2, r1, r0, 0 } }
     return result
 }
 func main() {
@@ -82,7 +82,7 @@ func main() {
     if truth() { truthBits = 1 }
     *(536871172 as u32 as *u32) = truthBits
     var floatBits:u32
-    asm (r1 <- floating(), r2 -> floatBits) { ADD r2, r1, r0, 0 }
+    unsafe { asm (r1 <- floating(), r2 -> floatBits) { ADD r2, r1, r0, 0 } }
     *(536871176 as u32 as *u32) = floatBits
 }
 ```
@@ -100,8 +100,8 @@ f32 return comparisonはu32 `0x3fc00000` bit patternとする。
 package main
 func main() {
     var value:u32 = 8
-    asm (r1 <- value) { ADD r1, r1, r0, 2 }
-    asm { ADD r7, r0, r0, 123 }
+    unsafe { asm (r1 <- value) { ADD r1, r1, r0, 2 } }
+    unsafe { asm { ADD r7, r0, r0, 123 } }
     *(536871168 as u32 as *u32) = value
 }
 ```
@@ -122,10 +122,10 @@ func main() {
     var pointer = address as *u32
     *pointer = 5
     var result:u32
-    asm (r1 <- 11, r2 <- address, r3 -> result) {
+    unsafe { asm (r1 <- 11, r2 <- address, r3 -> result) {
         STW r1, r2, r0, 0
         LDW r3, r2, r0, 0
-    }
+    } }
     *(536871168 as u32 as *u32) = result + *pointer
 }
 ```
@@ -145,10 +145,10 @@ TraceDeviceは各成功したstoreについて`(address, width, value)`を順に
 package main
 func main() {
     var address:u32 = 4294934608
-    asm (r1 <- 1, r2 <- address, r3 <- 2) {
+    unsafe { asm (r1 <- 1, r2 <- address, r3 <- 2) {
         STW r1, r2, r0, 0
         STW r3, r2, r0, 0
-    }
+    } }
 }
 ```
 
@@ -169,10 +169,10 @@ func boot() {
 }
 func main() {
     defer { *(536871172 as u32 as *u32) = 1 }
-    asm noreturn (r1 <- boot, r2 <- 536871176, r14 <- 8388608) {
+    unsafe { asm noreturn (r1 <- boot, r2 <- 536871176, r14 <- 8388608) {
         STW r14, r2, r0, 0
         JZ r0, r0, r1, 0
-    }
+    } }
 }
 ```
 
@@ -192,10 +192,10 @@ var Global:u32 = 9
 func main() {
     var faultAddress:u32 = 305419896
     var outputAddress:u32 = 536871168
-    asm (r1 <- faultAddress, r2 -> Global, r3 <- 77, r4 <- outputAddress) {
+    unsafe { asm (r1 <- faultAddress, r2 -> Global, r3 <- 77, r4 <- outputAddress) {
         STW r3, r4, r0, 0
         LDB r2, r1, r0, 0
-    }
+    } }
 }
 ```
 
@@ -212,14 +212,14 @@ func main() {
 
 | Case ID | 要件 | 完全な`main.ond` | 拒否位置 | 拒否の根拠 |
 | --- | --- | --- | --- | --- |
-| `ASM-R01.duplicate-register` | `ASM-02` | <code>package main<br>func main(){var x:u32=1;var y:u32;asm(r1&lt;-x,r1-&gt;y){ADD r1,r1,r0,0}}</code> | 2番目の`r1` | register bindingの重複 |
-| `ASM-R02.duplicate-output` | `ASM-02` | <code>package main<br>func main(){var x:u32;asm(r1-&gt;x,r2-&gt;x){ADD r1,r0,r0,0;ADD r2,r0,r0,0}}</code> | 2番目のoutput binding `r2-&gt;x`の`x` | output変数の重複 |
-| `ASM-R03.invalid-output-type` | `ASM-02` | <code>package main<br>func main(){var x:[1]u32;asm(r1-&gt;x){ADD r1,r0,r0,0}}</code> | `->x`の`x` | aggregateはbinding scalar型ではない |
-| `ASM-R04.uninitialized-scratch` | `ASM-03` | <code>package main<br>func main(){var x:u32;asm(r1&lt;-x){ADD r1,r2,r0,0}}</code> | `ADD`の第2 operand `r2` | `r2`をreadする全経路に定義がない |
-| `ASM-R05.output-branch-path` | `ASM-03` | <code>package main<br>func main(){var x:u32;var condition:u32=0;asm(r2&lt;-condition,r1-&gt;x){JZ r0,r2,done;ADD r1,r0,r0,1;done:}}</code> | `r1-&gt;x`の`r1` | taken edgeでoutput registerが未定義 |
-| `ASM-R06.normal-stack-register` | `ASM-03` | <code>package main<br>func main(){asm{ADD r1,r14,r0,0}}</code> | `ADD`の第2 operand `r14` | 通常asmで`r14`を使用 |
-| `ASM-R07.normal-external-jump` | `ASM-03` | <code>package main<br>func main(){var target:u32=0;asm(r1&lt;-target){JZ r0,r0,r1,0}}</code> | `JZ`命令 | 通常asmでexternal indirect jump形式を使用 |
-| `ASM-R08.noreturn-fallthrough` | `ASM-04` | <code>package main<br>func main(){asm noreturn{ADD r1,r0,r0,1}}</code> | `asm noreturn` block終端 | block末尾への正常到達経路 |
-| `ASM-R09.invalid-shift-immediate` | `ASM-03` | <code>package main<br>func main(){asm{SHIFT r1,r0,r0,32}}</code> | `SHIFT`のimm `32` | SHIFT reserved bit pattern |
-| `ASM-R10.invalid-compare-immediate` | `ASM-03` | <code>package main<br>func main(){asm{CMP r1,r0,r0,3}}</code> | `CMP`のimm `3` | CMP reserved comparison encoding |
-| `ASM-R11.noreturn-output-binding` | `ASM-04` | <code>package main<br>func main(){var x:u32;asm noreturn(r1-&gt;x){ADD r1,r0,r0,1;JZ r0,r0,r1,0}}</code> | `asm noreturn`のoutput binding `r1-&gt;x` | noreturnはoutput bindingを持たない |
+| `ASM-R01.duplicate-register` | `ASM-02` | <code>package main<br>func main(){unsafe{var x:u32=1;var y:u32;asm(r1&lt;-x,r1-&gt;y){ADD r1,r1,r0,0}}}</code> | 2番目の`r1` | register bindingの重複 |
+| `ASM-R02.duplicate-output` | `ASM-02` | <code>package main<br>func main(){unsafe{var x:u32;asm(r1-&gt;x,r2-&gt;x){ADD r1,r0,r0,0;ADD r2,r0,r0,0}}}</code> | 2番目のoutput binding `r2-&gt;x`の`x` | output変数の重複 |
+| `ASM-R03.invalid-output-type` | `ASM-02` | <code>package main<br>func main(){unsafe{var x:[1]u32;asm(r1-&gt;x){ADD r1,r0,r0,0}}}</code> | `->x`の`x` | aggregateはbinding scalar型ではない |
+| `ASM-R04.uninitialized-scratch` | `ASM-03` | <code>package main<br>func main(){unsafe{var x:u32;asm(r1&lt;-x){ADD r1,r2,r0,0}}}</code> | `ADD`の第2 operand `r2` | `r2`をreadする全経路に定義がない |
+| `ASM-R05.output-branch-path` | `ASM-03` | <code>package main<br>func main(){unsafe{var x:u32;var condition:u32=0;asm(r2&lt;-condition,r1-&gt;x){JZ r0,r2,done;ADD r1,r0,r0,1;done:}}}</code> | `r1-&gt;x`の`r1` | taken edgeでoutput registerが未定義 |
+| `ASM-R06.normal-stack-register` | `ASM-03` | <code>package main<br>func main(){unsafe{asm{ADD r1,r14,r0,0}}}</code> | `ADD`の第2 operand `r14` | 通常asmで`r14`を使用 |
+| `ASM-R07.normal-external-jump` | `ASM-03` | <code>package main<br>func main(){unsafe{var target:u32=0;asm(r1&lt;-target){JZ r0,r0,r1,0}}}</code> | `JZ`命令 | 通常asmでexternal indirect jump形式を使用 |
+| `ASM-R08.noreturn-fallthrough` | `ASM-04` | <code>package main<br>func main(){unsafe{asm noreturn{ADD r1,r0,r0,1}}}</code> | `asm noreturn` block終端 | block末尾への正常到達経路 |
+| `ASM-R09.invalid-shift-immediate` | `ASM-03` | <code>package main<br>func main(){unsafe{asm{SHIFT r1,r0,r0,32}}}</code> | `SHIFT`のimm `32` | SHIFT reserved bit pattern |
+| `ASM-R10.invalid-compare-immediate` | `ASM-03` | <code>package main<br>func main(){unsafe{asm{CMP r1,r0,r0,3}}}</code> | `CMP`のimm `3` | CMP reserved comparison encoding |
+| `ASM-R11.noreturn-output-binding` | `ASM-04` | <code>package main<br>func main(){unsafe{var x:u32;asm noreturn(r1-&gt;x){ADD r1,r0,r0,1;JZ r0,r0,r1,0}}}</code> | `asm noreturn`のoutput binding `r1-&gt;x` | noreturnはoutput bindingを持たない |

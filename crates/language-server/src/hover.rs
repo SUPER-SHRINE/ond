@@ -573,6 +573,7 @@ fn format_type(ty: &ast::Type, source: &SourceFile) -> String {
             source.slice(*span).to_string()
         }
         ast::Type::Pointer(inner, _) => format!("*{}", format_type(inner, source)),
+        ast::Type::RawPointer(inner, _) => format!("raw *{}", format_type(inner, source)),
         ast::Type::Array { span, .. } => source.slice(*span).trim().to_string(),
         ast::Type::Struct { fields, .. } => {
             let fields = fields

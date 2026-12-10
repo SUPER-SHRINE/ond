@@ -164,7 +164,7 @@ fn declaration_in_block(block: &ast::Block, offset: usize) -> Option<(Span, Span
             .iter()
             .find_map(|spec| ident_in(&spec.names, spec.span, offset)),
         ast::Stmt::ShortVar(_) => None,
-        ast::Stmt::Block(block) => declaration_in_block(block, offset),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => declaration_in_block(block, offset),
         ast::Stmt::Defer(stmt) => declaration_in_block(&stmt.block, offset),
         ast::Stmt::If(stmt) => stmt
             .init
@@ -204,7 +204,7 @@ fn declaration_in_stmt(stmt: &ast::Stmt, offset: usize) -> Option<(Span, Span)> 
             .iter()
             .find_map(|spec| ident_in(&spec.names, spec.span, offset)),
         ast::Stmt::ShortVar(_) => None,
-        ast::Stmt::Block(block) => declaration_in_block(block, offset),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => declaration_in_block(block, offset),
         ast::Stmt::Defer(defer) => declaration_in_block(&defer.block, offset),
         ast::Stmt::If(stmt) => declaration_in_block(&stmt.then_block, offset),
         ast::Stmt::For(stmt) => declaration_in_block(&stmt.body, offset),
@@ -218,7 +218,9 @@ fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
             .iter()
             .find_map(|argument| declaration_in_type(argument, offset)),
         ast::Type::Resolved(_, _) => None,
-        ast::Type::Pointer(inner, _) => declaration_in_type(inner, offset),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            declaration_in_type(inner, offset)
+        }
         ast::Type::Array { element, .. } => declaration_in_type(element, offset),
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|field| {
             contains(field.name.span, offset)
@@ -316,7 +318,7 @@ fn full_in_block(block: &ast::Block, selection: Span) -> Option<Span> {
             .iter()
             .any(|n| n.span == selection)
             .then_some(d.span),
-        ast::Stmt::Block(b) => full_in_block(b, selection),
+        ast::Stmt::Block(b) | ast::Stmt::Unsafe(b) => full_in_block(b, selection),
         ast::Stmt::If(s) => s
             .init
             .as_deref()
@@ -363,7 +365,7 @@ fn full_in_stmt(stmt: &ast::Stmt, selection: Span) -> Option<Span> {
             .iter()
             .any(|n| n.span == selection)
             .then_some(d.span),
-        ast::Stmt::Block(b) => full_in_block(b, selection),
+        ast::Stmt::Block(b) | ast::Stmt::Unsafe(b) => full_in_block(b, selection),
         _ => None,
     }
 }
@@ -374,7 +376,9 @@ fn full_in_type(ty: &ast::Type, selection: Span) -> Option<Span> {
             .iter()
             .find_map(|argument| full_in_type(argument, selection)),
         ast::Type::Resolved(_, _) => None,
-        ast::Type::Pointer(inner, _) => full_in_type(inner, selection),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            full_in_type(inner, selection)
+        }
         ast::Type::Array { element, .. } => full_in_type(element, selection),
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|f| {
             (f.name.span == selection)

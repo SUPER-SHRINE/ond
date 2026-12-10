@@ -213,6 +213,8 @@ mod operator_overload_tests;
 #[cfg(test)]
 mod project_contract_tests;
 #[cfg(test)]
+mod raw_pointer_tests;
+#[cfg(test)]
 mod review_regression_tests;
 #[cfg(test)]
 mod role_tests;

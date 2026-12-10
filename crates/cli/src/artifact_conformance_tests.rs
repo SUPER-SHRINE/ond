@@ -628,6 +628,56 @@ fn art01_duplicate_decoded_map_key() {
 }
 
 #[test]
+fn raw_pointer_cross_package_signature_survives_artifact_round_trip() {
+    let f = Fixture::new("raw-pointer-signature");
+    fs::write(f.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
+    fs::write(
+        f.0.join("main.ond"),
+        r#"package main
+import "p/lib"
+func main() {
+    unsafe {
+        var p = lib.Echo(0x20000000 as lib.Address)
+        unsafe { *p = 7 }
+        _ = p as u32
+    }
+}
+"#,
+    )
+    .unwrap();
+    fs::create_dir(f.0.join("lib")).unwrap();
+    fs::write(
+        f.0.join("lib/lib.ond"),
+        "package lib\ntype Address raw *u32\nfunc Echo(p: Address) -> Address {return p}\n",
+    )
+    .unwrap();
+    let result = compile(f.request(), ZERO_COMPILER).unwrap();
+    let dependency = result
+        .manifest
+        .packages
+        .iter()
+        .find(|entry| entry.package == "p/lib")
+        .unwrap();
+    let artifact = cache::read_artifact(dependency).unwrap();
+    let interface = artifact.interface;
+    let Export::Type(address) = interface.exports["Address"] else {
+        panic!("exported Address type")
+    };
+    let Export::Function(echo) = &interface.exports["Echo"] else {
+        panic!("exported Echo function")
+    };
+    assert_eq!(echo.parameters, [address]);
+    assert_eq!(echo.returns, [address]);
+    let Kind::Defined(underlying) = interface.types[address as usize].kind else {
+        panic!("nominal Address")
+    };
+    let Kind::RawPointer(pointee) = interface.types[underlying as usize].kind else {
+        panic!("raw pointer kind")
+    };
+    assert_eq!(interface.types[pointee as usize].kind, Kind::U32);
+}
+
+#[test]
 fn direct_storage_cycles_reject_but_function_cycles_are_indirect() {
     let interface = |kind| {
         format!(

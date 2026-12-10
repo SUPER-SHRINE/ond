@@ -61,7 +61,7 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
                 block: None,
                 message: format!("{} is still pending", definition.id),
             }),
-            TypeKind::Pointer(pointee) => {
+            TypeKind::Pointer(pointee) | TypeKind::RawPointer(pointee) => {
                 check(types, &mut errors, definition.id, *pointee, "pointee")
             }
             TypeKind::Function(signature) => {
@@ -309,6 +309,16 @@ impl Validator<'_> {
             InstructionKind::AddressOf(place) => {
                 self.expect_results(block, instruction, 1);
                 self.validate_place(block, place);
+                if let PlaceBase::Pointer(value) = place.base
+                    && self
+                        .value_type(block, value)
+                        .is_some_and(|ty| self.types.is_raw_pointer(ty))
+                {
+                    self.error(
+                        Some(block),
+                        "cannot take the address of a raw pointer place".into(),
+                    );
+                }
                 if let Some(result) = instruction.results.first() {
                     if let Some(result_ty) = self.value_type(block, *result) {
                         if !matches!(

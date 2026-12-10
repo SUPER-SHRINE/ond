@@ -118,6 +118,53 @@ fn accesses() -> Vec<Access> {
         },
     ]
 }
+
+#[test]
+fn raw_pointer_mmio_uses_scalar_widths_in_order_with_wrapping_index() {
+    let (mut bus, fault) = run(
+        r#"package main
+func echo(p: raw *u32) -> raw *u32 { return p }
+func main() {
+    unsafe {
+        var bytes = 0x20000000 as raw *u8
+        var halves = 0x20000000 as raw *u16
+        var words = echo(0xfffffffc as raw *u32)
+        var wrap: u32 = 0x48000001
+        var first = *bytes
+        var second = halves[1]
+        words[wrap] = first as u32 + second as u32
+        bytes[4] = words[wrap] as u8
+        bytes[4] += 1
+        words[wrap + 2] = words as u32
+    }
+}
+"#,
+        None,
+    );
+    assert!(!fault);
+    let expected = [
+        (false, 0, 1),
+        (false, 2, 2),
+        (true, 0, 4),
+        (false, 0, 4),
+        (true, 4, 1),
+        (false, 4, 1),
+        (true, 4, 1),
+        (true, 8, 4),
+    ];
+    assert_eq!(
+        bus.trace,
+        expected.map(|(write, offset, width)| Access {
+            write,
+            offset,
+            width
+        })
+    );
+    assert_eq!(bus.inner.read32(BASE).unwrap(), 1245);
+    assert_eq!(bus.inner.read8(BASE + 4).unwrap(), 222);
+    assert_eq!(bus.inner.read32(BASE + 8).unwrap(), 0xffff_fffc);
+}
+
 #[test]
 fn ordered_copy_reads_snapshot_before_writes_and_ignores_padding() {
     let (mut bus, fault) = run(COPY, None);

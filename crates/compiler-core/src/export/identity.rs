@@ -108,6 +108,9 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
         TypeKind::Q32 => quote("Q32"),
         TypeKind::Defined { .. } => format!("{{\"Defined\":{}}}", nominal(project, id)?.1),
         TypeKind::Pointer(inner) => format!("{{\"Pointer\":{}}}", type_expr(project, *inner)?),
+        TypeKind::RawPointer(inner) => {
+            format!("{{\"RawPointer\":{}}}", type_expr(project, *inner)?)
+        }
         TypeKind::Array { length, element } => format!(
             "{{\"Array\":{{\"element\":{},\"length\":{length}}}}}",
             type_expr(project, *element)?

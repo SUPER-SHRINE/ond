@@ -199,6 +199,7 @@ impl<'a> Lexer<'a> {
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
             "as" => TokenKind::As,
+            "unsafe" => TokenKind::Unsafe,
             "new" => TokenKind::New,
             _ => TokenKind::Identifier,
         };

@@ -96,7 +96,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | --- | ---: | ---: |
 | `u8`, `i8`, `bool` | 1 | 1 |
 | `u16`, `i16` | 2 | 2 |
-| `u32`, `i32`, `f32`, `q16`, `*T`, function pointer | 4 | 4 |
+| `u32`, `i32`, `f32`, `q16`, `*T`, `raw *T`, function pointer | 4 | 4 |
 | `u64`, `i64`, `f64`, `q32` | 8 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
@@ -126,11 +126,13 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 <!-- ond-spec-id: targets/kagura-v1/raw-pointer-access -->
 
 - pointerはaddress値であり、対応storageは変数宣言または明示allocationによって確保する
-- 整数からraw pointerへの明示変換は、整数値vの `v mod 2^32` を符号なしaddressとする
-- raw pointerから整数への明示変換は、addressを符号なし整数値として[整数間の変換規則](../../language/v1/types.md#型同一性)を適用する
-- [operator解決](../../language/v1/expressions.md#user-defined-operator)でbuiltin raw pointer indexを選んだ場合、`*T`の`pointer[index]`の実効addressは`(pointer + index * sizeof(T)) mod 2^32`とする
+- 整数からlegacy `*T`への明示変換は、整数値vの `v mod 2^32` を符号なしaddressとする
+- legacy `*T`から整数への明示変換は、addressを符号なし整数値として[整数間の変換規則](../../language/v1/types.md#型同一性)を適用する
+- [operator解決](../../language/v1/expressions.md#user-defined-operator)でbuiltin raw pointer indexを選んだ場合、legacy `*T`の`pointer[index]`の実効addressは`(pointer + index * sizeof(T)) mod 2^32`とする
   - `index` は `u32` とする
 - raw indexed accessの有効address、allocation範囲とpointer生存期間は利用側の成立前提とする
+- `raw *T`はunsafe内の`u32 as raw *T`でaddress値を受け取り、`raw *T as u32`で同じ32-bit addressを返す。pointer indexのeffective addressは`(base + i * sizeof(T)) mod 2^32`で、`i`は`u32`である
+- validなnaturally aligned addressでtarget busが許可するraw scalar load/storeは、型のmemory widthで1回のtyped data-bus accessを行い、その回数・幅・順序を保持する
 - 32 bit以下のscalarは型のmemory幅で1回のbus accessを行う
 - 64 bitのscalarは低位wordをaddress A、高位wordを (A + 4) mod 2^32 として、低位から順に独立した32-bit bus accessを各1回行う
   - 両accessが完了した読取りは2 wordを合わせた値を返し、copyは読取り完了後に書込みを始める

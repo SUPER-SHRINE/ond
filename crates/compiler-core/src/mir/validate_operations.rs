@@ -4,6 +4,9 @@ use crate::semantic::Intrinsic;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn cast_valid(types: &TypeTable, from: TypeId, to: TypeId) -> bool {
+    if types.is_raw_pointer(from) || types.is_raw_pointer(to) {
+        return types.allows_raw_pointer_cast(from, to);
+    }
     let numeric = |ty| types.is_numeric(ty);
     (types.underlying_id(from).is_some() && types.underlying_id(from) == types.underlying_id(to))
         || (numeric(from) && numeric(to))

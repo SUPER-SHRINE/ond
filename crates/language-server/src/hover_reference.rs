@@ -38,7 +38,7 @@ pub fn resolve_field_reference(
     file: &ast::File,
     offset: usize,
 ) -> Option<ResolvedFieldReference> {
-    let (ty, field) = match find_reference(file, offset)? {
+    let (ty, field) = match reference_at(file, offset, Some((project, package)))? {
         Reference::Name {
             path,
             segment: 1,
@@ -98,7 +98,7 @@ pub fn resolve_local_value_reference(
         segment,
         function: Some(function),
         type_position: false,
-    } = find_reference(file, offset)?
+    } = reference_at(file, offset, None)?
     else {
         return None;
     };
@@ -126,7 +126,7 @@ pub fn resolve_reference(
             reference: name.span,
         });
     }
-    let reference = find_reference(file, offset)?;
+    let reference = reference_at(file, offset, Some((project, package)))?;
     match reference {
         Reference::Name {
             path,
@@ -168,6 +168,7 @@ pub fn resolve_reference(
                 reference: field.span,
             })
         }
+        Reference::AmbiguousIndex { .. } => unreachable!("bracket interpretation is resolved"),
     }
 }
 
@@ -317,6 +318,10 @@ fn qualify_imported_spec_type(
             Box::new(qualify_imported_spec_type(inner, alias, type_params)),
             *span,
         ),
+        ast::Type::RawPointer(inner, span) => ast::Type::RawPointer(
+            Box::new(qualify_imported_spec_type(inner, alias, type_params)),
+            *span,
+        ),
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len: len.clone(),
             element: Box::new(qualify_imported_spec_type(element, alias, type_params)),
@@ -460,7 +465,9 @@ fn find_declared_name_in_block(block: &ast::Block, offset: usize) -> Option<&ast
                 .flat_map(|spec| &spec.names)
                 .find(|name| contains(name.span, offset)),
             ast::Stmt::ShortVar(decl) => decl.names.iter().find(|name| contains(name.span, offset)),
-            ast::Stmt::Block(block) => find_declared_name_in_block(block, offset),
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+                find_declared_name_in_block(block, offset)
+            }
             ast::Stmt::Defer(defer) => find_declared_name_in_block(&defer.block, offset),
             ast::Stmt::If(statement) => statement
                 .init
@@ -503,7 +510,9 @@ fn find_declared_name_in_stmt(statement: &ast::Stmt, offset: usize) -> Option<&a
             .flat_map(|spec| &spec.names)
             .find(|name| contains(name.span, offset)),
         ast::Stmt::ShortVar(decl) => decl.names.iter().find(|name| contains(name.span, offset)),
-        ast::Stmt::Block(block) => find_declared_name_in_block(block, offset),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            find_declared_name_in_block(block, offset)
+        }
         _ => None,
     }
 }
@@ -525,7 +534,9 @@ fn find_short_in_block<'a>(
             .iter()
             .find(|name| contains(name.span, offset))
             .map(|name| (function, decl, name, scope_depth)),
-        ast::Stmt::Block(block) => find_short_in_block(block, function, offset, scope_depth + 1),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            find_short_in_block(block, function, offset, scope_depth + 1)
+        }
         ast::Stmt::Defer(stmt) => {
             find_short_in_block(&stmt.block, function, offset, scope_depth + 1)
         }
@@ -574,7 +585,9 @@ fn find_short_in_stmt<'a>(
             .iter()
             .find(|name| contains(name.span, offset))
             .map(|name| (function, decl, name, scope_depth)),
-        ast::Stmt::Block(block) => find_short_in_block(block, function, offset, scope_depth + 1),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            find_short_in_block(block, function, offset, scope_depth + 1)
+        }
         ast::Stmt::Defer(defer) => {
             find_short_in_block(&defer.block, function, offset, scope_depth + 1)
         }
@@ -598,6 +611,77 @@ enum Reference<'a> {
         ty: &'a ast::Type,
         field: &'a ast::Ident,
     },
+    AmbiguousIndex {
+        base: &'a ast::Path,
+        index: &'a ast::Expr,
+        argument: &'a ast::Type,
+        function: Option<CompletionScope<'a>>,
+    },
+}
+
+fn reference_at<'a>(
+    file: &'a ast::File,
+    offset: usize,
+    context: Option<(&ast::Project, &ast::Package)>,
+) -> Option<Reference<'a>> {
+    let mut reference = find_reference(file, offset)?;
+    while let Reference::AmbiguousIndex {
+        base,
+        index,
+        argument,
+        function,
+    } = reference
+    {
+        let root = base.segments.first()?;
+        reference = if has_local_binding(function, &root.name, root.span.start)
+            || bracket_base_is_global(base, file, context)
+        {
+            find_in_expr(index, offset, function)?
+        } else {
+            find_in_type(argument, offset, function)?
+        };
+    }
+    Some(reference)
+}
+
+fn bracket_base_is_global(
+    base: &ast::Path,
+    file: &ast::File,
+    context: Option<(&ast::Project, &ast::Package)>,
+) -> bool {
+    let (files, name) = match base.segments.as_slice() {
+        [name] => (
+            context.map_or(std::slice::from_ref(file), |(_, pkg)| pkg.files.as_slice()),
+            name,
+        ),
+        [alias, name] => {
+            let Some(package) = context.and_then(|(project, _)| {
+                let path = import_path_for_alias(file, &alias.name)?;
+                project
+                    .packages
+                    .iter()
+                    .find(|package| package.logical_path == path)
+            }) else {
+                return false;
+            };
+            (package.files.as_slice(), name)
+        }
+        _ => return false,
+    };
+    files
+        .iter()
+        .flat_map(|file| &file.decls)
+        .any(|decl| match decl {
+            ast::TopLevelDecl::Var(decl) => decl
+                .specs
+                .iter()
+                .any(|spec| spec.names.iter().any(|value| value.name == name.name)),
+            ast::TopLevelDecl::Const(decl) => decl
+                .specs
+                .iter()
+                .any(|spec| spec.names.iter().any(|value| value.name == name.name)),
+            _ => false,
+        })
 }
 
 fn resolve_name(
@@ -871,7 +955,9 @@ fn find_in_stmt<'a>(
             .iter()
             .find_map(|expr| find_in_expr(expr, offset, context)),
         ast::Stmt::Defer(stmt) => find_in_block(&stmt.block, offset, function),
-        ast::Stmt::Block(block) => find_in_block(block, offset, function),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            find_in_block(block, offset, function)
+        }
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -948,15 +1034,35 @@ fn find_in_expr<'a>(
             })
         }
         ast::Expr::TypeApply {
-            base, arguments, ..
+            base,
+            arguments,
+            index_fallback,
+            ..
         } => find_in_expr(base, offset, function).or_else(|| {
-            arguments
-                .iter()
-                .find_map(|ty| find_in_type(ty, offset, function))
+            index_fallback
+                .as_deref()
+                .zip(arguments.first())
+                .and_then(|(index, argument)| {
+                    ambiguous_index(base, index, argument, offset, function)
+                })
+                .or_else(|| {
+                    arguments
+                        .iter()
+                        .find_map(|ty| find_in_type(ty, offset, function))
+                })
         }),
-        ast::Expr::Index { base, index, .. } => {
-            find_in_expr(base, offset, function).or_else(|| find_in_expr(index, offset, function))
-        }
+        ast::Expr::Index {
+            base,
+            index,
+            type_fallback,
+            ..
+        } => find_in_expr(base, offset, function)
+            .or_else(|| {
+                type_fallback
+                    .as_deref()
+                    .and_then(|argument| ambiguous_index(base, index, argument, offset, function))
+            })
+            .or_else(|| find_in_expr(index, offset, function)),
         ast::Expr::Cast { expr, ty, .. } => {
             find_in_expr(expr, offset, function).or_else(|| find_in_type(ty, offset, function))
         }
@@ -1043,6 +1149,24 @@ fn resolve_composite_field(
     }
 }
 
+fn ambiguous_index<'a>(
+    base: &'a ast::Expr,
+    index: &'a ast::Expr,
+    argument: &'a ast::Type,
+    offset: usize,
+    function: Option<CompletionScope<'a>>,
+) -> Option<Reference<'a>> {
+    let ast::Expr::Name(base) = base else {
+        return None;
+    };
+    contains(index.span(), offset).then_some(Reference::AmbiguousIndex {
+        base,
+        index,
+        argument,
+        function,
+    })
+}
+
 fn find_in_type<'a>(
     ty: &'a ast::Type,
     offset: usize,
@@ -1077,7 +1201,9 @@ fn find_in_type<'a>(
                 function,
                 type_position: true,
             }),
-        ast::Type::Pointer(inner, _) => find_in_type(inner, offset, function),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            find_in_type(inner, offset, function)
+        }
         ast::Type::Array { len, element, .. } => len
             .as_ref()
             .and_then(|len| find_in_expr(len, offset, function))
@@ -1131,13 +1257,13 @@ fn resolve_expr_type(
             expr,
             ..
         } => match resolve_expr_type(project, package, file, function, expr, limit)? {
-            ast::Type::Pointer(inner, _) => Some(*inner),
+            ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => Some(*inner),
             _ => None,
         },
         ast::Expr::Index { base, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
                 ast::Type::Array { element, .. } => Some(*element),
-                ast::Type::Pointer(inner, _) => Some(*inner),
+                ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => Some(*inner),
                 _ => None,
             }
         }
@@ -1267,6 +1393,9 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
         }),
         ast::Type::Pointer(inner, span) => {
             ast::Type::Pointer(Box::new(qualify_imported_type(*inner, alias)), span)
+        }
+        ast::Type::RawPointer(inner, span) => {
+            ast::Type::RawPointer(Box::new(qualify_imported_type(*inner, alias)), span)
         }
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len,
@@ -1407,7 +1536,9 @@ fn collect_visible_in_current_stmt(
     locals: &mut VisibleLocals,
 ) {
     match stmt {
-        ast::Stmt::Block(block) => collect_visible_in_block(block, offset, scope_depth + 1, locals),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            collect_visible_in_block(block, offset, scope_depth + 1, locals)
+        }
         ast::Stmt::Defer(stmt) => {
             collect_visible_in_block(&stmt.block, offset, scope_depth + 1, locals)
         }
@@ -1662,6 +1793,9 @@ fn substitute_type(ty: &ast::Type, substitutions: &BTreeMap<&str, &ast::Type>) -
         ast::Type::Pointer(inner, span) => {
             ast::Type::Pointer(Box::new(substitute_type(inner, substitutions)), *span)
         }
+        ast::Type::RawPointer(inner, span) => {
+            ast::Type::RawPointer(Box::new(substitute_type(inner, substitutions)), *span)
+        }
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len: len.clone(),
             element: Box::new(substitute_type(element, substitutions)),
@@ -1756,7 +1890,7 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Defer(stmt) => stmt.span,
         ast::Stmt::Trap { span, .. } => *span,
         ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
-        ast::Stmt::Block(block) => block.span,
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
     }

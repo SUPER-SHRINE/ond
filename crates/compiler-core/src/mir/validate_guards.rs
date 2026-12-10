@@ -104,7 +104,7 @@ pub(super) fn validate(
                     PlaceBase::Pointer(id) => f.values.get(id.0 as usize).and_then(|v| match types
                         .underlying_kind(v.ty)
                     {
-                        Some(TypeKind::Pointer(t)) => Some(*t),
+                        Some(TypeKind::Pointer(t) | TypeKind::RawPointer(t)) => Some(*t),
                         _ => None,
                     }),
                 };

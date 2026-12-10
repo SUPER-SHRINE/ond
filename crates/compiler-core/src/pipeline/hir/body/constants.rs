@@ -158,6 +158,7 @@ impl BodyLowerer<'_> {
         let saved_names = std::mem::take(&mut self.names);
         let saved_constants = std::mem::take(&mut self.constants);
         let saved_null_terminated_constants = std::mem::take(&mut self.null_terminated_constants);
+        let in_unsafe = std::mem::take(&mut self.in_unsafe);
         self.package_id = package_id;
         // Validate struct layout at the declaration, before caller substitutions.
         let layout_recording = self.types.set_struct_layout_site_recording(false);
@@ -170,6 +171,7 @@ impl BodyLowerer<'_> {
         })();
         self.types
             .set_struct_layout_site_recording(layout_recording);
+        self.in_unsafe = in_unsafe;
         self.package_id = saved_package;
         self.names = saved_names;
         self.constants = saved_constants;

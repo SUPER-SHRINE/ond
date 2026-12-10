@@ -141,7 +141,7 @@ box := Box[u32]{value: Identity[u32](7)}
 次の変換には明示的な型変換が必要である。
 
 - 異なる数値型（整数、浮動小数点、固定小数点）の間
-- 整数型とraw pointer型の間（[targetのaddress変換](../../targets/kagura-v1/machine.md#6-raw-pointer-access)）
+- 整数型とlegacy `*T`の間（[targetのaddress変換](../../targets/kagura-v1/machine.md#6-raw-pointer-access)）
 
 評価される定数変換の結果を表現できない場合はコンパイルエラーとする。\
 短絡評価により値が評価されない部分では、定数変換の範囲検査も省略する。\
@@ -185,7 +185,11 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 ## `nil`とpointer
 <!-- ond-spec-id: type-system/nil-and-pointers -->
 
-- `nil` は任意の `*T`、function pointer に代入できる
+`*T`は既存のpointer型、`raw *T`は明示的なaddress操作を表す別型である。両者は構造的に異なり、暗黙変換と相互castの対象にならない。`raw`はこの型形式でのみcontextual keywordとして解釈し、それ以外では通常identifierとする。
+
+`raw *T`値の宣言、copy、引数渡し、返却、保存は許可する。`u32`との`as`変換とbuiltin load/storeは[unsafe block](./static-checking.md#型)内でのみ行う。load/storeは許可されたscalar要素に限り、index型は`u32`とする。`&*p`と`&p[i]`によるraw address取得は成立しない。
+
+- `nil` は任意の `*T`、function pointer に代入できる。`raw *T`には代入できない
 - `nil`はpointerまたはfunction型を与える文脈を成立条件とし、`value := nil`のように型文脈がない入力はcompile errorとなる
 - `*pointer` で参照外しを行う
 - [operator解決](./expressions.md#user-defined-operator)でbuiltin raw pointer indexを選んだ場合、`*T`の`pointer[index]`はindexをu32とするunchecked element accessである

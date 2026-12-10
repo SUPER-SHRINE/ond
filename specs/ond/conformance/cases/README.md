@@ -71,6 +71,7 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 ## 追加の回帰入力
 <!-- ond-spec-id: conformance/cases/additional-observations -->
 
+- [Raw pointer access](./raw-pointer.md)
 - [成果物・build・link](./artifact-contracts.md)
 - [ONDX wire・配置・CLI](./executable-binaries.md)
 - [公開interfaceと型付きwire値](./interface-values.md)
@@ -93,3 +94,4 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [数値変換93件](./kagura-casts.md)と[実行時往復変換の全値](./kagura-casts.md#実行時往復変換)
 - [評価/fault8件、共有50件](./kagura-evaluation-combinations.md)
 - [Inline assembly適合case](./inline-assembly.md)
+- [Raw pointer access](./raw-pointer.md)

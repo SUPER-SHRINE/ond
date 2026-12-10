@@ -73,7 +73,7 @@ impl BodyLowerer<'_> {
             return self.fail(source_base.span(), "cannot assign to a constant");
         }
         let original_base = self.lower_expr(source_base, None)?;
-        let addressable = self.addressable(&original_base);
+        let addressable = self.addressable(&original_base) && !self.is_raw_place(&original_base);
         let mut statements = Vec::new();
         let (base_place, base_pointer) = if addressable {
             let ty = self.types.pointer(original_base.ty, span);
@@ -112,7 +112,7 @@ impl BodyLowerer<'_> {
         );
         let pointer_base = matches!(
             self.types.underlying_kind(base_place.ty),
-            Some(TypeKind::Pointer(_))
+            Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
         );
         let base_value = if pointer_base || read_parameters.is_some() || write_parameters.is_some()
         {
@@ -146,7 +146,11 @@ impl BodyLowerer<'_> {
             *getter.signature.returns.first()?
         } else {
             match self.types.underlying_kind(base_place.ty) {
-                Some(TypeKind::Array { element, .. } | TypeKind::Pointer(element)) => *element,
+                Some(
+                    TypeKind::Array { element, .. }
+                    | TypeKind::Pointer(element)
+                    | TypeKind::RawPointer(element),
+                ) => *element,
                 _ => {
                     return self.fail(
                         span,
@@ -159,7 +163,9 @@ impl BodyLowerer<'_> {
         // The getter's result is bound below, after capturing both adjusted receivers.
         let old_name = format!("\u{1}index.old.{}", self.locals.len());
         let old_local = self.add_local(old_name.clone(), element_ty, hir::LocalKind::User, span)?;
-        let source_place = getter.is_none() && (addressable || pointer_base);
+        let source_place = getter.is_none()
+            && (addressable || pointer_base)
+            && !self.types.is_raw_pointer(base_place.ty);
         if !source_place {
             self.non_addressable_locals.insert(old_local);
         }
@@ -246,7 +252,7 @@ impl BodyLowerer<'_> {
             if !addressable
                 && !matches!(
                     self.types.underlying_kind(base_place.ty),
-                    Some(TypeKind::Pointer(_))
+                    Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
                 )
             {
                 return self.fail(span, "assignment requires an addressable index base");

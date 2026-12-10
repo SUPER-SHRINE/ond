@@ -511,7 +511,7 @@ fn private_return_relay_keeps_the_existing_path_when_unproven() {
             "var pick:func()->[2]u32 = child; return pick()",
         ),
         (
-            "func child()->[2]u32 { asm { ADD r1, r0, r0, 0 }; return [2]u32{1,2} }",
+            "func child()->[2]u32 { unsafe { asm { ADD r1, r0, r0, 0 } }; return [2]u32{1,2} }",
             "[2]u32",
             "return child()",
         ),

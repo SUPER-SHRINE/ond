@@ -80,6 +80,7 @@ Statement     = DeclStmt
               | IfStmt
               | ForStmt
               | RoleStmt
+              | UnsafeStmt
               | Block .
 DeclStmt      = ConstDecl | VarDecl .
 SimpleStmt    = EmptyStmt | ExpressionStmt | Assignment | IncDecStmt | ShortVarDecl .
@@ -94,6 +95,7 @@ ShortVarDecl  = IdentifierList ":=" ExpressionList .
 ReturnStmt    = "return" [ ExpressionList ] .
 TrapStmt      = "trap" string_lit .
 AsmStmt       = InlineAssembly .
+UnsafeStmt    = "unsafe" Block .
 DeferStmt     = "defer" Block .
 BreakStmt     = "break" .
 ContinueStmt  = "continue" .
@@ -111,7 +113,7 @@ TypeArguments = "[" Type { "," Type } "]" .
 Type          = AppliedType | NamedType | PointerType | ArrayType | StructType | FuncType .
 NamedType     = identifier | QualifiedIdent .
 AppliedType   = NamedType TypeArguments .
-PointerType   = "*" Type .
+PointerType   = [ "raw" ] "*" Type .
 ArrayType     = "[" ConstExpression "]" Type .
 StructType    = "struct" "{" { FieldDecl ";" } "}" .
 FieldDecl     = identifier ":" Type .

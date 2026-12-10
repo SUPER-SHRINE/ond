@@ -434,7 +434,7 @@ fn quotient_reuse_requires_matching_operands_and_an_uninterrupted_same_block_div
             "asm",
             "u32",
             "22,7",
-            "var q=a/b; asm { ADD r7, r0, r0, 123 }; return q+(a%b)",
+            "var q=a/b; unsafe { asm { ADD r7, r0, r0, 123 } }; return q+(a%b)",
             "",
             4,
         ),

@@ -317,7 +317,9 @@ fn collect_indexed_type(ty: &ast::Type, styles: &mut HashMap<String, Option<Sema
             }
         }
         ast::Type::Resolved(_, _) => {}
-        ast::Type::Pointer(inner, _) => collect_indexed_type(inner, styles),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            collect_indexed_type(inner, styles)
+        }
         ast::Type::Array { element, .. } => collect_indexed_type(element, styles),
         ast::Type::Struct { fields, .. } => {
             for field in fields {
@@ -347,7 +349,9 @@ fn collect_indexed_block(block: &ast::Block, styles: &mut HashMap<String, Option
                     }
                 }
             }
-            ast::Stmt::Block(block) => collect_indexed_block(block, styles),
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+                collect_indexed_block(block, styles)
+            }
             ast::Stmt::Defer(stmt) => collect_indexed_block(&stmt.block, styles),
             ast::Stmt::If(stmt) => {
                 if let Some(init) = stmt.init.as_deref() {
@@ -384,7 +388,7 @@ fn collect_indexed_stmt(stmt: &ast::Stmt, styles: &mut HashMap<String, Option<Se
                 }
             }
         }
-        ast::Stmt::Block(block) => collect_indexed_block(block, styles),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => collect_indexed_block(block, styles),
         ast::Stmt::Defer(defer) => collect_indexed_block(&defer.block, styles),
         ast::Stmt::If(stmt) => {
             collect_indexed_block(&stmt.then_block, styles);
@@ -554,7 +558,9 @@ fn collect_type(
             }
         }
         ast::Type::Resolved(_, _) => {}
-        ast::Type::Pointer(inner, _) => collect_type(inner, declarations, type_parameters),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            collect_type(inner, declarations, type_parameters)
+        }
         ast::Type::Array { element, .. } => collect_type(element, declarations, type_parameters),
         ast::Type::Struct { fields, .. } => {
             for field in fields {
@@ -609,7 +615,9 @@ fn collect_stmt(
                 declarations.insert(name.span, SemanticStyle::Variable);
             }
         }
-        ast::Stmt::Block(block) => collect_block(block, declarations, type_parameters),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            collect_block(block, declarations, type_parameters)
+        }
         ast::Stmt::Defer(stmt) => collect_block(&stmt.block, declarations, type_parameters),
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {

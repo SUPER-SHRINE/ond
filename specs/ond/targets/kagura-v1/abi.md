@@ -56,7 +56,7 @@ call/returnを生成する命令列は本章のABIを満たす。
 
 | Class | Values | ABI words |
 | --- | --- | ---: |
-| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、raw pointer、function pointer | 1 |
+| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`*T`、`raw *T`、function pointer | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
 | Indirect | array, struct | pointer 1 |
 

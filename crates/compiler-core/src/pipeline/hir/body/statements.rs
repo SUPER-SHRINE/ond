@@ -55,6 +55,7 @@ impl BodyLowerer<'_> {
             let lowered = (|| -> Option<()> {
                 match statement {
                     ast::Stmt::InlineAssembly(statement) => {
+                        self.require_unsafe(statement.span)?;
                         statements.push(self.lower_asm(statement)?);
                     }
                     ast::Stmt::Const(declaration) => {
@@ -428,6 +429,12 @@ impl BodyLowerer<'_> {
                     ast::Stmt::Block(block) => {
                         statements.push(hir::Stmt::Block(self.scoped_block(block, returns)?))
                     }
+                    ast::Stmt::Unsafe(block) => {
+                        let previous = std::mem::replace(&mut self.in_unsafe, true);
+                        let lowered = self.scoped_block(block, returns);
+                        self.in_unsafe = previous;
+                        statements.push(hir::Stmt::Block(lowered?));
+                    }
                     ast::Stmt::If(stmt) => {
                         let names = self.names.clone();
                         let constants = self.constants.clone();
@@ -600,7 +607,7 @@ fn statement_span(statement: &ast::Stmt) -> crate::source::Span {
         ast::Stmt::Defer(statement) => statement.span,
         ast::Stmt::InlineAssembly(statement) => statement.span,
         ast::Stmt::Trap { span, .. } | ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
-        ast::Stmt::Block(statement) => statement.span,
+        ast::Stmt::Block(statement) | ast::Stmt::Unsafe(statement) => statement.span,
         ast::Stmt::If(statement) => statement.span,
         ast::Stmt::For(statement) => statement.span,
     }

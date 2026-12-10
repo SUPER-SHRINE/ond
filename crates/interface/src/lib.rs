@@ -43,6 +43,7 @@ pub enum Kind {
     Function(Signature),
     Struct(Vec<Field>),
     Defined(TypeRef),
+    RawPointer(TypeRef),
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -153,7 +154,7 @@ impl Interface {
                 return Err(format!("duplicate nominal type {name}"));
             }
             match &ty.kind {
-                Kind::Pointer(id) | Kind::Defined(id) => check(*id)?,
+                Kind::Pointer(id) | Kind::RawPointer(id) | Kind::Defined(id) => check(*id)?,
                 Kind::Array { element, .. } => check(*element)?,
                 Kind::Function(s) => signature(s)?,
                 Kind::Struct(fields) => {
@@ -266,7 +267,9 @@ impl Interface {
         }
         let mut same = |a, b| self.same_type(a, b, seen);
         match (&left.kind, &right.kind) {
-            (Kind::Pointer(a), Kind::Pointer(b)) => same(*a, *b),
+            (Kind::Pointer(a), Kind::Pointer(b)) | (Kind::RawPointer(a), Kind::RawPointer(b)) => {
+                same(*a, *b)
+            }
             (
                 Kind::Array {
                     length: a,

@@ -65,13 +65,34 @@ impl BodyLowerer<'_> {
         }
     }
 
+    pub(super) fn is_raw_place(&self, expr: &hir::Expr) -> bool {
+        match &expr.kind {
+            hir::ExprKind::Dereference(pointer) | hir::ExprKind::Index { base: pointer, .. } => {
+                self.types.is_raw_pointer(pointer.ty)
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn require_raw_access(&mut self, pointee: TypeId, span: Span) -> Option<()> {
+        self.require_unsafe(span)?;
+        if self.types.is_raw_memory_scalar(pointee) {
+            Some(())
+        } else {
+            self.fail(
+                span,
+                "raw pointer access requires an 8-, 16-, or 32-bit scalar pointee",
+            )
+        }
+    }
+
     pub(super) fn addressable(&self, expr: &hir::Expr) -> bool {
         match &expr.kind {
             hir::ExprKind::Local(local) => !self.non_addressable_locals.contains(local),
             hir::ExprKind::Global(_) | hir::ExprKind::Dereference(_) => true,
             hir::ExprKind::Field { base, .. } => self.addressable(base),
             hir::ExprKind::Index { base, .. } => match self.types.underlying_kind(base.ty) {
-                Some(TypeKind::Pointer(_)) => true,
+                Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_)) => true,
                 Some(TypeKind::Array { .. }) => self.addressable(base),
                 _ => false,
             },
@@ -143,6 +164,10 @@ impl BodyLowerer<'_> {
         span: Span,
     ) -> Option<hir::Expr> {
         let base = self.lower_expr(source, None)?;
+        if self.types.is_raw_pointer(base.ty) {
+            let index = self.lower_value(index, Some(TypeId::U32))?;
+            return self.builtin_index(base, index, span);
+        }
         let expected_index = self
             .unique_operator_parameter_types(
                 ast::OperatorName::Index,
@@ -197,9 +222,14 @@ impl BodyLowerer<'_> {
         index: hir::Expr,
         span: Span,
     ) -> Option<hir::Expr> {
-        let (ty, length, raw) = match self.types.underlying_kind(base.ty) {
-            Some(TypeKind::Array { length, element }) => (*element, Some(*length), false),
-            Some(TypeKind::Pointer(element)) => (*element, None, true),
+        let (ty, length) = match self.types.underlying_kind(base.ty) {
+            Some(TypeKind::Array { length, element }) => (*element, Some(*length)),
+            Some(TypeKind::Pointer(element)) => (*element, None),
+            Some(TypeKind::RawPointer(element)) => {
+                let element = *element;
+                self.require_raw_access(element, span)?;
+                (element, None)
+            }
             _ => {
                 return self.fail(
                     span,
@@ -207,7 +237,7 @@ impl BodyLowerer<'_> {
                 );
             }
         };
-        if raw && index.ty != TypeId::U32 {
+        if length.is_none() && index.ty != TypeId::U32 {
             return self.type_mismatch(index.span, TypeId::U32, index.ty);
         }
         if !self.types.is_integer(index.ty) {

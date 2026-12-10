@@ -33,7 +33,8 @@
 - defer blockの制御構文は[defer規則](./statements.md#defer)に従う
 - `ExpressionStmt`はcall expressionで構成し、それ以外の単独式はcompile errorとなる
 - `TrapStmt`のoperandは[builtin trapの成立条件](./builtins.md#8-trap)に従う
-- `AsmStmt`は[inline assembly](./inline-assembly.md)の構文、名前解決、型、評価、出力代入に従う
+- `UnsafeStmt`は通常のlexical blockを開始し、`unsafe`内だけでraw pointer操作とinline assemblyを許可する
+- `AsmStmt`は`unsafe`内に置き、[inline assembly](./inline-assembly.md)の構文、名前解決、型、評価、出力代入に従う
 - `for init; cond; post {}` の `init` と `post` に使えるのは `SimpleStmt` のうち `ExpressionStmt`、`Assignment`、`IncDecStmt`、`ShortVarDecl` である
   - 空欄は省略を表す
 - `if init; cond {}` の `init` に使えるのも同じである
@@ -70,6 +71,11 @@ RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従�
 ## 型
 <!-- ond-spec-id: language/v1-types-conditions -->
 
+- `raw *T`は`*T`と別の型constructorであり、`raw`は型構文内でのみraw pointer型を導入するcontextual keywordである。両者は異なる型で、相互の暗黙変換をしない
+- raw pointer型への変換、dereference、index load/storeは`unsafe` block内に限る。raw pointer値の宣言、copy、引数渡し、返却、保存はblock外でも許可する。raw pointerの比較演算は定義しない
+- raw pointerの`*p`と`p[i]`は要素型scalar accessに限る。`&*p`および`&p[i]`は不成立
+- raw pointerを含む明示`as`変換は、`u32`と`raw *T`の間、および同じ`raw *T`をunderlying型とする型の間で成立する。変換はaddressを保つ。unsuffixed integer literalは変換元文脈の`u32`として解釈する
+- builtin raw dereference/indexは`bool`、幅32bit以下の整数、`f32`、`q16`、およびそれらをunderlying型とするdefined typeに限る
 - `NamedType` と `QualifiedIdent` は type 名としても value 名としても文脈で解釈する
   - package-qualified name の右辺は exported な top-level 名でなければならない
 
@@ -94,7 +100,7 @@ v1 は次の式を持つ。
 - integer の `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `&^`, `<<`, `>>`
 - 浮動小数点型の `+`, `-`, `*`, `/`
 - 固定小数点型の `+`, `-`, `*`, `/`, `%`
-- 同じ integer 型、`bool`、同じ raw pointer 型、同じ function pointer 型に対する `==`, `!=`
+- 同じ integer 型、`bool`、同じlegacy `*T`型、同じ function pointer 型に対する `==`, `!=`
 - 同じ浮動小数点型または同じ固定小数点型に対する `==`, `!=`, `<`, `<=`, `>`, `>=`
 - integer に対する `<`, `<=`, `>`, `>=`
 - `bool` に対する `!`, `&&`, `||`

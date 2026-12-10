@@ -155,7 +155,7 @@ fn private_aggregate_screen_excludes_other_observations() {
 type Pair struct { x: u32; y: u32; }
 func address() { var p: Pair; var ptr = &p; _ = ptr }
 func raw(p: *u32) { var a: Pair; a.x = *p; _ = a.x }
-func assembly() { var p: Pair; asm () { ADD r1, r0, r0, 0 }; _ = p }
+func assembly() { var p: Pair; unsafe { asm () { ADD r1, r0, r0, 0 } }; _ = p }
 func dynamic(i: u32) -> u32 { var a: [2]u32; return a[i] }
 func branch(flag: bool) -> u32 { var p: Pair; if flag { p.x = 1 }; return p.x }
 func call() -> u32 { var p: Pair; p.x = dynamic(0); return p.x }

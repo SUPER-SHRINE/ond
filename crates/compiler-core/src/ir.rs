@@ -163,6 +163,7 @@ pub mod ast {
         Return(ReturnStmt),
         Defer(DeferStmt),
         InlineAssembly(InlineAssembly),
+        Unsafe(Block),
         Trap { message: String, span: Span },
         Break(Span),
         Continue(Span),
@@ -262,6 +263,7 @@ pub mod ast {
         /// Compiler-created type after generic substitution; never parsed from source.
         Resolved(crate::semantic::TypeId, Span),
         Pointer(Box<Type>, Span),
+        RawPointer(Box<Type>, Span),
         Array {
             /// None denotes `[...]T`, valid only as a composite literal type.
             len: Option<Box<Expr>>,
@@ -323,6 +325,8 @@ pub mod ast {
         TypeApply {
             base: Box<Expr>,
             arguments: Vec<Type>,
+            /// The expression reading of a bracket containing the contextual `raw` token.
+            index_fallback: Option<Box<Expr>>,
             span: Span,
         },
         LayoutQuery {
@@ -338,6 +342,8 @@ pub mod ast {
         Index {
             base: Box<Expr>,
             index: Box<Expr>,
+            /// The type reading of a bracket containing the contextual `raw` token.
+            type_fallback: Option<Box<Type>>,
             span: Span,
         },
         Cast {
