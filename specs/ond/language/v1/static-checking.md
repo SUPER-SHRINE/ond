@@ -69,6 +69,9 @@ RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従�
 
 - `raw`は`raw *T`の型構文でraw pointer型を導入するcontextual keywordとし、他の位置では通常のidentifierとする
 - raw pointerを含む明示変換、参照外し、builtin index load/storeは`unsafe` block内に限る。raw pointer値の宣言、copy、引数渡し、返却、保存はblock外でも許可する。raw pointerの比較演算は定義しない
+- builtin slice indexとslicing境界は型`u32`を要求する
+- builtin index/slicingでsliceへのmanaged referenceを使うときは明示的な`*`を要求する
+- `make`と`append`の形、引数型、計算範囲は[builtins](./builtins.md#5-slice組み込み)に従う
 - builtin raw pointer indexは型`u32`のindexを要求する
 - raw pointerを含む明示`as`変換は、`u32`と`raw *T`の間、および同じ`raw *T`をunderlying型とする型の間で成立する。変換はaddressを保つ。unsuffixed integer literalは変換元文脈の`u32`として解釈する
 - builtin raw dereference/indexは`bool`、幅32bit以下の整数、`f32`、`q16`、およびそれらをunderlying型とするdefined typeに限る
@@ -89,7 +92,7 @@ const適格性は式全体を検査し、通常callを含むconst initializerは
 v1 は次の式を持つ。
 
 - 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、struct の literal
-- 関数 call、method call、配列と配列へのmanaged referenceのindex、raw pointer index、struct field access
+- 関数 call、method call、配列・sliceおよび配列へのmanaged referenceのindex、raw pointer index、struct field access
 - `&value`はaddressableな型`T`のstorageを対象とし、結果型を`*T`とする
   - addressableなstorageには変数、managed referenceの指し先、addressableな配列の要素とstruct fieldを含む
   - `&T{...}`では型`T`のcomposite literalを対象とし、結果型を`*T`とする

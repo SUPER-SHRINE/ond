@@ -833,7 +833,7 @@ func swap(x: i32) -> i32 {
 ```ond
 package main
 DECLARATION
-func make() -> i32 { return 1; }
+func makeValue() -> i32 { return 1; }
 func pair() -> (i32, i32) { return 1, 2; }
 func main() {}
 ```

@@ -59,13 +59,15 @@ call/returnを生成する命令列は本章のABIを満たす。
 | Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T`、function pointer | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
 | Direct-2 | managed reference `*T` | 2 |
+| Direct-4 | slice `[]T` | 4 |
 | Indirect | array, struct | pointer 1 |
 
 defined typeの分類はunderlying型に従う。\
 Direct-1 のうち integer、`bool`、pointer は値を下位 bit に置き、未使用の上位 bit を `0` にする。\
 浮動小数点型と固定小数点型はそれぞれの格納bitsをそのまま渡す。\
 64-bit数値は低位32 bit、高位32 bitの順にword列へ置く。\
-managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。
+managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。\
+sliceは[Data Layout](./machine.md#5-data-layout)に従うbacking base、start element index、length、capacityの順に4 wordを置く。
 
 Indirect argumentではcallerが値をcaller-owned temporaryへcopyし、その先頭pointerを渡す。\
 temporaryと渡したpointerの有効期間はcalleeのreturnまでであり、calleeはその期間内にtemporaryを変更できる。\

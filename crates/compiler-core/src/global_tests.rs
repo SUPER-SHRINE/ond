@@ -42,13 +42,13 @@ func result() -> (i32, i32, i32, i32, u32) {
 #[test]
 fn runtime_global_initializers_are_rejected() {
     for declaration in [
-        "var Value = make()",
+        "var Value = create()",
         "var A = 1\nvar B = A",
         "var Value = &[1]u8{}",
         "var A, B = pair()",
     ] {
         let source = format!(
-            "package main\n{declaration}\nfunc make() -> i32 {{ return 1; }}\nfunc pair() -> (i32, i32) {{ return 1, 2; }}\nfunc main() {{}}\n"
+            "package main\n{declaration}\nfunc create() -> i32 {{ return 1; }}\nfunc pair() -> (i32, i32) {{ return 1, 2; }}\nfunc main() {{}}\n"
         );
         let error = compile(&source, None).unwrap_err();
         assert!(

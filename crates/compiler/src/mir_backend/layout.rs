@@ -25,6 +25,7 @@ pub fn scalar(
         Some(Q16) => (4, true, false),
         Some(U64 | F64 | Pointer(_)) => (8, false, false),
         Some(I64 | Q32) => (8, true, false),
+        Some(Slice(_)) => (16, false, false),
         Some(RawPointer(_) | Function(_)) => (4, false, false),
         _ => {
             return Err(error(
@@ -118,7 +119,9 @@ pub struct DataLayout {
     pub fields: Vec<u32>,
 }
 pub(super) fn words(types: &mir::TypeTable, ty: mir::TypeId) -> u32 {
-    if matches!(
+    if matches!(types.underlying_kind(ty), Some(mir::TypeKind::Slice(_))) {
+        4
+    } else if matches!(
         types.underlying_kind(ty),
         Some(
             mir::TypeKind::U64
@@ -139,6 +142,9 @@ pub fn aggregate(types: &mir::TypeTable, ty: mir::TypeId) -> bool {
         types.underlying_kind(ty),
         Some(mir::TypeKind::Array { .. } | mir::TypeKind::Struct(_))
     )
+}
+pub(super) fn copy_by_leaves(types: &mir::TypeTable, ty: mir::TypeId) -> bool {
+    aggregate(types, ty) || matches!(types.underlying_kind(ty), Some(mir::TypeKind::Slice(_)))
 }
 pub(super) fn align(n: u32, a: u32, span: Span) -> Result<u32, Diagnostic> {
     n.checked_add(a - 1)
@@ -221,6 +227,10 @@ pub(super) fn leaves(
                 for (f, o) in s.fields.iter().zip(d.fields) {
                     walk(types, f.ty, offset + o, span, out)?;
                 }
+            }
+            Some(mir::TypeKind::Slice(_)) => {
+                let word = scalar(types, mir::TypeId::U32, span)?;
+                out.extend((0..4).map(|i| (offset + 4 * i, word)));
             }
             _ => out.push((offset, scalar(types, ty, span)?)),
         }

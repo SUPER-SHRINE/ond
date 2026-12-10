@@ -305,6 +305,12 @@ impl Parser {
             }
             TokenKind::LBracket => {
                 let start = self.bump().span;
+                if self.at(TokenKind::RBracket) {
+                    self.bump();
+                    let element = self.parse_type()?;
+                    let span = join_spans(start, type_span(&element));
+                    return Ok(ast::Type::Slice(Box::new(element), span));
+                }
                 let len = if self.at(TokenKind::Ellipsis) {
                     self.bump();
                     None
@@ -696,6 +702,18 @@ impl Parser {
                     let start = expr.span();
                     self.bump();
                     let index = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
+                    if self.at(TokenKind::Colon) {
+                        self.bump();
+                        let hi = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
+                        let end = self.expect(TokenKind::RBracket, "`]`")?;
+                        expr = ast::Expr::SliceRange {
+                            span: join_spans(start, end),
+                            base: Box::new(expr),
+                            lo: Box::new(index),
+                            hi: Box::new(hi),
+                        };
+                        continue;
+                    }
                     let end = self.expect(TokenKind::RBracket, "`]`")?;
                     expr = ast::Expr::Index {
                         span: join_spans(start, end),
@@ -734,7 +752,13 @@ impl Parser {
         let mut args = Vec::new();
         if !self.at(TokenKind::RParen) {
             loop {
-                args.push(self.in_header(HeaderMode::None, |p| p.parse_expression())?);
+                let arg = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
+                args.push(if self.at(TokenKind::Ellipsis) {
+                    let span = join_spans(arg.span(), self.bump().span);
+                    ast::Expr::Spread(Box::new(arg), span)
+                } else {
+                    arg
+                });
                 if !self.at(TokenKind::Comma) {
                     break;
                 }
@@ -763,6 +787,21 @@ impl Parser {
                         alignment: token.text == "alignof",
                         span: join_spans(token.span, end),
                     });
+                }
+                if self.current().text == "make" && self.peek_kind(1) == Some(TokenKind::LParen) {
+                    let start = self.bump().span;
+                    self.bump();
+                    let ty = self.parse_type()?;
+                    let mut args = Vec::new();
+                    while self.at(TokenKind::Comma) {
+                        self.bump();
+                        if self.at(TokenKind::RParen) {
+                            break;
+                        }
+                        args.push(self.in_header(HeaderMode::None, |p| p.parse_expression())?);
+                    }
+                    let end = self.expect(TokenKind::RParen, "`)`")?;
+                    return Ok(ast::Expr::MakeSlice { ty, args, span: join_spans(start, end) });
                 }
                 let path = self.parse_path()?;
                 if self.at(TokenKind::LBrace) && self.named_composite_literal_starts() {
@@ -1095,6 +1134,7 @@ fn type_span(ty: &ast::Type) -> Span {
         ast::Type::Named(path) => path.span,
         ast::Type::Pointer(_, span)
         | ast::Type::RawPointer(_, span)
+        | ast::Type::Slice(_, span)
         | ast::Type::Array { span, .. }
         | ast::Type::Struct { span, .. }
         | ast::Type::Func { span, .. } => *span,

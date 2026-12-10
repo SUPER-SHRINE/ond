@@ -19,7 +19,10 @@
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| 配列長 `len` | `len(value)`（`value: [N]T`） | 配列長を compile-time constant `u32` として返す |
+| 長さ `len` | `len(value)`（`value: [N]T`または`[]T`） | 配列長constantまたはslice lengthを`u32`で返す |
+| 容量 `cap` | `cap(value)`（`value: []T`） | slice capacityを`u32`で返す |
+| slice生成 `make` | `make(T, length[, capacity])` | zero初期化したsliceを生成する |
+| slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
 | layout | `sizeof(T)`, `alignof(T)` | 型の size / alignment を `u32` で返す |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
 
@@ -35,10 +38,10 @@
 var size: u32 = len(buffer)
 ```
 
-`len(value)`は[operator解決](./expressions.md#user-defined-operator)によりcustom宣言を先に選び、builtin配列lenを選んだ場合に以下を適用する。
+`len(value)`は[operator解決](./expressions.md#user-defined-operator)によりcustom宣言を先に選び、builtin lenを選んだ場合に以下を適用する。
 
-- `buffer: [N]T` に対して使える
-- 結果は配列長 `N` を表す compile-time constant `u32`
+- `value: [N]T`に対して使える
+- 配列長`N`を表すcompile-time constant `u32`を返す
 - 文字列literalも`[N]u8`なので同じ規則を使う
   - 例えば`len("日本語")`は`9`である
 - operand は通常どおり一度評価する
@@ -51,6 +54,39 @@ operand 内で評価される定数変換は範囲検査の対象となり、表
 
 custom宣言のsignatureと結果型は[operator宣言](./expressions.md#user-defined-operator)を定義元とする。\
 custom宣言もbuiltin配列lenも成立しない入力はcompile errorとなる。
+
+### 4.2 Sliceに対する`len`と`cap`
+<!-- ond-spec-id: builtins/len-cap-slices -->
+
+`len(s)`と`cap(s)`はslice `s`を1回評価し、それぞれviewのlengthとcapacityをruntime `u32`値で返す。\
+結果は実行時値であり、const式には使えない。
+
+## 5. Slice組み込み
+<!-- ond-spec-id: builtins/slices -->
+
+### 5.1 `make`
+<!-- ond-spec-id: builtins/make-slice -->
+
+`make`の第1引数はslice型`[]T`を指定し、第2・第3引数はlengthとcapacityを表す式である。
+`make(T, length)`と`make(T, length, capacity)`は、backing storageのcapacity個すべての要素cellを型`T`のzero valueに初期化したsliceを返す。\
+capacityが0なら結果はzero slice値であり、capacityが正で`T`のsizeが0でもbacking storageはnonzero base addressを持つ。\
+`length`と明示capacityの型は`u32`とし、省略時のcapacityはlengthとする。\
+`length <= capacity`を要求する。
+
+### 5.2 `append`
+<!-- ond-spec-id: builtins/append-slice -->
+
+`append(s, v0, v1, ...)`は1個以上の個別要素、または単一のslice展開`append(s, other...)`を受け取り、追加後のsliceを返す。\
+一回の呼出しでは個別要素列かslice展開のどちらか一方を使う。\
+このcall形式はvariadic parameterを持つuser-defined functionを導入しない。\
+spread構文は`append`以外のcalleeに適用できず、sourceは一つのslice式とする。
+
+- 追加要素をsource順に一度評価する
+- 追加数とlengthの和がcapacity以下なら、既存backing storageを使って追加要素を書き込み、結果sliceのlenをその和とする
+- capacityを超える場合は追加後の全要素を保持する新しいbacking storageを確保し、結果sliceのlenを追加後の要素数とする
+- 新しいcapacityは追加後のlength以上であり、その拡大量は実装裁量とする
+- 追加sourceがdestinationのbacking storageと重なる場合も、追加前に観測したsource要素列を追加結果へ順序どおりcopyする
+- allocation失敗はtrapで停止する
 
 ## 6. `thisFile`
 <!-- ond-spec-id: builtins/this-file -->

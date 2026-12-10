@@ -92,7 +92,7 @@ impl BodyLowerer<'_> {
             hir::ExprKind::Global(_) | hir::ExprKind::Dereference(_) => true,
             hir::ExprKind::Field { base, .. } => self.addressable(base),
             hir::ExprKind::Index { base, .. } => match self.types.underlying_kind(base.ty) {
-                Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_)) => true,
+                Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_) | TypeKind::Slice(_)) => true,
                 Some(TypeKind::Array { .. }) => self.addressable(base),
                 _ => false,
             },
@@ -175,7 +175,14 @@ impl BodyLowerer<'_> {
                 &[Some(base.ty), None],
                 span,
             )
-            .map(|parameters| parameters[1]);
+            .map(|parameters| parameters[1])
+            .or_else(|| {
+                matches!(
+                    self.types.underlying_kind(base.ty),
+                    Some(TypeKind::Slice(_))
+                )
+                .then_some(TypeId::U32)
+            });
         let lowered_index = self.lower_value(
             index,
             super::expressions::contextual_literal(index)
@@ -207,7 +214,7 @@ impl BodyLowerer<'_> {
                 TypeKind::Array { length, element } => Some((*element, Some(*length))),
                 _ => None,
             },
-            TypeKind::RawPointer(element) => Some((*element, None)),
+            TypeKind::RawPointer(element) | TypeKind::Slice(element) => Some((*element, None)),
             _ => None,
         }
     }
@@ -221,11 +228,17 @@ impl BodyLowerer<'_> {
         let Some((ty, length)) = self.builtin_index_type(base.ty) else {
             return self.fail(
                 span,
-                "indexing requires an array, pointer to array, raw pointer, or matching operator",
+                "indexing requires an array, slice, pointer to array, raw pointer, or matching operator",
             );
         };
+        let slice = matches!(
+            self.types.underlying_kind(base.ty),
+            Some(TypeKind::Slice(_))
+        );
         if length.is_none() {
-            self.require_raw_access(ty, span)?;
+            if !slice {
+                self.require_raw_access(ty, span)?;
+            }
             if index.ty != TypeId::U32 {
                 return self.type_mismatch(index.span, TypeId::U32, index.ty);
             }
@@ -233,7 +246,10 @@ impl BodyLowerer<'_> {
         if !self.types.is_integer(index.ty) {
             return self.fail(index.span, "index must be an integer");
         }
-        if let Some(length) = length.filter(|_| !self.defer_value_evaluation) {
+        if let Some(length) = length
+            .or_else(|| slice.then(|| super::slices::known_length(&base)).flatten())
+            .filter(|_| !self.defer_value_evaluation)
+        {
             if let Some(value) = self.constant_index(&index)? {
                 if value >= u64::from(length) {
                     return self.fail(index.span, "constant index out of bounds");

@@ -416,7 +416,9 @@ impl Collected {
                 types.insert(type_expr(project, id)?);
                 match project.types.kind(id).ok_or("missing generation type")? {
                     TypeKind::Pointer(inner) | TypeKind::RawPointer(inner) => pending.push(*inner),
-                    TypeKind::Array { element, .. } => pending.push(*element),
+                    TypeKind::Array { element, .. } | TypeKind::Slice(element) => {
+                        pending.push(*element)
+                    }
                     TypeKind::Function(function) => {
                         pending.extend(function.parameters.iter().chain(&function.returns))
                     }

@@ -124,7 +124,7 @@ impl BodyLowerer<'_> {
         Some(None)
     }
 
-    fn operator_declarations(
+    pub(super) fn operator_declarations(
         &self,
         name: ast::OperatorName,
         receiver: TypeId,

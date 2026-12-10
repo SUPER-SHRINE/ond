@@ -105,7 +105,11 @@ pub(super) fn private_places(
                 destination,
                 access,
             } => private(source, *access) && private(destination, *access),
-            I::AddressOf(_) | I::Call { .. } | I::InlineAssembly { .. } => false,
+            I::AddressOf(_)
+            | I::Call { .. }
+            | I::InlineAssembly { .. }
+            | I::SliceMake { .. }
+            | I::SliceAppend { .. } => false,
             _ => true,
         })
 }

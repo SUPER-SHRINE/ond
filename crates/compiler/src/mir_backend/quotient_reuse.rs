@@ -102,10 +102,14 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 | I::Unary { .. }
                 | I::Binary { .. }
                 | I::Cast { .. }
+                | I::SliceRange { .. }
+                | I::SliceMeasure { .. }
                 | I::Check(_) => {}
                 // Calls, assembly and indirect/compound accesses may observe
                 // or modify storage, including frame slots via raw addresses.
                 I::Call { .. }
+                | I::SliceMake { .. }
+                | I::SliceAppend { .. }
                 | I::LocalStorageLive(_)
                 | I::InlineAssembly { .. }
                 | I::AddressOf(_)

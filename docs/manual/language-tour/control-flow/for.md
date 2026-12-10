@@ -27,6 +27,19 @@ func main() {
 }
 ```
 
+## Sliceを順に読む
+
+通常の`for`でindexを0から`len(values)`未満まで進め、sliceの各要素を順に読みます。
+
+```ond
+var values = []u32{3, 5, 8}
+var index: u32
+for index < len(values) {
+    _ = values[index]
+    index++
+}
+```
+
 ## 条件で繰り返す
 
 `for count < 3 {}`は各反復の前に条件を評価し、falseになるとloopを終えます。\

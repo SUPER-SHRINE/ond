@@ -79,12 +79,17 @@ impl Liveness {
             let mut live = through_terminator(f, &entry, &block.terminator.kind);
             for instruction in block.instructions.iter().rev() {
                 accesses.transfer(&mut live, instruction);
+                // Append rereads its captured inputs after its internal allocator call.
+                if matches!(instruction.kind, I::SliceAppend { .. }) {
+                    accesses.add_operands(&mut live, instruction);
+                }
                 if matches!(
                     instruction.kind,
                     I::Call {
                         callee: Callee::Direct(_) | Callee::Indirect(_),
                         ..
-                    }
+                    } | I::SliceMake { .. }
+                        | I::SliceAppend { .. }
                 ) || matches!(instruction.kind, I::LocalStorageLive(id) if frame.promoted.contains(&id))
                 {
                     let roots = live
@@ -324,7 +329,7 @@ fn root_offsets(
         return Ok(());
     }
     match types.underlying_kind(ty) {
-        Some(mir::TypeKind::Pointer(_)) => offsets.push(base),
+        Some(mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_)) => offsets.push(base),
         Some(mir::TypeKind::Array { length, element }) => {
             let stride = layout::data(types, *element, span)?.size;
             for i in 0..*length {

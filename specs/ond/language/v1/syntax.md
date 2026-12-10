@@ -41,17 +41,21 @@ MulExpr       = UnaryExpr { MulOp UnaryExpr } .
 MulOp         = "*" | "/" | "%" | "<<" | ">>" | "&" | "&^" .
 UnaryExpr     = PrimaryExpr | UnaryOp UnaryExpr .
 UnaryOp       = "+" | "-" | "!" | "^" | "*" | "&" .
-PrimaryExpr   = Operand { Selector | Index | Arguments | Conversion } .
+PrimaryExpr   = Operand { Selector | Index | Slice | Arguments | Conversion } .
 Selector      = "." identifier .
 Index         = "[" Expression "]" .
-Arguments     = "(" [ ExpressionList [ "," ] ] ")" .
+Slice         = "[" Expression ":" Expression "]" .
+Arguments     = "(" [ ArgumentList ] ")" .
+ArgumentList  = Argument { "," Argument } [ "," ] .
+Argument      = Expression | Spread .
+Spread        = Expression "..." .
 Conversion    = "as" Type .
 Operand       = Literal | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
 LayoutExpr    = ( "sizeof" | "alignof" ) "(" Type ")" .
 Literal       = BasicLit | CompositeLit .
 BasicLit      = int_lit | float_lit | string_lit | "true" | "false" | "nil" .
 CompositeLit  = LiteralType "{" [ ElementList [ "," ] ] "}" .
-LiteralType   = ArrayType | InferredArrayType | NamedType .
+LiteralType   = ArrayType | InferredArrayType | SliceType | NamedType .
 InferredArrayType = "[" "..." "]" Type .
 ElementList   = Element { "," Element } .
 Element       = [ Key ":" ] Expression .
@@ -106,7 +110,8 @@ ForClauseBlock= [ SimpleStmt ] ";" [ Expression ] ";" [ SimpleStmt ] Block .
 <!-- ond-spec-id: language/v1-types-grammar -->
 
 ```ebnf
-Type          = NamedType | PointerType | ArrayType | StructType | FuncType .
+Type          = NamedType | PointerType | ArrayType | SliceType | StructType | FuncType .
+SliceType     = "[" "]" Type .
 NamedType     = identifier | QualifiedIdent .
 PointerType   = [ "raw" ] "*" Type .
 ArrayType     = "[" ConstExpression "]" Type .
@@ -127,7 +132,7 @@ TypeList      = Type { "," Type } .
 
 | Level | Operators |
 | --- | --- |
-| 7 | primary postfix: selector, index, call, `as` |
+| 7 | primary postfix: selector, index, slice, call, `as` |
 | 6 | unary: `+`, `-`, `!`, `^`, `*`, `&` |
 | 5 | `*`, `/`, `%`, `<<`, `>>`, `&`, `&^` |
 | 4 | `+`, `-`, <code>&#124;</code>, `^` |

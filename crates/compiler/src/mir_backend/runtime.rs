@@ -39,9 +39,10 @@ pub enum Helper {
     IDiv,
     IRem,
     GcAlloc,
+    SliceCopy,
 }
 impl Helper {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::F32Add,
         Self::F32Sub,
         Self::F32Mul,
@@ -72,6 +73,7 @@ impl Helper {
         Self::IDiv,
         Self::IRem,
         Self::GcAlloc,
+        Self::SliceCopy,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -105,6 +107,7 @@ impl Helper {
             Self::IDiv => "__ond_idiv",
             Self::IRem => "__ond_irem",
             Self::GcAlloc => "__ond_gc_alloc",
+            Self::SliceCopy => "__ond_slice_copy",
         }
     }
     /// Reserved linker symbol, not an Ond source-language name.
@@ -138,6 +141,12 @@ impl Helper {
                 return mir::FunctionType {
                     parameters: vec![T::I32; 2],
                     returns: vec![T::U32],
+                };
+            }
+            Self::SliceCopy => {
+                return mir::FunctionType {
+                    parameters: vec![T::U32; 3],
+                    returns: vec![],
                 };
             }
             Self::GcAlloc => {

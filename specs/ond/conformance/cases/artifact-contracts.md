@@ -1,7 +1,7 @@
 # 成果物・build・linkの契約case
 <!-- ond-spec-id: conformance/cases/artifact-contracts -->
 
-適用版はOnd v1、Kagura v1、artifact Contract revision 10とする。\
+適用版はOnd v1、Kagura v1、artifact Contract revision 11とする。\
 各caseは他caseから独立した入力を持ち、byte列を明記した行はBOM/末尾LFなしとする。\
 操作が型のwire読出しである場合は、その型のschemaと値条件を比較し、link・source実行の追加成功を意味しない。\
 error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md#入出力と失敗時)のlink errorを比較する。
@@ -13,7 +13,7 @@ error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md
 共有入力Aは次のPackageArtifactの全JSON bytesである。
 
 ```json
-{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":10,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}
+{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":11,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}
 ```
 
 | Case ID | 操作・入力 | 期待 |
@@ -26,7 +26,7 @@ error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md
 | ART-01.escape-summary-v1 | Aへ <code>"escape_summary":{"version":1,"noescape":{"sample.Borrow":[0,2]}}</code> を追加し、PackageArtifactのwireとして読む | 受理。version=1とsymbol・index列を保持 |
 | ART-01.escape-summary-shape | Aのescape_summaryを <code>{"version":1}</code>、<code>{"version":1,"noescape":{},"extra":0}</code>、<code>{"version":1,"noescape":{"sample.Borrow":[2,2]}}</code>、<code>{"version":1,"noescape":{"sample.Borrow":[2,0]}}</code>、<code>{"version":1,"noescape":{"":[]}}</code> としてそれぞれ読む | version 1のfield・index順・名前条件違反で拒否 |
 | ART-01.escape-summary-unknown | Aへ <code>"escape_summary":{"version":2,"noescape":["future"],"extra":0}</code> を追加し、PackageArtifactのwireとして読む | 受理。escape解析にはsummaryの内容を使わない |
-| ART-01.duplicate-decoded-key | Contractとして <code>{"revision":10,"\u0072evision":10,"target":"kagura-v1","abi":"ond-kagura-v3"}</code> を読む | decode後の重複keyのerror |
+| ART-01.duplicate-decoded-key | Contractとして <code>{"revision":11,"\u0072evision":10,"target":"kagura-v1","abi":"ond-kagura-v3"}</code> を読む | decode後の重複keyのerror |
 | ART-01.composite-tuple | ValueKindとして <code>{"Composite":[[0,{"ty":0,"kind":"Zero"}]]}</code> を読む | tuple長2として受理（Value型参照の所属検査は別操作） |
 | ART-01.composite-arity | ValueKindとして <code>{"Composite":[[0]]}</code> を読む | tuple長違反のerror |
 | ART-01.enum-case | SectionKindとして <code>"text"</code> を読む | variant綴り違反のerror |
@@ -48,7 +48,7 @@ error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md
 | HASH-01.scalar-key-order | key U+E000→0、key U+1F600→1のobject | 7b22ee8080223a302c22f09f9880223a317d | a712a1804e0980b85da1fbebfb21070144773d51ac011435af287d757b3e7dc5 |
 
 `HASH-01.file-bytes`はAをBOM/末尾LFなしで保存した487byteと、Aの末尾にLFを1byte追加した488byteを別fileとする。\
-content_hashは順に`db0cf4c62da86c9762e849fc8c176dcd31ed91b4ceeb2367910bcc730d77eb8a`、`dddb237106064c4e03de7926b1ae8e2dbd2ee8ef34a7187abb43a7dfd07503c8`と比較する。\
+content_hashは順に`6e3f17a1b30528daf201c664eac34f513cea3ae22cfbf0987bb402a937b58ee8`、`eba66784dd7cf825506ad9a6053d0d5ff71151538b02b4becd82e37b9ea3ce74`と比較する。\
 JSON値の一致を理由に同じbytesへ再encodeして比較しない。
 
 ## Manifest path

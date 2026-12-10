@@ -2,7 +2,7 @@
 <!-- ond-spec-id: conformance/cases/package-hash -->
 
 要件は`HASH-01`、定義元は[公開識別子](../../build/cache.md#公開識別子)と[正規化集合](../../build/cache.md#意味型と定数の正規化)とする。\
-適用Contractはrevision 10、target kagura-v1、abi ond-kagura-v3である。\
+適用Contractはrevision 11、target kagura-v1、abi ond-kagura-v3である。\
 操作はsourceとmanifestからPackageBuildInputを構成してcanonical JSONとSHA-256を比較する。\
 compiler_idはこのhash操作の論理入力として64個の`0`に固定し、package=main、dependencies={}とする。\
 各caseは独立し、依存project、既存cacheは用いない。\
@@ -22,10 +22,10 @@ Case IDは`HASH-01.package-empty`とする。\
 期待PackageBuildInputのcanonical JSONは次の1行とし、hash対象はBOM・末尾LFのないUTF-8 bytesとする。
 
 ```json
-{"compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":10,"target":"kagura-v1"},"dependencies":{},"generation":{"constants":[],"interface":{"exports":{},"package":"main"},"nominals":[],"types":[{"Function":{"parameters":[],"returns":[]}}]},"manifest_hash":"ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b","package":"main","sources":[{"content_hash":"a774e3c1f96c0cb6e9acc84245f2cc3f7a03e298a4848f957bd0b4828d929631","path":"main.ond"}]}
+{"compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":11,"target":"kagura-v1"},"dependencies":{},"generation":{"constants":[],"interface":{"exports":{},"package":"main"},"nominals":[],"types":[{"Function":{"parameters":[],"returns":[]}}]},"manifest_hash":"ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b","package":"main","sources":[{"content_hash":"a774e3c1f96c0cb6e9acc84245f2cc3f7a03e298a4848f957bd0b4828d929631","path":"main.ond"}]}
 ```
 
-比較するbyte長は`526`、package build_idは`790f0e88720d80f74da823b64002f4a48081bf713a85acf16464839886af3081`である。
+比較するbyte長は`526`、package build_idは`40d2f966a3edcbf84d1f3d461b2df77c38849c64d0a26aa814fafc24bac5aa78`である。
 
 ## HASH-01.package-unused-body
 <!-- ond-spec-id: conformance/package-hash/package-unused-body -->
@@ -40,10 +40,10 @@ Case IDは`HASH-01.package-unused-body`とする。\
 期待PackageBuildInputのcanonical JSONは次の1行とし、hash対象はBOM・末尾LFのないUTF-8 bytesとする。
 
 ```json
-{"compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":10,"target":"kagura-v1"},"dependencies":{},"generation":{"constants":[{"owner":{"Function":{"name":"add","package":"main"}},"value":{"kind":{"Integer":1},"ty":"I32"}}],"interface":{"exports":{},"package":"main"},"nominals":[],"types":["I32",{"Function":{"parameters":["I32"],"returns":["I32"]}},{"Function":{"parameters":[],"returns":[]}}]},"manifest_hash":"ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b","package":"main","sources":[{"content_hash":"de4a8cdb3878cf02dd158dcd700021da1ddce93469eaacc9ffbbd94f2942ac2e","path":"main.ond"}]}
+{"compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v3","revision":11,"target":"kagura-v1"},"dependencies":{},"generation":{"constants":[{"owner":{"Function":{"name":"add","package":"main"}},"value":{"kind":{"Integer":1},"ty":"I32"}}],"interface":{"exports":{},"package":"main"},"nominals":[],"types":["I32",{"Function":{"parameters":["I32"],"returns":["I32"]}},{"Function":{"parameters":[],"returns":[]}}]},"manifest_hash":"ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b","package":"main","sources":[{"content_hash":"de4a8cdb3878cf02dd158dcd700021da1ddce93469eaacc9ffbbd94f2942ac2e","path":"main.ond"}]}
 ```
 
-比較するbyte長は`682`、package build_idは`b100398b0818ead55461d83c8a8c05225d64c539fe4898e10bc05381614dc950`である。
+比較するbyte長は`682`、package build_idは`0d156f18f9906608f8cd315366259f46674c485f45d7003a94c7a8b2b7d9d1c6`である。
 
 ## 定数と型集合の境界
 <!-- ond-spec-id: conformance/package-hash/constant-boundaries -->

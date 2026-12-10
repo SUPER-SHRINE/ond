@@ -41,6 +41,12 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
     }
     for block in &f.blocks {
         for i in &block.instructions {
+            let result = i.results.first().and_then(|value| ty(*value));
+            let element = |id| match types.underlying_kind(id) {
+                Some(TypeKind::Slice(element)) => Some(*element),
+                _ => None,
+            };
+            let u32_value = |value| ty(value) == Some(TypeId::U32);
             let valid = match &i.kind {
                 InstructionKind::Constant(c) => match c {
                     Constant::Zero(_) => true,
@@ -132,6 +138,28 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                         && (cast_behavior(types, from, *to) != CastBehavior::Checked
                             || *behavior == CastBehavior::Checked)
                 }),
+                InstructionKind::SliceMake { length, capacity } => {
+                    result.and_then(element).is_some() && u32_value(*length) && u32_value(*capacity)
+                }
+                InstructionKind::SliceAppend { slice, values, spread } => {
+                    ty(*slice) == result && result.and_then(element).is_some_and(|item| {
+                        if *spread {
+                            matches!(values.as_slice(), [value] if ty(*value).and_then(element) == Some(item))
+                        } else {
+                            !values.is_empty() && values.iter().all(|v| ty(*v) == Some(item))
+                        }
+                    })
+                }
+                InstructionKind::SliceRange { slice, lo, hi } => {
+                    ty(*slice) == result && result.and_then(element).is_some()
+                        && u32_value(*lo) && u32_value(*hi)
+                }
+                InstructionKind::SliceMeasure { slice, .. } => {
+                    ty(*slice).and_then(element).is_some() && result == Some(TypeId::U32)
+                }
+                InstructionKind::Check(Check::SliceBounds { slice, index }) => {
+                    ty(*slice).and_then(element).is_some() && u32_value(*index)
+                }
                 InstructionKind::AggregateCopy { source, .. } => matches!(
                     types.underlying_kind(source.ty),
                     Some(TypeKind::Array { .. } | TypeKind::Struct(_))

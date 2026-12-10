@@ -217,6 +217,8 @@ mod role_tests;
 #[cfg(test)]
 mod semantic_tests;
 #[cfg(test)]
+mod slice_tests;
+#[cfg(test)]
 mod specification_decision_tests;
 #[cfg(test)]
 mod syntax_discard_tests;

@@ -44,6 +44,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - managed reference `*T`、raw pointer `raw *T`
 - `func(T1, T2) -> R`
 - `[N]T`
+- `[]T`
 - `struct`
 
 関数が値を返さない場合はarrowと戻り値型を書かない。\
@@ -55,7 +56,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 演算は[custom優先・builtin継承の解決規則](./expressions.md#user-defined-operator)に従う
 - assignment、argument、returnは要求型との同一性を成立条件とする
   - defined typeとunderlying typeの値を渡す場合もこの条件で検査する
-- direct recursive type は compile error とし、pointer を介した recursive type は許可する
+- direct recursive type は compile error とし、pointerまたはsliceを介した recursive type は許可する
 - struct field の先頭が ASCII 大文字なら他 package から参照でき、それ以外は宣言 package 内だけから参照できる
 
 ### 型同一性
@@ -66,7 +67,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - 無名のstruct型はfieldの個数・順序・名前・型が一致する場合に同一となる
   - 非公開fieldの名前には宣言packageの同一性も含める
   - 公開fieldの名前はpackageに依存しない
-- 配列型は長さと要素型、managed reference型とraw pointer型はそれぞれ同じconstructorを用い、かつ参照先の型が一致する場合に同一となる
+- 配列型は長さと要素型、slice型は要素型、managed reference型とraw pointer型はそれぞれ同じconstructorを用い、かつ参照先の型が一致する場合に同一となる
   - 推論長配列も長さ確定後は同じ規則を使う
 - 関数型の同一性はparameter型の列と戻り値型の列により定まる
 - 要素型・field型・参照先型・parameter型・戻り値型の比較では、defined typeの区別を維持する
@@ -145,6 +146,27 @@ raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)�
 
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
 Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
+
+## Slice
+<!-- ond-spec-id: type-system/slices -->
+
+`[]T`は型`T`の要素を参照する可変長slice型である。\
+同じ要素型を持つslice型は同一であり、slice値は`T`の要素を保持するbacking storageのbase、view開始要素index、length、capacityの4個の`u32`値で表す。\
+`base`はbacking storageのpayload先頭address、`start`はpayload内の要素index、`len`はviewの要素数、`cap`はview開始位置から利用可能な要素数とする。
+
+- zero slice値は4 wordすべて0であり、length 0、capacity 0を持つ
+- `[]T{}`はlength 0、capacity 0のzero slice値を生成する
+- populated slice literal `[]T{v0, ...}`は指定要素をsource順に評価した後、新しいbacking storageを確保して値を書き込む。lengthとcapacityは要素数とする
+- slice literalの要素はkeyを持たない形式に限る
+- slice literalから得た要素addressはそのliteralが生成したbacking storageを指し、slice値の後続更新で別のstorageへ移っても保持される
+- slice値にnil値はなく、sliceの等値演算は定義しない
+- `s[lo:hi]`はslice `s`のviewを作る。省略した`lo`は0、省略した`hi`は`len(s)`とする
+- slicingでは`0 <= lo <= hi <= len(s)`を要求し、結果のbaseは`s`と同じ、startは`s.start + lo`、lenとcapは`hi - lo`とする
+- sliceのindexとslicingは[operator解決](./expressions.md#user-defined-operator)を先に行い、builtinを選んだ場合はviewの範囲規則を適用する
+- `s[i]`は`0 <= i < len(s)`を満たす要素へのaddressable accessとする
+- `&s[i]`はその時点のbacking storage中の要素を指し、appendがslice値を別のstorageへ移った後も保持される
+- sliceを介したindexとsliceの範囲検査は静的に決まる不成立をcompile errorとし、実行時に決まる不成立を回復不能なtrapとする
+- builtin slice indexまたはslicingをsliceへのmanaged referenceに適用する場合は、`(*p)[i]`または`(*p)[lo:hi]`のように明示的に参照外しする。named slice型のcustom operatorにはoperator解決規則を適用する
 
 ## 配列とstruct
 <!-- ond-spec-id: type-system/arrays-and-structs -->

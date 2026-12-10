@@ -212,8 +212,23 @@ pub(crate) struct BuiltinInfo {
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
         name: "len",
-        signature: "len(array: [N]T) -> u32",
-        description: "get a compile-time array length",
+        signature: "len(value: [N]T or []T) -> u32",
+        description: "get the length of an array or slice",
+    },
+    BuiltinInfo {
+        name: "cap",
+        signature: "cap(slice: []T) -> u32",
+        description: "get the capacity of a slice",
+    },
+    BuiltinInfo {
+        name: "make",
+        signature: "make([]T, length[, capacity]) -> []T",
+        description: "allocate a zero-initialized slice",
+    },
+    BuiltinInfo {
+        name: "append",
+        signature: "append(slice, values) or append(slice, other...) -> []T",
+        description: "extend a slice with elements or a spread slice",
     },
     BuiltinInfo {
         name: "thisFile",
@@ -596,7 +611,15 @@ fn find_completion_selector_in_expr<'a>(
             find_completion_selector_in_expr(base, marker, function)
                 .or_else(|| find_completion_selector_in_expr(index, marker, function))
         }
-        ast::Expr::Cast { expr, .. } => find_completion_selector_in_expr(expr, marker, function),
+        ast::Expr::SliceRange { base, lo, hi, .. } => [base, lo, hi]
+            .into_iter()
+            .find_map(|part| find_completion_selector_in_expr(part, marker, function)),
+        ast::Expr::MakeSlice { args, .. } => args
+            .iter()
+            .find_map(|arg| find_completion_selector_in_expr(arg, marker, function)),
+        ast::Expr::Cast { expr, .. } | ast::Expr::Spread(expr, _) => {
+            find_completion_selector_in_expr(expr, marker, function)
+        }
         ast::Expr::Composite { elements, .. } => elements.iter().find_map(|element| {
             element
                 .key
@@ -1053,6 +1076,14 @@ fn qualify_project_value_type(
             Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
             span,
         ),
+        ast::Type::Slice(element, span) => ast::Type::Slice(
+            Box::new(qualify_project_value_type(
+                *element,
+                alias,
+                declaring_package,
+            )),
+            span,
+        ),
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len,
             element: Box::new(qualify_project_value_type(
@@ -1183,8 +1214,18 @@ fn resolve_project_completion_expr_type_with<'a>(
                 external,
             })
         }
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(typed(ty.clone())),
-        ast::Expr::Call { callee, .. } => {
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(typed(ty.clone())),
+        ast::Expr::SliceRange { base, .. } => {
+            resolve_project_completion_expr_type_with(project, package, file, lookup, base)
+        }
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = append_slice_operand(callee, args) {
+                return resolve_project_completion_expr_type_with(
+                    project, package, file, lookup, base,
+                );
+            }
             project_completion_call_result(project, package, file, lookup, callee)
         }
         ast::Expr::Unary {
@@ -1225,7 +1266,9 @@ fn resolve_project_completion_expr_type_with<'a>(
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
             resolved.ty = match resolved.ty {
-                ast::Type::Array { element, .. } | ast::Type::RawPointer(element, _) => *element,
+                ast::Type::Array { element, .. }
+                | ast::Type::Slice(element, _)
+                | ast::Type::RawPointer(element, _) => *element,
                 ast::Type::Pointer(inner, _) => match *inner {
                     ast::Type::Array { element, .. } => *element,
                     _ => return None,
@@ -1963,7 +2006,9 @@ fn resolve_completion_expr_type(
                 .find(|candidate| candidate.name.name == field.name)
                 .map(|field| field.ty)
         }
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -1972,7 +2017,13 @@ fn resolve_completion_expr_type(
             Box::new(resolve_completion_expr_type(package, function, expr)?),
             *span,
         )),
-        ast::Expr::Call { callee, .. } => completion_call_result(package, callee),
+        ast::Expr::SliceRange { base, .. } => resolve_completion_expr_type(package, function, base),
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = append_slice_operand(callee, args) {
+                return resolve_completion_expr_type(package, function, base);
+            }
+            completion_call_result(package, callee)
+        }
         _ => None,
     }
 }
@@ -2111,7 +2162,9 @@ fn completion_type_from_known_expr(
     types: &BTreeMap<String, ast::Type>,
 ) -> Option<ast::Type> {
     match expr {
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -2124,8 +2177,26 @@ fn completion_type_from_known_expr(
         ast::Expr::Name(path) if path.segments.len() == 1 => {
             types.get(&path.segments[0].name).cloned()
         }
-        ast::Expr::Call { callee, .. } => completion_call_result(package, callee),
+        ast::Expr::SliceRange { base, .. } => completion_type_from_known_expr(package, base, types),
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = append_slice_operand(callee, args) {
+                return completion_type_from_known_expr(package, base, types);
+            }
+            completion_call_result(package, callee)
+        }
         _ => None,
+    }
+}
+
+pub(super) fn append_slice_operand<'a>(
+    callee: &ast::Expr,
+    args: &'a [ast::Expr],
+) -> Option<&'a ast::Expr> {
+    if matches!(callee, ast::Expr::Name(path) if matches!(path.segments.as_slice(), [name] if name.name == "append"))
+    {
+        args.first()
+    } else {
+        None
     }
 }
 
@@ -2208,6 +2279,7 @@ pub(crate) fn completion_type_name(ty: &ast::Type) -> String {
             .join("."),
         ast::Type::Pointer(inner, _) => format!("*{}", completion_type_name(inner)),
         ast::Type::RawPointer(inner, _) => format!("raw *{}", completion_type_name(inner)),
+        ast::Type::Slice(element, _) => format!("[]{}", completion_type_name(element)),
         ast::Type::Array { element, .. } => format!("[...]{}", completion_type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
         ast::Type::Func { .. } => "func".to_string(),

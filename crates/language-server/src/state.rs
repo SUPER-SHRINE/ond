@@ -1759,7 +1759,7 @@ mod tests {
                 ("s.", true, true, true),
                 ("ptr.", true, true, true),
                 ("pp.", false, true, false),
-                ("make().", true, false, true),
+                ("create().", true, false, true),
             ] {
                 let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
                     "ond-lsp-address-of-members-{}-{}-{project_mode}",
@@ -1771,7 +1771,7 @@ mod tests {
                     std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
                 }
                 let source = format!(
-                    "package main\ntype S struct {{ A: u32 }}\nfunc (s: *S) PointerMethod() {{}}\nfunc (s: S) ValueMethod() {{}}\nfunc make() -> S {{ return S{{}} }}\nfunc main() {{\n    var s = S{{ A: 14 }}\n    ptr := &s\n    pp := &ptr\n    {selector}\n}}\n"
+                    "package main\ntype S struct {{ A: u32 }}\nfunc (s: *S) PointerMethod() {{}}\nfunc (s: S) ValueMethod() {{}}\nfunc create() -> S {{ return S{{}} }}\nfunc main() {{\n    var s = S{{ A: 14 }}\n    ptr := &s\n    pp := &ptr\n    {selector}\n}}\n"
                 );
                 let path = root.join("main.ond");
                 std::fs::write(&path, &source).unwrap();
@@ -1821,7 +1821,7 @@ mod tests {
             if project_mode {
                 std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
             }
-            let source = "package main\ntype Child struct {}\ntype S struct { child: Child }\ntype P *S\ntype R struct { A: u32 }\nfunc (s: S) Value() -> R { return R{} }\nfunc (s: *S) Pointer() {}\nfunc (p: *P) Address() {}\nfunc (child: *Child) Run() {}\nfunc make() -> P { return nil }\nfunc main() { var p: P; p. }\n";
+            let source = "package main\ntype Child struct {}\ntype S struct { child: Child }\ntype P *S\ntype R struct { A: u32 }\nfunc (s: S) Value() -> R { return R{} }\nfunc (s: *S) Pointer() {}\nfunc (p: *P) Address() {}\nfunc (child: *Child) Run() {}\nfunc create() -> P { return nil }\nfunc main() { var p: P; p. }\n";
             let path = root.join("main.ond");
             std::fs::write(&path, source).unwrap();
             let uri = uri_from_path(&path).unwrap();
@@ -1871,7 +1871,7 @@ mod tests {
                 );
             }
 
-            let source = source.replace("p. }", "make().child. }");
+            let source = source.replace("p. }", "create().child. }");
             state
                 .change_document(
                     uri.clone(),
@@ -4150,13 +4150,13 @@ func main() {}
         let source = "package main
 type Alpha struct { AlphaField: u8 }
 type Beta struct { BetaField: u8 }
-func make() -> Alpha { return Alpha{} }
+func create() -> Alpha { return Alpha{} }
 func other() -> Beta { return Beta{} }
 func callbackPair() -> (u8, func() -> Beta) { return 0, other }
 func structPair() -> (u8, Beta) { return 0, Beta{} }
 func demo(reused: Beta) {
-    _, make := callbackPair()
-    _ = make().BetaField
+    _, create := callbackPair()
+    _ = create().BetaField
     fresh, reused := structPair()
     _ = fresh
     _ = reused.BetaField
@@ -4185,7 +4185,7 @@ func main() {}
                 .completions(&uri, line as u32, (text.find('.').unwrap() + 1) as u32)
                 .unwrap()
         };
-        let shadowed = completions_at(&mut state, "make().BetaField");
+        let shadowed = completions_at(&mut state, "create().BetaField");
         let reused = completions_at(&mut state, "reused.BetaField");
         std::fs::remove_dir_all(root).unwrap();
         assert!(

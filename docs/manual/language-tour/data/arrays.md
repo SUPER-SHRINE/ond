@@ -19,6 +19,24 @@ func main() {
 \
 配列値は代入時に値としてcopyされます。
 
+## Slice
+
+slice型は`[]T`と書き、長さと容量を実行時に持つviewです。
+
+```ond title="main.ond"
+package main
+func main() {
+    values := make([]u32, 2, 4)
+    values[0] = 7
+    values = append(values, 13)
+    first, rest := values[0:1], values[1:len(values)]
+    _ = first
+    _ = rest
+}
+```
+
+`make`で作った要素はzero valueです。容量を省略するとlengthと同じ値になります。`append`は追加後のsliceを返すため、その結果を代入します。`s[lo:hi]`は既存要素を共有するviewです。
+
 ## 初期値を並べる
 
 `[3]u32{8, 13, 21}`で要素を順に初期化します。\

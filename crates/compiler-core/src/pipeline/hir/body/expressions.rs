@@ -49,6 +49,10 @@ impl BodyLowerer<'_> {
             let value = self.lower_len_builtin(expr)?;
             return self.constant_use(value, expected, expr.span());
         }
+        if matches!(self.builtin_name(expr), Some("cap" | "append")) {
+            let value = self.lower_slice_builtin(expr)?;
+            return self.constant_use(value, expected, expr.span());
+        }
         if matches!(self.builtin_name(expr), Some("thisFile" | "thisLine")) {
             let value = self.lower_source_builtin(expr)?;
             return self.constant_use(value, expected, expr.span());
@@ -625,6 +629,17 @@ impl BodyLowerer<'_> {
             ast::Expr::Index { base, index, span } => {
                 let value = self.lower_index(base, index, *span)?;
                 return self.constant_use(value, expected, *span);
+            }
+            ast::Expr::MakeSlice { ty, args, span } => {
+                let value = self.lower_slice_make(ty, args, *span)?;
+                return self.constant_use(value, expected, *span);
+            }
+            ast::Expr::SliceRange { base, lo, hi, span } => {
+                let value = self.lower_slice_range(base, lo, hi, *span)?;
+                return self.constant_use(value, expected, *span);
+            }
+            ast::Expr::Spread(_, span) => {
+                return self.fail(*span, "spread requires append(slice, other...)");
             }
             ast::Expr::Composite { ty, elements, span } => {
                 let value = self.lower_composite(ty, elements, *span)?;

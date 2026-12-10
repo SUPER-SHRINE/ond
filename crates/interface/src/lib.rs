@@ -40,6 +40,7 @@ pub enum Kind {
     Q32,
     Pointer(TypeRef),
     Array { length: u32, element: TypeRef },
+    Slice(TypeRef),
     Function(Signature),
     Struct(Vec<Field>),
     Defined(TypeRef),
@@ -155,7 +156,7 @@ impl Interface {
             }
             match &ty.kind {
                 Kind::Pointer(id) | Kind::RawPointer(id) | Kind::Defined(id) => check(*id)?,
-                Kind::Array { element, .. } => check(*element)?,
+                Kind::Array { element, .. } | Kind::Slice(element) => check(*element)?,
                 Kind::Function(s) => signature(s)?,
                 Kind::Struct(fields) => {
                     for field in fields {
@@ -267,9 +268,9 @@ impl Interface {
         }
         let mut same = |a, b| self.same_type(a, b, seen);
         match (&left.kind, &right.kind) {
-            (Kind::Pointer(a), Kind::Pointer(b)) | (Kind::RawPointer(a), Kind::RawPointer(b)) => {
-                same(*a, *b)
-            }
+            (Kind::Pointer(a), Kind::Pointer(b))
+            | (Kind::RawPointer(a), Kind::RawPointer(b))
+            | (Kind::Slice(a), Kind::Slice(b)) => same(*a, *b),
             (
                 Kind::Array {
                     length: a,

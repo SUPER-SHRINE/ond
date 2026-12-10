@@ -149,6 +149,24 @@ pub enum InstructionKind {
         to: TypeId,
         behavior: CastBehavior,
     },
+    SliceMake {
+        length: ValueId,
+        capacity: ValueId,
+    },
+    SliceAppend {
+        slice: ValueId,
+        values: Vec<ValueId>,
+        spread: bool,
+    },
+    SliceRange {
+        slice: ValueId,
+        lo: ValueId,
+        hi: ValueId,
+    },
+    SliceMeasure {
+        slice: ValueId,
+        capacity: bool,
+    },
     AddressOf(Place),
     LocalStorageLive(LocalId),
     Load {
@@ -194,7 +212,17 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::Constant(_) | Self::Unary { .. } => Effects::PURE,
+            Self::Constant(_) | Self::Unary { .. } | Self::SliceMeasure { .. } => Effects::PURE,
+            Self::SliceMake { .. } | Self::SliceAppend { .. } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: true,
+                calls: true,
+            },
+            Self::SliceRange { .. } => Effects {
+                memory: MemoryEffect::None,
+                may_trap: true,
+                calls: false,
+            },
             Self::AddressOf(place) => Effects {
                 memory: MemoryEffect::None,
                 may_trap: place.requires_ordered_access(),
@@ -274,11 +302,13 @@ pub struct Place {
 
 impl Place {
     pub fn requires_ordered_access(&self) -> bool {
-        matches!(self.base, PlaceBase::Pointer(_))
-            || self
-                .projections
-                .iter()
-                .any(|projection| matches!(projection, Projection::Dereference))
+        matches!(
+            self.base,
+            PlaceBase::Pointer(_) | PlaceBase::SliceElement { .. }
+        ) || self
+            .projections
+            .iter()
+            .any(|projection| matches!(projection, Projection::Dereference))
     }
 }
 
@@ -287,6 +317,7 @@ pub enum PlaceBase {
     Local(LocalId),
     Static { symbol: String, ty: TypeId },
     Pointer(ValueId),
+    SliceElement { slice: ValueId, index: ValueId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,6 +340,7 @@ pub enum Projection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Check {
     Bounds { index: ValueId, length: ValueId },
+    SliceBounds { slice: ValueId, index: ValueId },
     NonZero { value: ValueId },
     SignedDivisionOverflow { lhs: ValueId, rhs: ValueId },
 }

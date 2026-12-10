@@ -311,7 +311,9 @@ fn collect_indexed_type(ty: &ast::Type, styles: &mut HashMap<String, Option<Sema
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             collect_indexed_type(inner, styles)
         }
-        ast::Type::Array { element, .. } => collect_indexed_type(element, styles),
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            collect_indexed_type(element, styles)
+        }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
                 insert_indexed_style(styles, &field.name.name, SemanticStyle::Field);
@@ -485,7 +487,9 @@ fn collect_type(ty: &ast::Type, declarations: &mut HashMap<Span, SemanticStyle>)
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             collect_type(inner, declarations)
         }
-        ast::Type::Array { element, .. } => collect_type(element, declarations),
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            collect_type(element, declarations)
+        }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
                 declarations.insert(field.name.span, SemanticStyle::Field);

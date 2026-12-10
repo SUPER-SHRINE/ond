@@ -36,7 +36,7 @@ impl LocalAggregates {
         };
         if f.values
             .iter()
-            .any(|v| layout::words(types, v.ty) == 2 || types.fixed_fraction(v.ty).is_some())
+            .any(|v| layout::words(types, v.ty) > 1 || types.fixed_fraction(v.ty).is_some())
             || abi.hidden.is_some()
             || f.parameters
                 .iter()

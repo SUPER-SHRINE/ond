@@ -16,6 +16,7 @@ enum Value {
     Double(f64),
     Fixed(i128),
     Nil,
+    SliceZero,
     Aggregate(Vec<(u32, Expr)>),
 }
 
@@ -86,6 +87,7 @@ pub(crate) fn evaluate(expr: &Expr, types: &TypeTable) -> Result<Expr, String> {
         }
         Value::Nil if types.is_raw_pointer(expr.ty) => ExprKind::Zero,
         Value::Nil => ExprKind::Nil,
+        Value::SliceZero => ExprKind::Zero,
         Value::Aggregate(values) => ExprKind::Composite(values),
     };
     Ok(Expr {
@@ -152,6 +154,7 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
             Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_) | TypeKind::Function(_)) => {
                 Value::Nil
             }
+            Some(TypeKind::Slice(_)) => Value::SliceZero,
             Some(TypeKind::Array { .. } | TypeKind::Struct(_)) => Value::Aggregate(Vec::new()),
             _ if types.is_integer(expr.ty) => Value::Int(BigInt::zero()),
             _ => return Err("invalid constant zero type".into()),

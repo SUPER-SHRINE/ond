@@ -465,7 +465,9 @@ fn collect_type_declarations(ty: &ast::Type, records: &mut Vec<DeclarationRecord
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             collect_type_declarations(inner, records)
         }
-        ast::Type::Array { element, .. } => collect_type_declarations(element, records),
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            collect_type_declarations(element, records)
+        }
         ast::Type::Struct { fields, span } => {
             let scope = DeclarationScope::Fields(*span);
             for field in fields {
@@ -650,9 +652,9 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
 fn collect_type_identifier_spans(ty: &ast::Type, spans: &mut Vec<Span>) {
     match ty {
         ast::Type::Named(path) => spans.extend(path.segments.iter().map(|ident| ident.span)),
-        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
-            collect_type_identifier_spans(inner, spans)
-        }
+        ast::Type::Pointer(inner, _)
+        | ast::Type::RawPointer(inner, _)
+        | ast::Type::Slice(inner, _) => collect_type_identifier_spans(inner, spans),
         ast::Type::Array { len, element, .. } => {
             if let Some(len) = len {
                 collect_expr_identifier_spans(len, spans);
@@ -702,6 +704,18 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
             collect_expr_identifier_spans(base, spans);
             collect_expr_identifier_spans(index, spans);
         }
+        ast::Expr::SliceRange { base, lo, hi, .. } => {
+            for part in [base, lo, hi] {
+                collect_expr_identifier_spans(part, spans);
+            }
+        }
+        ast::Expr::MakeSlice { ty, args, .. } => {
+            collect_type_identifier_spans(ty, spans);
+            for arg in args {
+                collect_expr_identifier_spans(arg, spans);
+            }
+        }
+        ast::Expr::Spread(expr, _) => collect_expr_identifier_spans(expr, spans),
         ast::Expr::Cast { expr, ty, .. } => {
             collect_expr_identifier_spans(expr, spans);
             collect_type_identifier_spans(ty, spans);

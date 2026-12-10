@@ -16,6 +16,8 @@ local variableやcomposite literalのstorageは、そこを指すmanaged referen
 size 0の型でも確保に成功するとnon-nilの参照を返す。\
 確保に失敗した場合はtrapで停止する。
 
+`make`およびpopulated slice literalはslice backing storageを確保し、sliceが到達可能な間その要素を保持する。`append`がcapacityを超える場合も新しいbacking storageを確保し、その要素を参照するmanaged referenceが残る間はold storageを保持する。
+
 raw pointerの有効領域と生存期間は[raw pointer access](./runtime-behavior.md#raw-pointer-access)に従う。
 
 bounds checkの失敗は追加のstack frameやheap allocationに依存しない。\

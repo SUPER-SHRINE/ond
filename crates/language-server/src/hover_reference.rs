@@ -861,6 +861,14 @@ fn find_in_expr<'a>(
         ast::Expr::Index { base, index, .. } => {
             find_in_expr(base, offset, function).or_else(|| find_in_expr(index, offset, function))
         }
+        ast::Expr::SliceRange { base, lo, hi, .. } => [base, lo, hi]
+            .into_iter()
+            .find_map(|part| find_in_expr(part, offset, function)),
+        ast::Expr::MakeSlice { ty, args, .. } => find_in_type(ty, offset, function).or_else(|| {
+            args.iter()
+                .find_map(|arg| find_in_expr(arg, offset, function))
+        }),
+        ast::Expr::Spread(expr, _) => find_in_expr(expr, offset, function),
         ast::Expr::Cast { expr, ty, .. } => {
             find_in_expr(expr, offset, function).or_else(|| find_in_type(ty, offset, function))
         }
@@ -939,9 +947,9 @@ fn find_in_type<'a>(
                 function,
                 type_position: true,
             }),
-        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
-            find_in_type(inner, offset, function)
-        }
+        ast::Type::Pointer(inner, _)
+        | ast::Type::RawPointer(inner, _)
+        | ast::Type::Slice(inner, _) => find_in_type(inner, offset, function),
         ast::Type::Array { len, element, .. } => len
             .as_ref()
             .and_then(|len| find_in_expr(len, offset, function))
@@ -1000,7 +1008,7 @@ fn resolve_expr_type(
         },
         ast::Expr::Index { base, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
-                ast::Type::Array { element, .. } => Some(*element),
+                ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => Some(*element),
                 ast::Type::RawPointer(inner, _) => Some(*inner),
                 ast::Type::Pointer(inner, _) => match *inner {
                     ast::Type::Array { element, .. } => Some(*element),
@@ -1009,7 +1017,9 @@ fn resolve_expr_type(
                 _ => None,
             }
         }
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -1018,7 +1028,13 @@ fn resolve_expr_type(
             let ty = resolve_expr_type(project, package, file, function, expr, limit)?;
             Some(ast::Type::Pointer(Box::new(ty), *span))
         }
-        ast::Expr::Call { callee, .. } => {
+        ast::Expr::SliceRange { base, .. } => {
+            resolve_expr_type(project, package, file, function, base, limit)
+        }
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = crate::completion::append_slice_operand(callee, args) {
+                return resolve_expr_type(project, package, file, function, base, limit);
+            }
             call_result_type(project, package, file, function, callee, limit)
         }
         _ => None,
@@ -1145,6 +1161,9 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
         }
         ast::Type::RawPointer(inner, span) => {
             ast::Type::RawPointer(Box::new(qualify_imported_type(*inner, alias)), span)
+        }
+        ast::Type::Slice(element, span) => {
+            ast::Type::Slice(Box::new(qualify_imported_type(*element, alias)), span)
         }
         ast::Type::Array { len, element, span } => ast::Type::Array {
             len,
@@ -1360,7 +1379,9 @@ fn declared_type(
 
 fn known_expr_type(expr: &ast::Expr, locals: &VisibleLocals) -> Option<ast::Type> {
     match expr {
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,

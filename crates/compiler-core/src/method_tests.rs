@@ -76,10 +76,10 @@ fn method_calls_implicitly_address_or_dereference_one_receiver_level() {
     .unwrap();
 
     reject(
-        "package main\ntype S struct {}\nfunc (s: *S) Run() {}\nfunc make() -> S { return S{}; }\nfunc main() { make().Run(); }\n",
+        "package main\ntype S struct {}\nfunc (s: *S) Run() {}\nfunc create() -> S { return S{}; }\nfunc main() { create().Run(); }\n",
         None,
         "unknown struct field `Run`",
-        "make().Run",
+        "create().Run",
     );
 }
 

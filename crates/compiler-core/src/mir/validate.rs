@@ -72,7 +72,7 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
                     check(types, &mut errors, definition.id, *result, "return");
                 }
             }
-            TypeKind::Array { element, .. } => {
+            TypeKind::Array { element, .. } | TypeKind::Slice(element) => {
                 check(types, &mut errors, definition.id, *element, "element")
             }
             TypeKind::Struct(structure) => {
@@ -306,6 +306,12 @@ impl Validator<'_> {
                 self.value_type(block, *value);
                 self.expect_result_type(block, instruction, 0, to);
             }
+            InstructionKind::SliceMake { .. }
+            | InstructionKind::SliceAppend { .. }
+            | InstructionKind::SliceRange { .. }
+            | InstructionKind::SliceMeasure { .. } => {
+                self.expect_results(block, instruction, 1);
+            }
             InstructionKind::LocalStorageLive(local) => {
                 self.expect_results(block, instruction, 0);
                 if self.local(*local).is_none_or(|local| !local.address_taken) {
@@ -401,6 +407,7 @@ impl Validator<'_> {
                         self.expect_integer(block, *index, "bounds index");
                         self.expect_integer(block, *length, "bounds length");
                     }
+                    Check::SliceBounds { .. } => {}
                     Check::NonZero { value } => {
                         if let Some(ty) = self.value_type(block, *value)
                             && !self.types.is_integer(ty)

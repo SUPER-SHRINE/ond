@@ -713,6 +713,39 @@ impl FunctionBuilder<'_> {
             hir::ExprKind::Call(call) => {
                 return self.lower_call(call)?.into_iter().next();
             }
+            hir::ExprKind::SliceMake { length, capacity } => {
+                let length = self.lower_expr(length)?;
+                let capacity = match capacity {
+                    Some(capacity) => self.lower_expr(capacity)?,
+                    None => length,
+                };
+                mir::InstructionKind::SliceMake { length, capacity }
+            }
+            hir::ExprKind::SliceAppend {
+                slice,
+                values,
+                spread,
+            } => {
+                let slice = self.lower_expr(slice)?;
+                let values = values
+                    .iter()
+                    .map(|v| self.lower_expr(v))
+                    .collect::<Option<_>>()?;
+                mir::InstructionKind::SliceAppend {
+                    slice,
+                    values,
+                    spread: *spread,
+                }
+            }
+            hir::ExprKind::SliceRange { base, lo, hi } => mir::InstructionKind::SliceRange {
+                slice: self.lower_expr(base)?,
+                lo: self.lower_expr(lo)?,
+                hi: self.lower_expr(hi)?,
+            },
+            hir::ExprKind::SliceMeasure { slice, capacity } => mir::InstructionKind::SliceMeasure {
+                slice: self.lower_expr(slice)?,
+                capacity: *capacity,
+            },
             hir::ExprKind::EvaluatedLength { value, length } => {
                 self.lower_expr(value)?;
                 mir::InstructionKind::Constant(mir::Constant::Integer {

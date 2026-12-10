@@ -27,6 +27,7 @@
 | static-scope | 32 | [static-scope](./static-scope.md) |
 | static-seed | 5 | [static-seed](./static-seed.md) |
 | layout-operators | 4 | [layout-operators](./layout-operators.md) |
+| slices | 6 | [slices](./slices.md) |
 
 ## 入力と期待結果の読み方
 <!-- ond-spec-id: conformance/case-contract -->

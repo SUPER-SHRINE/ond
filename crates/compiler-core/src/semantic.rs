@@ -312,6 +312,7 @@ impl TypeTable {
                     | TypeKind::Q32
                     | TypeKind::Pointer(_),
                 ) => Ok((8, 4)),
+                Some(TypeKind::Slice(_)) => Ok((16, 4)),
                 Some(TypeKind::Array { length, element }) => {
                     let (size, alignment) = visit(table, *element, depth + 1)?;
                     Ok((
@@ -385,6 +386,7 @@ pub enum TypeKind {
     Struct(StructType),
     Defined { underlying: TypeId },
     RawPointer(TypeId),
+    Slice(TypeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -469,6 +471,7 @@ impl fmt::Display for TypeDisplay<'_> {
                     .join(", ");
                 write!(f, "func({parameters}) -> ({returns})")
             }
+            TypeKind::Slice(element) => write!(f, "[]{}", self.table.display(*element)),
             TypeKind::Array { length, element } => {
                 write!(f, "[{length}]{}", self.table.display(*element))
             }

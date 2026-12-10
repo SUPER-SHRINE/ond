@@ -52,6 +52,9 @@ mod return_relay;
 #[cfg(test)]
 mod return_relay_tests;
 pub mod runtime;
+mod slices;
+#[cfg(test)]
+mod slices_tests;
 #[cfg(test)]
 mod test_build_tests;
 #[cfg(test)]

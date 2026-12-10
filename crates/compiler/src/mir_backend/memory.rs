@@ -147,7 +147,7 @@ impl Context<'_> {
         span: Span,
     ) -> Result<(), Diagnostic> {
         address(self.e, 4, src);
-        if !layout::aggregate(&self.p.types, ty) {
+        if !layout::copy_by_leaves(&self.p.types, ty) {
             let scalar = layout::scalar(&self.p.types, ty, span)?;
             read(self.e, 1, 4, 0, scalar);
             self.e.store(1, dst);
@@ -187,6 +187,10 @@ impl Context<'_> {
                 }
                 self.f.locals[id.0 as usize].ty
             }
+            mir::PlaceBase::SliceElement { slice, .. } => {
+                self.load(slice, 4);
+                self.slice_element_type(self.ty(slice))
+            }
             mir::PlaceBase::Pointer(v) => {
                 self.load(v, 4);
                 match self.p.types.underlying_kind(self.ty(v)) {
@@ -211,6 +215,16 @@ impl Context<'_> {
             self.check_reference_base();
             self.load_word(v, 1, 2);
             self.e.emit(0, 4, 4, 2, 0);
+        }
+        if let mir::PlaceBase::SliceElement { slice, index } = p.base {
+            self.load(index, 2);
+            self.load_word(slice, 1, 3);
+            self.e.emit(0, 2, 2, 3, 0);
+            self.e
+                .immediate(3, layout::data(&self.p.types, ty, span)?.size);
+            self.e.emit(3, 2, 2, 3, 0);
+            self.e
+                .emit(0, 4, 4, 2, super::slices::BACKING_PREFIX as i16);
         }
         for projection in &p.projections {
             match projection {

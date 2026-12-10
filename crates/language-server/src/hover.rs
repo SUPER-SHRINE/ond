@@ -571,7 +571,9 @@ fn format_type(ty: &ast::Type, source: &SourceFile) -> String {
         ast::Type::Named(path) => source.slice(path.span).to_string(),
         ast::Type::Pointer(inner, _) => format!("*{}", format_type(inner, source)),
         ast::Type::RawPointer(inner, _) => format!("raw *{}", format_type(inner, source)),
-        ast::Type::Array { span, .. } => source.slice(*span).trim().to_string(),
+        ast::Type::Array { span, .. } | ast::Type::Slice(_, span) => {
+            source.slice(*span).trim().to_string()
+        }
         ast::Type::Struct { fields, .. } => {
             let fields = fields
                 .iter()
@@ -937,7 +939,7 @@ mod tests {
 
     #[test]
     fn method_hover_respects_receiver_addressability() {
-        let text = "package main\ntype S struct {}\ntype P *S\ntype R struct {}\ntype Q struct {}\nfunc (s: S) Which() -> R { return R{} }\nfunc (p: *P) Which() -> Q { return Q{} }\nfunc make() -> P { return nil }\nfunc f() { _ = make().Which(); var p = make(); _ = p.Which() }\n";
+        let text = "package main\ntype S struct {}\ntype P *S\ntype R struct {}\ntype Q struct {}\nfunc (s: S) Which() -> R { return R{} }\nfunc (p: *P) Which() -> Q { return Q{} }\nfunc create() -> P { return nil }\nfunc f() { _ = create().Which(); var p = create(); _ = p.Which() }\n";
 
         let temporary = hover_at(text, "Which", 2).expect("temporary receiver method hover");
         let temporary = temporary["contents"]["value"].as_str().unwrap();
@@ -1514,7 +1516,7 @@ mod tests {
 
     #[test]
     fn resolves_composite_literal_field_keys() {
-        let text = "package main\ntype Pair struct {\n    Left: u32 // left field\n    Right: u32 // right field\n}\nfunc make() -> Pair {\n    return Pair{Left: 40 as u32, Right: 2 as u32}\n}\n";
+        let text = "package main\ntype Pair struct {\n    Left: u32 // left field\n    Right: u32 // right field\n}\nfunc create() -> Pair {\n    return Pair{Left: 40 as u32, Right: 2 as u32}\n}\n";
         let left = hover_at(text, "Left", 1).expect("Left key hover");
         let left = left["contents"]["value"].as_str().unwrap();
         assert!(left.contains("Left: u32"));
@@ -1528,7 +1530,7 @@ mod tests {
 
     #[test]
     fn composite_keys_use_their_immediate_struct_type() {
-        let text = "package main\ntype First struct { Value: u32 // first value\n}\ntype Second struct { Value: u16 // second value\n}\ntype Outer struct { Child: Second // child field\n}\nfunc make() {\n    var first: First = First{Value: 1}\n    var outer: Outer = Outer{Child: Second{Value: 2 as u16}}\n}\n";
+        let text = "package main\ntype First struct { Value: u32 // first value\n}\ntype Second struct { Value: u16 // second value\n}\ntype Outer struct { Child: Second // child field\n}\nfunc create() {\n    var first: First = First{Value: 1}\n    var outer: Outer = Outer{Child: Second{Value: 2 as u16}}\n}\n";
         let first = hover_at(text, "Value", 2).expect("First.Value key");
         let first = first["contents"]["value"].as_str().unwrap();
         assert!(first.contains("Value: u32"));
@@ -1551,7 +1553,7 @@ mod tests {
 
     #[test]
     fn positional_elements_and_regular_names_are_not_composite_keys() {
-        let text = "package main\nconst Left: u32 = 1 // const left\ntype Pair struct { Left: u32 // field left\n}\nfunc make() {\n    var positional: [1]u32 = [1]u32{Left}\n    var regular: u32 = Left\n}\n";
+        let text = "package main\nconst Left: u32 = 1 // const left\ntype Pair struct { Left: u32 // field left\n}\nfunc create() {\n    var positional: [1]u32 = [1]u32{Left}\n    var regular: u32 = Left\n}\n";
         let positional = hover_at(text, "Left", 2).expect("positional expression hover");
         let positional = positional["contents"]["value"].as_str().unwrap();
         assert!(positional.contains("const Left"));
@@ -1569,7 +1571,7 @@ mod tests {
 
     #[test]
     fn composite_key_hover_range_uses_utf16_columns() {
-        let text = "package main\ntype Pair struct { Left: u32 // field doc\n}\nfunc make() {\n    var pair: Pair = Pair{Left: (\"😀\" == \"😀\") as u32}\n}\n";
+        let text = "package main\ntype Pair struct { Left: u32 // field doc\n}\nfunc create() {\n    var pair: Pair = Pair{Left: (\"😀\" == \"😀\") as u32}\n}\n";
         let value = hover_at(text, "Left", 1).expect("UTF-16 composite key hover");
         let line = text.lines().nth(4).unwrap();
         let expected = line[..line.rfind("Left").unwrap()].encode_utf16().count() as u64;
@@ -1580,7 +1582,7 @@ mod tests {
     #[test]
     fn resolves_imported_struct_composite_field_key() {
         let library_text = "package model\ntype Pair struct {\n    Left: u32 // imported left\n}\n";
-        let usage_text = "package main\nimport \"model\"\nfunc make() -> model.Pair {\n    return model.Pair{Left: 1}\n}\n";
+        let usage_text = "package main\nimport \"model\"\nfunc create() -> model.Pair {\n    return model.Pair{Left: 1}\n}\n";
         let mut sources = SourceDb::default();
         let library_id = sources.add_file(PathBuf::from("model/pair.ond"), library_text.into());
         let usage_id = sources.add_file(PathBuf::from("main.ond"), usage_text.into());

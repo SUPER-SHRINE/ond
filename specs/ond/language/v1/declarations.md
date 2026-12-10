@@ -29,9 +29,10 @@ const Width: u32 = 320
 - 初期値がある宣言では型注釈を省略できる
 - 推論する型は宣言時の初期値だけから決める
 - `const` にはコンパイル時に評価できる初期値が必要である
-- 定数として許可する値は数値型の値、`bool`、文字列リテラルが生成するbyte配列を含む全要素が定数である配列・struct、および型が明示された `nil` とする
+- 定数として許可する値は数値型の値、`bool`、文字列リテラルが生成するbyte配列を含む全要素が定数である配列・struct、空slice literal `[]T{}`、および型が明示された `nil` とする
   - defined type にも underlying type の同じ規則を適用する
 - 配列・struct の定数では入れ子の要素にも同じ条件を適用し、省略された要素は指定された要素型の zero value とする
+- 空slice literal `[]T{}`はzero slice値を定数として生成する。要素を持つslice literalと`make`、`append`は定数値を生成しない
   - 型付き aggregate 内の `nil` は field・要素型を型文脈として使用できる
 - 定数の field・index 参照も compile-time に評価できる
   - 定数値をoperandとする演算・変換・field/index参照、型layout query、および定数配列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る

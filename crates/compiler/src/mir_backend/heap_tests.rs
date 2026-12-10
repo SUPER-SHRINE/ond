@@ -25,7 +25,7 @@ fn collector_reclaims_cycles_and_preserves_interior_and_global_roots() {
 package main
 type Node struct { value:u32; edge:*Node; pad:[32]u32 }
 var Global: [1]*Node
-func make(value:u32) -> *Node {
+func create(value:u32) -> *Node {
     var p = &Node{value:value}
     p.edge = p
     return p
@@ -33,12 +33,12 @@ func make(value:u32) -> *Node {
 func fill(n:u32) {
     var i:u32
     for i < n {
-        make(i)
+        create(i)
         i += 1
     }
 }
 func preserve() -> u32 {
-    var p = make(19)
+    var p = create(19)
     var interior = &p.value
     p = nil
     var callback:func(u32) = fill
@@ -47,7 +47,7 @@ func preserve() -> u32 {
 }
 
 func main() {
-    Global[0] = make(23)
+    Global[0] = create(23)
     var value = preserve()
     unsafe { *(4294934608 as raw *u32) = value }
 }
@@ -119,11 +119,11 @@ fn collection_drops_a_projected_root_before_its_replacement() {
         r#"
 package main
 type Record struct { value:u32; padding:[32]u32 }
-func make(value:u32) -> *Record { return &Record{value:value} }
+func create(value:u32) -> *Record { return &Record{value:value} }
 func main() {
     var slots:[1]*Record
-    slots[0] = make(19)
-    slots[0] = make(42)
+    slots[0] = create(19)
+    slots[0] = create(42)
     var result = slots[0].value
     unsafe { *(4294934608 as raw *u32) = result }
 }

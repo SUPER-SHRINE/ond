@@ -392,8 +392,8 @@ fn operator_auto_address_requires_addressable_self() {
         r#"package main
 type Number struct { value: u32 }
 operator (self: *Number) + (other: u32) -> u32 { return self.value + other }
-func make() -> Number { return Number{value: 7} }
-func main() { _ = make() + 3 }
+func create() -> Number { return Number{value: 7} }
+func main() { _ = create() + 3 }
 "#,
         None,
     )

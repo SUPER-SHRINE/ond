@@ -217,7 +217,9 @@ fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             declaration_in_type(inner, offset)
         }
-        ast::Type::Array { element, .. } => declaration_in_type(element, offset),
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            declaration_in_type(element, offset)
+        }
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|field| {
             contains(field.name.span, offset)
                 .then_some((field.name.span, field.span))
@@ -371,7 +373,9 @@ fn full_in_type(ty: &ast::Type, selection: Span) -> Option<Span> {
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             full_in_type(inner, selection)
         }
-        ast::Type::Array { element, .. } => full_in_type(element, selection),
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            full_in_type(element, selection)
+        }
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|f| {
             (f.name.span == selection)
                 .then_some(f.span)
