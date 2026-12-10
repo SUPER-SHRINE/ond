@@ -61,7 +61,7 @@ impl Context<'_> {
                 relay.read_child(self.e, returns);
             } else {
                 for (value, offset) in i.results.iter().zip(abi.return_offsets) {
-                    if layout::aggregate(&self.p.types, self.ty(*value)) {
+                    if layout::copy_by_leaves(&self.p.types, self.ty(*value)) {
                         self.copy_slots(
                             returns + offset,
                             self.frame.value(*value),
@@ -132,7 +132,7 @@ impl Context<'_> {
                     self.e.load(5, self.frame.incoming[0]);
                     self.e.immediate(2, self.abi.return_offsets[n]);
                     self.e.emit(0, 5, 5, 2, 0);
-                    if layout::aggregate(&self.p.types, self.ty(*value)) {
+                    if layout::copy_by_leaves(&self.p.types, self.ty(*value)) {
                         memory::address(self.e, 4, self.frame.value(*value));
                         memory::copy(self.e, &self.p.types, self.ty(*value), span)?;
                     } else {

@@ -137,8 +137,8 @@ pub(super) fn run(declarations: &str, expression: &str, expected: u32) {
 #[test]
 fn methods_preserve_exact_receivers_nil_and_evaluation_order() {
     run(
-        "type S struct { value: i32; }\nvar Instance: S\nvar Trace: i32\nfunc make() -> *S { Trace = Trace * 10 + 1; return &Instance; }\nfunc argument() -> i32 { Trace = Trace * 10 + 2; return 7; }\nfunc (value: *S) Set(next: i32) -> i32 { Trace = Trace * 10 + 3; value.value = next; return Trace; }",
-        "make().Set(argument())",
+        "type S struct { value: i32; }\nvar Instance: S\nvar Trace: i32\nfunc create() -> *S { Trace = Trace * 10 + 1; return &Instance; }\nfunc argument() -> i32 { Trace = Trace * 10 + 2; return 7; }\nfunc (value: *S) Set(next: i32) -> i32 { Trace = Trace * 10 + 3; value.value = next; return Trace; }",
+        "create().Set(argument())",
         123,
     );
     run(

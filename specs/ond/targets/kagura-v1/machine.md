@@ -97,6 +97,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | `u32`, `i32`, `f32`, `q16`, `raw *T`, function pointer | 4 | 4 |
 | `u64`, `i64`, `f64`, `q32` | 8 | 4 |
 | managed reference `*T` | 8 | 4 |
+| slice `[]T` | 16 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
 - `bool` は memory 上の `0` を false、非 `0` を true とする
@@ -106,6 +107,12 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 - `*T` は32-bitのbase address、32-bitのoffsetの順にそれぞれlittle-endianで格納する
   - `nil`はbase addressとoffsetがともに0の値とする
   - non-nilの参照ではbase addressがstorageの0以外の先頭address、offsetは対象までのbyte距離であり、実効addressはbase addressとoffsetの和となる
+- `[]T` はbase address、start element index、length、capacityを各little-endian `u32`で格納し、alignmentは4、sizeは16 byteとする
+  - base addressはbacking blockの先頭address、startはelement indexである
+  - backing blockのoffset 0にはcapacityをlittle-endian `u32`で置き、要素cellはoffset 4から`sizeof(T)` strideで並べる
+  - `s[i]`の実効addressは`base + 4 + (start + i) * sizeof(T)`とする
+  - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
+  - backing block size `4 + capacity * sizeof(T)`は数学的整数で検査し、2^32-1 byteを超えない
 - `[N]T` は header のない連続した `N` 要素とし、alignment は `alignof(T)`、size は `N * sizeof(T)` とする
   - 要素型の size には padding を含む
   - `N = 0` または `sizeof(T) = 0` の積は `0` とする

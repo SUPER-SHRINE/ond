@@ -20,7 +20,7 @@ pub(super) fn contains_references(types: &mir::TypeTable, ty: mir::TypeId) -> bo
             return false;
         }
         match types.underlying_kind(ty) {
-            Some(mir::TypeKind::Pointer(_)) => true,
+            Some(mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_)) => true,
             Some(mir::TypeKind::Array { length, element }) => {
                 *length != 0 && visit(types, *element, seen)
             }
@@ -53,6 +53,7 @@ struct Site {
 pub(super) struct Tables {
     sites: Vec<Site>,
     heap_types: BTreeSet<mir::TypeId>,
+    backing_elements: BTreeSet<mir::TypeId>,
 }
 
 impl Tables {
@@ -78,6 +79,7 @@ impl Tables {
             relocations,
         };
         let mut descriptors = self.heap_types;
+        descriptors.extend(self.backing_elements.iter().copied());
         descriptors.extend(globals.iter().map(|global| global.ty));
         descriptors.extend(
             self.sites
@@ -88,6 +90,13 @@ impl Tables {
         let mut written = BTreeSet::new();
         for ty in descriptors {
             writer.descriptor(types, ty, &mut written)?;
+        }
+        for element in self.backing_elements {
+            let start = writer.start()?;
+            writer.word(4);
+            writer.word(layout::data(types, element, Span::synthetic())?.size);
+            writer.relocate(descriptor_symbol(element))?;
+            writer.symbol(backing_symbol(element), start, SymbolBinding::Local)?;
         }
         let start = writer.start()?;
         writer.word(VERSION);
@@ -135,6 +144,10 @@ fn count(n: usize) -> Result<u32, Diagnostic> {
 
 fn descriptor_symbol(ty: mir::TypeId) -> String {
     format!("{TYPE_PREFIX}{}", ty.0)
+}
+
+fn backing_symbol(element: mir::TypeId) -> String {
+    format!("{TYPE_PREFIX}backing.{}", element.0)
 }
 
 struct TableWriter<'a> {
@@ -201,7 +214,7 @@ impl TableWriter<'_> {
         }
         let span = Span::synthetic();
         match types.underlying_kind(ty) {
-            Some(mir::TypeKind::Pointer(_)) => {
+            Some(mir::TypeKind::Pointer(_) | mir::TypeKind::Slice(_)) => {
                 let start = self.start()?;
                 self.word(1);
                 self.symbol(descriptor_symbol(ty), start, SymbolBinding::Local)
@@ -271,15 +284,33 @@ impl Context<'_> {
         } else {
             self.e.immediate(2, 0);
         }
+        self.gc_allocate(i)?;
+        self.e.store(1, self.frame.local(local));
+        Ok(())
+    }
+
+    pub(super) fn allocate_backing(
+        &mut self,
+        i: &mir::Instruction,
+        element: mir::TypeId,
+    ) -> Result<(), Diagnostic> {
+        if contains_references(&self.p.types, element) {
+            self.e.gc.backing_elements.insert(element);
+            self.e.symbol(2, &backing_symbol(element), i.span)?;
+        } else {
+            self.e.immediate(2, 0);
+        }
+        self.gc_allocate(i)
+    }
+
+    fn gc_allocate(&mut self, i: &mir::Instruction) -> Result<(), Diagnostic> {
         self.e.emit(0, 3, 14, 0, 0);
         self.e.symbol(4, &self.site_name(i), i.span)?;
         self.e.emit(0, 4, 4, 0, 4);
         self.e.symbol(5, DIRECTORY, i.span)?;
         self.e.symbol(6, STATE, i.span)?;
         self.record_safepoint(i)?;
-        self.e.call(&runtime::Helper::GcAlloc.symbol(), i.span)?;
-        self.e.store(1, self.frame.local(local));
-        Ok(())
+        self.e.call(&runtime::Helper::GcAlloc.symbol(), i.span)
     }
     pub(super) fn record_user_safepoint(&mut self, i: &mir::Instruction) -> Result<(), Diagnostic> {
         if !self.f.name.starts_with("\u{1}ond.runtime.") {

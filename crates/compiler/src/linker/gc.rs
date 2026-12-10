@@ -231,6 +231,14 @@ fn validate_table(object: &Object) -> Result<Option<&Symbol>, LinkError> {
                 }
                 width
             }
+            Some(4) if ty.size == 12 => {
+                let stride = fields.next().unwrap();
+                if stride < child(8)? || stride % 4 != 0 {
+                    return Err(invalid());
+                }
+                // Variable-width backing descriptors can describe only heap allocations.
+                continue;
+            }
             _ => return Err(invalid()),
         };
         descriptors.insert(ty.name.as_str(), width);

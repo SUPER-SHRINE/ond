@@ -40,7 +40,7 @@ variant名は大文字・小文字を含め以下の綴りと完全一致し、�
 | SymbolKind | `"Function"`, `"Object"`, `"Section"`, `"Runtime"` |
 | RelocationKind | `"Abs32"`, `"Call16"`, `"Jump16"`, `"CallSlot"`, `"JumpSlot"` |
 | Kind unit | `"Bool"`, `"U8"`, `"I8"`, `"U16"`, `"I16"`, `"U32"`, `"I32"`, `"U64"`, `"I64"`, `"F32"`, `"F64"`, `"Q16"`, `"Q32"` |
-| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Defined":TypeRef}` |
+| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Defined":TypeRef}` |
 | Export | `{"Type":TypeRef}`, `{"Constant":Value}`, `{"Global":TypeRef}`, `{"Function":Signature}` |
 | ValueKind unit | `"Zero"`, `"Nil"` |
 | ValueKind payload | `{"Integer":u64}`, `{"Float32":u32}`, `{"Float64":u64}`, `{"Fixed16":u32}`, `{"Fixed32":u64}`, `{"Bool":bool}`, `{"Composite":[[u32,Value],...]}` |
@@ -67,7 +67,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | Interface | `package: string`, `types: Type[]`, `exports: map<string,Export>` | 論理package path、型配列、ASCII大文字で始まる公開名からExportへのmap |
 | Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、公開concrete method |
 | Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32` | primitive型 |
-| Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}` | 参照先型、raw address参照先型、配列長と要素型 |
+| Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)` | 参照先型、raw address参照先型、配列長と要素型、slice要素型 |
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Defined(TypeRef)` | 関数型、宣言順field列、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]` | source-visibleな引数型列と戻り値型列 |
 | Field | `name: string`, `ty: TypeRef`, `private_owner: string or null` | field名と型、非公開fieldの所有package path |
@@ -121,7 +121,7 @@ cache再利用は[cache契約](./build/cache.md)に従う。
 | language | sourceの構文・型・意味 | Ond v1 | [language v1](./language/v1/README.md)の入力と規則に適用 |
 | target profile | machine/layout/runtime | `kagura-v1` | languageのtarget委譲を具体化 |
 | ABI | call/register/引数・戻り値 | `ond-kagura-v3` | `kagura-v1`に適用 |
-| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `10`, target `kagura-v1`, abi `ond-kagura-v3` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
+| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `11`, target `kagura-v1`, abi `ond-kagura-v3` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
 | compiler_id | artifact生成元とcache再利用の識別 | 実行executable全体のSHA-256 | CLI linkはmanifest、全artifact、実行linkerの同一値を要求 |
 
 language版、target版、ABI版は対応する規範文書の適用対象を識別する。\

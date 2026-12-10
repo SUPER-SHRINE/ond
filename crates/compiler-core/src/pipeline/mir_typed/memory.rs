@@ -110,6 +110,27 @@ impl FunctionBuilder<'_> {
             }
             hir::ExprKind::Index { base, index } => {
                 let (mut place, length) = match self.types.underlying_kind(base.ty)? {
+                    TypeKind::Slice(_) => {
+                        let slice = self.lower_expr(base)?;
+                        let index_value = self.lower_expr(index)?;
+                        let check = Check::SliceBounds {
+                            slice,
+                            index: index_value,
+                        };
+                        if let Some(deferred) = deferred {
+                            deferred.push((check, index.span));
+                        } else {
+                            self.emit_effect(InstructionKind::Check(check), index.span);
+                        }
+                        return Some(Place {
+                            base: PlaceBase::SliceElement {
+                                slice,
+                                index: index_value,
+                            },
+                            projections: Vec::new(),
+                            ty: expr.ty,
+                        });
+                    }
                     TypeKind::RawPointer(_) => (
                         Place {
                             base: PlaceBase::Pointer(self.lower_expr(base)?),

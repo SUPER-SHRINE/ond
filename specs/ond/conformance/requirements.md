@@ -92,6 +92,7 @@
 | AGG-01 | 固定長・定数長・推論長、key/穴/重複 | [AGG-01の定義元](../language/v1/types.md#配列とstruct) | [length_is_maximum_index_plus_one_not_last_indexの入力・期待](./implementation-index.md#既存回帰と要件) |
 | AGG-02 | field名付きliteral、nested型明記 | [AGG-02の定義元](../language/v1/types.md#配列とstruct) | [memory_errors_have_source_locationsの入力・期待](./implementation-index.md#既存回帰と要件) |
 | AGG-03 | aggregate値コピーとsource順・1回評価 | [AGG-03の定義元](../language/v1/types.md#配列とstruct) | [nested_aggregates_copy_by_value_and_pointers_alias_storageの入力・期待](./implementation-index.md#既存回帰と要件) |
+| SLICE-01 | slice型、zero/populated literal、view、indexとslicing bounds、append・make・len・cap | [Slice](../language/v1/types.md#slice)、[組み込み](../language/v1/builtins.md#5-slice組み込み)、[実行時動作](../language/v1/runtime-behavior.md#slice-viewとappend) | [slices](./cases/slices.md) |
 | BOUND-01 | arrayの定数境界拒否、動的bounds check | [BOUND-01の定義元](../language/v1/types.md#配列とstruct) | [arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_notの入力・期待](./implementation-index.md#既存回帰と要件) |
 | PTR-01 | managed referenceの取得、参照外し、配列index、等値比較、nilと境界違反 | [型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#managed-reference) | [Managed reference](./cases/managed-reference.md) |
 | PTR-02 | distinct raw *T、unsafe限定、u32 index wrap、scalarの型幅・回数・順序 | [raw pointer型](../language/v1/types.md#nilとpointer)、[実行](../language/v1/runtime-behavior.md#raw-pointer-access)、[Kagura access](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw-pointer](./cases/raw-pointer.md) |

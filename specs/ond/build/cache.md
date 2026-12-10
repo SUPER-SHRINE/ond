@@ -71,6 +71,7 @@ primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`�
 | `{"Pointer":TypeExpr}` | 参照先型 |
 | `{"RawPointer":TypeExpr}` | raw pointerの参照先型 |
 | `{"Array":{"length":u32,"element":TypeExpr}}` | 長さと要素型 |
+| `{"Slice":TypeExpr}` | slice要素型 |
 | `{"Function":NormalizedSignature}` | source-visible signature |
 | `{"Struct":NormalizedField[]}` | 宣言順field列 |
 | `{"Defined":NominalId}` | sourceで宣言したすべての名前付き型のidentity参照 |
@@ -100,7 +101,7 @@ operator tokenとreceiverを含むoperand_countは[operator宣言](../language/v
 signature.parametersはreceiverを除くsource-visible列である。
 
 Generation.typesの母集団は当該packageの全宣言とし、その宣言型、function signature自体のFunction型、parameter/result、receiver、field、local宣言、各source式に確定した型を集合として収録する。\
-この集合をPointer/RawPointerの参照先、Arrayの要素、Functionのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
+この集合をPointer/RawPointerの参照先、Array/Sliceの要素、Functionのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
 言語の明示変換とreceiver調整後の型も含める。\
 型構文内の配列長式は確定したArray.lengthにだけ反映し、その式のoperand/演算結果型は独立したtypes要素へ加えない。\
 NominalIdを参照する位置ではunderlyingを展開せず、Generation.nominalsへsignature、本体型、公開interfaceから到達するnominalの閉包を各identityにつき1個収録する。\

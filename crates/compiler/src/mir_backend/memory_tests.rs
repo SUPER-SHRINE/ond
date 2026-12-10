@@ -71,7 +71,7 @@ fn aggregate_arguments_returns_and_snapshots_execute() {
         506,
     );
     run(
-        "func make(a:i32,b:i32,c:i32,d:i32,e:i32,f:i32,g:[2]i32) -> [2]i32 { return [2]i32{a+b+c+d+e+f,g[1]} }\nfunc calc() -> i32 { var a=make(1,2,3,4,5,6,[2]i32{7,8}); return a[0]*10+a[1] }",
+        "func create(a:i32,b:i32,c:i32,d:i32,e:i32,f:i32,g:[2]i32) -> [2]i32 { return [2]i32{a+b+c+d+e+f,g[1]} }\nfunc calc() -> i32 { var a=create(1,2,3,4,5,6,[2]i32{7,8}); return a[0]*10+a[1] }",
         "calc()",
         218,
     );
@@ -110,7 +110,7 @@ fn mixed_memory_returns_and_register_returns_execute() {
         15,
     );
     run(
-        "func make(a:[2]u8) -> [2]u8 { a[1]=9; return a }\nfunc calc() -> u32 { var f:func([2]u8)->[2]u8=make; var a=f([2]u8{4,5}); return a[0] as u32+a[1] as u32 }",
+        "func create(a:[2]u8) -> [2]u8 { a[1]=9; return a }\nfunc calc() -> u32 { var f:func([2]u8)->[2]u8=create; var a=f([2]u8{4,5}); return a[0] as u32+a[1] as u32 }",
         "calc()",
         13,
     );

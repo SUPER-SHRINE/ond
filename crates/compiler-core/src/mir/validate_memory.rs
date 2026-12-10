@@ -16,6 +16,21 @@ impl Validator<'_> {
                 self.validate_type_id(Some(block), *ty, "static place");
                 Some(*ty)
             }
+            PlaceBase::SliceElement { slice, index } => {
+                if self.value_type(block, *index) != Some(TypeId::U32) {
+                    self.error(Some(block), "slice index requires u32".into());
+                }
+                match self
+                    .value_type(block, *slice)
+                    .and_then(|ty| self.types.underlying_kind(ty))
+                {
+                    Some(TypeKind::Slice(element)) => Some(*element),
+                    _ => {
+                        self.error(Some(block), "slice place requires a slice value".into());
+                        None
+                    }
+                }
+            }
             PlaceBase::Pointer(value) => {
                 match self
                     .value_type(block, *value)

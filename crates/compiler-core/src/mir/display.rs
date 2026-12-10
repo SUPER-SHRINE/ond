@@ -85,6 +85,10 @@ fn format_value(types: &TypeTable, function: &Function, value: ValueId) -> Strin
 
 fn format_instruction(kind: &InstructionKind) -> String {
     match kind {
+        InstructionKind::SliceMake { .. }
+        | InstructionKind::SliceAppend { .. }
+        | InstructionKind::SliceRange { .. }
+        | InstructionKind::SliceMeasure { .. } => format!("{kind:?}"),
         InstructionKind::InlineAssembly { .. } => format!("asm {kind:?}"),
         InstructionKind::Constant(value) => format!("const {value:?}"),
         InstructionKind::Unary { op, operand } => format!("{op:?} %{}", operand.0),

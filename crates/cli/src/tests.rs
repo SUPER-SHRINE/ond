@@ -307,6 +307,53 @@ fn virtual_sources_conflicts_diagnostics_and_failed_build() {
             .contains("cyclic")
     );
 }
+#[test]
+fn slice_interface_survives_package_cache_and_link_roundtrip() {
+    let fixture = Fixture::new();
+    fixture.put(
+        "main.ond",
+        r#"
+package main
+import "test/left"
+func main() {
+    var data = left.Create(42)
+    _ = data[0][0]
+}
+"#,
+    );
+    fixture.put(
+        "left/left.ond",
+        r#"
+package left
+type Table [][]u32
+func Create(value:u32) -> Table { return [][]u32{[]u32{value}} as Table }
+"#,
+    );
+    let id = compiler_identity().unwrap();
+    let cold = compile(fixture.request(), &id).unwrap();
+    let warm = compile(fixture.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+    let reference = warm
+        .manifest
+        .packages
+        .iter()
+        .find(|item| item.package == "test/left")
+        .unwrap();
+    let artifact = cache::read_artifact(reference).unwrap();
+    assert_eq!(
+        artifact
+            .interface
+            .types
+            .iter()
+            .filter(|ty| { matches!(ty.kind, ond_protocol::interface::Kind::Slice(_)) })
+            .count(),
+        2
+    );
+    let cold = link(request_link(cold.manifest)).unwrap();
+    let warm = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(cache::encode(&cold).unwrap(), cache::encode(&warm).unwrap());
+}
+
 fn request_link(manifest: ond_protocol::CompilationManifest) -> LinkRequest {
     LinkRequest {
         manifest,

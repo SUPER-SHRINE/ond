@@ -165,6 +165,7 @@ impl Writer<'_> {
             TypeKind::Q32 => Kind::Q32,
             TypeKind::Pointer(p) => Kind::Pointer(self.ty(p)?),
             TypeKind::RawPointer(p) => Kind::RawPointer(self.ty(p)?),
+            TypeKind::Slice(element) => Kind::Slice(self.ty(element)?),
             TypeKind::Array { length, element } => Kind::Array {
                 length,
                 element: self.ty(element)?,

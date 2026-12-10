@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
     let mut values = Vec::new();
     fn place(place: &Place, values: &mut Vec<ValueId>) {
-        if let PlaceBase::Pointer(id) = place.base {
-            values.push(id);
+        match place.base {
+            PlaceBase::Pointer(id) => values.push(id),
+            PlaceBase::SliceElement { slice, index } => values.extend([slice, index]),
+            _ => {}
         }
         for projection in &place.projections {
             if let Projection::Index { index, .. } | Projection::Offset { index } = projection {
@@ -23,6 +25,17 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
             values.push(*operand)
         }
         InstructionKind::Binary { lhs, rhs, .. } => values.extend([*lhs, *rhs]),
+        InstructionKind::SliceMake { length, capacity } => values.extend([*length, *capacity]),
+        InstructionKind::SliceAppend {
+            slice,
+            values: items,
+            ..
+        } => {
+            values.push(*slice);
+            values.extend(items);
+        }
+        InstructionKind::SliceRange { slice, lo, hi } => values.extend([*slice, *lo, *hi]),
+        InstructionKind::SliceMeasure { slice, .. } => values.push(*slice),
         InstructionKind::AddressOf(p) | InstructionKind::Load { place: p, .. } => {
             place(p, &mut values)
         }
@@ -42,6 +55,7 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         }
         InstructionKind::Check(check) => match check {
             Check::Bounds { index, length } => values.extend([*index, *length]),
+            Check::SliceBounds { slice, index } => values.extend([*slice, *index]),
             Check::NonZero { value } => values.push(*value),
             Check::SignedDivisionOverflow { lhs, rhs } => values.extend([*lhs, *rhs]),
         },

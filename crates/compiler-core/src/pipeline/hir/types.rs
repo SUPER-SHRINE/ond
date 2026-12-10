@@ -449,6 +449,18 @@ pub(super) fn resolve_type(
             };
             Some(types.intern(kind, *span))
         }
+        ast::Type::Slice(element, span) => {
+            let element = resolve_type(
+                package_id,
+                element,
+                universe,
+                types,
+                true,
+                visiting,
+                diagnostics,
+            )?;
+            Some(types.intern(TypeKind::Slice(element), *span))
+        }
         ast::Type::Array { len, element, span } => {
             let Some(len) = len else {
                 diagnostics.push(Diagnostic::error(

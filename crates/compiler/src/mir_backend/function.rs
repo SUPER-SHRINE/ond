@@ -321,7 +321,7 @@ fn lower_body_using(
             let aggregate_transfer = match &i.kind {
                 mir::InstructionKind::Load { place, .. }
                 | mir::InstructionKind::Store { place, .. } => {
-                    layout::aggregate(&p.types, place.ty)
+                    layout::copy_by_leaves(&p.types, place.ty)
                 }
                 mir::InstructionKind::AggregateCopy { .. } => true,
                 _ => false,
@@ -429,9 +429,9 @@ impl Context<'_> {
         self.e.load(reg, self.frame.value(id) + 4 * word);
     }
     pub(super) fn store_result(&mut self, id: mir::ValueId, reg: u8) {
-        self.e.store(reg, self.frame.value(id));
-        if layout::words(&self.p.types, self.ty(id)) == 2 {
-            self.e.store(reg + 1, self.frame.value(id) + 4);
+        for word in 0..layout::words(&self.p.types, self.ty(id)) {
+            self.e
+                .store(reg + word as u8, self.frame.value(id) + 4 * word);
         }
     }
     pub(super) fn ty(&self, id: mir::ValueId) -> mir::TypeId {
@@ -452,7 +452,7 @@ impl Context<'_> {
     ) -> Result<(), Diagnostic> {
         self.place(place, span)?;
         self.e.emit(0, 5, 4, 0, 0);
-        if layout::aggregate(&self.p.types, place.ty) {
+        if layout::copy_by_leaves(&self.p.types, place.ty) {
             memory::address(self.e, 4, self.frame.value(value));
             self.copy_aggregate(place.ty, span)?;
         } else {
@@ -479,7 +479,7 @@ impl Context<'_> {
         match &i.kind {
             I::Constant(c) => {
                 if let mir::Constant::Zero(ty) = c {
-                    if layout::aggregate(&self.p.types, *ty) {
+                    if layout::copy_by_leaves(&self.p.types, *ty) {
                         memory::address(self.e, 5, self.frame.value(i.results[0]));
                         for (offset, s) in layout::leaves(&self.p.types, *ty, i.span)? {
                             memory::write(self.e, 0, 5, offset, s);
@@ -506,6 +506,16 @@ impl Context<'_> {
                     mir::Constant::Function { symbol, .. } => self.e.symbol(1, symbol, i.span)?,
                 }
             }
+            I::SliceMake { length, capacity } => return self.slice_make(i, *length, *capacity),
+            I::SliceAppend {
+                slice,
+                values,
+                spread,
+            } => return self.slice_append(i, *slice, values, *spread),
+            I::SliceRange { slice, lo, hi } => return self.slice_range(i, *slice, *lo, *hi),
+            I::SliceMeasure { slice, capacity } => {
+                self.load_word(*slice, if *capacity { 3 } else { 2 }, 1)
+            }
             I::AddressOf(p) => {
                 self.reference(p, i.span)?;
             }
@@ -516,7 +526,7 @@ impl Context<'_> {
             }
             I::Load { place, .. } => {
                 self.place(place, i.span)?;
-                if layout::aggregate(&self.p.types, place.ty) {
+                if layout::copy_by_leaves(&self.p.types, place.ty) {
                     memory::address(self.e, 5, self.frame.value(i.results[0]));
                     self.copy_aggregate(place.ty, i.span)?;
                     return Ok(());
@@ -600,7 +610,7 @@ impl Context<'_> {
                 to,
                 behavior,
             } => {
-                if layout::aggregate(&self.p.types, *to) {
+                if layout::copy_by_leaves(&self.p.types, *to) {
                     return self.copy_slots(
                         self.frame.value(*value),
                         self.frame.value(i.results[0]),
@@ -698,7 +708,8 @@ fn instruction_operation(instruction: &mir::Instruction, emitted_call: bool) -> 
             DebugOperation::MemoryWrite
         }
         mir::InstructionKind::Call { .. } => DebugOperation::Call,
-        mir::InstructionKind::Check(mir::Check::Bounds { .. }) => DebugOperation::BoundsCheck,
+        mir::InstructionKind::Check(mir::Check::Bounds { .. } | mir::Check::SliceBounds { .. })
+        | mir::InstructionKind::SliceRange { .. } => DebugOperation::BoundsCheck,
         mir::InstructionKind::Check(mir::Check::NonZero { .. }) => DebugOperation::DivisionByZero,
         mir::InstructionKind::Check(mir::Check::SignedDivisionOverflow { .. }) => {
             DebugOperation::SignedDivisionOverflow

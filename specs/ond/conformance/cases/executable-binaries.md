@@ -1,7 +1,7 @@
 # 実行可能バイナリと生成入口の契約case
 <!-- ond-spec-id: conformance/cases/executable-binaries -->
 
-適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v3`、ONDX version 1、artifact Contract revision 10とする。\
+適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v3`、ONDX version 1、artifact Contract revision 11とする。\
 各caseは独立したfile・memory状態から開始し、同一case内では同じcompiler executableを使用する。\
 本書の実行操作は生成物の適合を確認する試験手順であり、利用者のtest実行方法や合否判定を定めるものではない。\
 各表の要件IDは[要件索引](../requirements.md#成果物buildtarget)に対応する。

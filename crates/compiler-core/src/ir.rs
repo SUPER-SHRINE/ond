@@ -260,6 +260,7 @@ pub mod ast {
             element: Box<Type>,
             span: Span,
         },
+        Slice(Box<Type>, Span),
         Struct {
             fields: Vec<Field>,
             span: Span,
@@ -310,6 +311,18 @@ pub mod ast {
         Call {
             callee: Box<Expr>,
             args: Vec<Expr>,
+            span: Span,
+        },
+        MakeSlice {
+            ty: Type,
+            args: Vec<Expr>,
+            span: Span,
+        },
+        Spread(Box<Expr>, Span),
+        SliceRange {
+            base: Box<Expr>,
+            lo: Box<Expr>,
+            hi: Box<Expr>,
             span: Span,
         },
         LayoutQuery {
@@ -392,6 +405,9 @@ pub mod ast {
                 Self::Unary { span, .. }
                 | Self::Binary { span, .. }
                 | Self::Call { span, .. }
+                | Self::MakeSlice { span, .. }
+                | Self::Spread(_, span)
+                | Self::SliceRange { span, .. }
                 | Self::LayoutQuery { span, .. }
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }
@@ -738,6 +754,24 @@ pub mod hir {
             index: Box<Expr>,
         },
         Composite(Vec<(u32, Expr)>),
+        SliceMake {
+            length: Box<Expr>,
+            capacity: Option<Box<Expr>>,
+        },
+        SliceAppend {
+            slice: Box<Expr>,
+            values: Vec<Expr>,
+            spread: bool,
+        },
+        SliceRange {
+            base: Box<Expr>,
+            lo: Box<Expr>,
+            hi: Box<Expr>,
+        },
+        SliceMeasure {
+            slice: Box<Expr>,
+            capacity: bool,
+        },
         Function(String),
         EvaluatedLength {
             value: Box<Expr>,

@@ -61,13 +61,26 @@ impl BodyLowerer<'_> {
                 span: *span,
             });
         }
-        self.fail(*span, "len requires an array or matching operator")
+        if matches!(
+            self.types.underlying_kind(value.ty),
+            Some(TypeKind::Slice(_))
+        ) {
+            return Some(hir::Expr {
+                kind: hir::ExprKind::SliceMeasure {
+                    slice: Box::new(value),
+                    capacity: false,
+                },
+                ty: TypeId::U32,
+                span: *span,
+            });
+        }
+        self.fail(*span, "len requires an array, slice, or matching operator")
     }
 
     pub(super) fn value_builtin(&self, source: &ast::Expr) -> bool {
         matches!(
             self.builtin_name(source),
-            Some("len" | "thisFile" | "thisLine")
+            Some("len" | "cap" | "append" | "thisFile" | "thisLine")
         )
     }
 
