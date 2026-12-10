@@ -208,24 +208,44 @@ impl Parser {
                 self.expect(TokenKind::RBrace, "`}`")?;
             } else if self.at(TokenKind::Import) {
                 let start = self.bump().span;
-                let alias = self
-                    .at(TokenKind::Identifier)
-                    .then(|| self.expect_ident())
-                    .transpose()?;
-                let path = self.expect_string_lit()?;
-                let end = self.expect_semi()?;
-                // Keep every import until projection-order validation below.
-                imports.push(ast::ImportDecl {
-                    alias,
-                    path,
-                    span: join_spans(start, end),
-                });
+                if self.at(TokenKind::LParen) {
+                    self.bump();
+                    if self.at(TokenKind::RParen) {
+                        return Err(self.error_here("expected import specification"));
+                    }
+                    while !self.at(TokenKind::RParen) {
+                        self.parse_import_spec(imports, self.current().span)?;
+                    }
+                    self.expect(TokenKind::RParen, "`)`")?;
+                    self.expect_semi()?;
+                } else {
+                    self.parse_import_spec(imports, start)?;
+                }
                 continue;
             } else {
                 decls.push(self.parse_top_level_decl()?);
             }
             self.expect_semi()?;
         }
+        Ok(())
+    }
+
+    fn parse_import_spec(
+        &mut self,
+        imports: &mut Vec<ast::ImportDecl>,
+        start: Span,
+    ) -> Result<(), Diagnostics> {
+        let alias = self
+            .at(TokenKind::Identifier)
+            .then(|| self.expect_ident())
+            .transpose()?;
+        let path = self.expect_string_lit()?;
+        let end = self.expect_semi()?;
+        imports.push(ast::ImportDecl {
+            alias,
+            path,
+            span: join_spans(start, end),
+        });
         Ok(())
     }
     pub(super) fn validate_import_order(
