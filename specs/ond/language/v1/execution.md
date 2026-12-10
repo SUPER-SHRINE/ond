@@ -11,7 +11,7 @@ target固有の挙動はtarget profileを参照する。
 - heap allocation は組み込みの `new(T)` または `alloc[T](count)` でだけ明示的に行う
 - `new(T)` は `T` 1 個分を `alignof(T)` に揃えて確保し、zero value で初期化した `*T` を返す
 - `alloc[T](count)` は `T` を `count: u32` 個格納できる連続領域を `alignof(T)` に揃えて確保し、`*T` を返す
-  - 初期byte値の選択は実装裁量とする
+  - 各byteの初期値は任意の8-bit値とする
 - `new` と `alloc` は allocation failure 時に `nil` を返す
   - `alloc[T](0)` は `nil` を返す
   - zero-size 型を正の個数確保した成功結果は non-nil とする

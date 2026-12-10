@@ -1,5 +1,6 @@
 # Ond Specifications
 
+- [Ond規範の適用範囲](./ond/README.md)
 - [Ond Language v1](./ond/language/v1/README.md)
 - [Kagura v1 target](./ond/targets/kagura-v1/README.md)
 - [Objectと実行可能バイナリ成果物](./ond/artifacts.md)

@@ -80,10 +80,9 @@ output registerは正常なblock退出に至るすべての経路で定義済み
 通常`asm`本文は`r14`と`r15`をregister operandまたは命令fieldのいずれにも使用できない。\
 通常`asm`の`r1`から`r13`はbindingなしでscratchとして使用できる。\
 `asm noreturn`の命令本文では`r1`から`r15`を使用できる。\
-block間でbindingなしregisterの値を引き継ぐ保証はない。\
-通常asmではcompilerは実行前後に生存するOnd値を保持し、通常の関数呼出しに対するcallee-save契約を満たす。\
-命令本文の明示storeとoutput bindingの代入はそれぞれの定義済み効果を持つ。\
-compiler専用退避領域への推測addressによる書込みは、値保持の保証対象としない。
+compiler専用退避領域へ推測addressで書き込まない通常asmでは、compilerは実行前後に生存するOnd値を保持する。\
+通常asmではcompilerは通常の関数呼出しに対するcallee-save契約を満たす。\
+命令本文の明示storeとoutput bindingの代入はそれぞれの定義済み効果を持つ。
 
 ## Effect、順序、停止
 <!-- ond-spec-id: targets/kagura-v1-inline-assembly-effects -->
