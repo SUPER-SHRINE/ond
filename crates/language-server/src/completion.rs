@@ -360,12 +360,53 @@ pub fn completion_text_with_placeholder(
         .map(|relative| marker_end + relative)
         .unwrap_or(completed.len());
     let suffix = completed[marker_end..line_end].trim();
-    if suffix.is_empty() || suffix.starts_with('}') {
+    let next_token = completed[line_end..]
+        .char_indices()
+        .find(|(_, ch)| !ch.is_whitespace());
+    if suffix.is_empty()
+        && let Some((block_offset, '{')) = next_token
+    {
+        let mut baseline = completed.clone();
+        baseline.insert_str(marker_end, "()");
+        if parse_completion_selector(&baseline) {
+            completed = baseline;
+        } else {
+            let block_start = line_end + block_offset;
+            let mut candidate = completed.clone();
+            candidate.replace_range(line_end..block_start, " ");
+            completed = if parse_completion_selector(&candidate) {
+                candidate
+            } else {
+                baseline
+            };
+        }
+    } else if suffix.starts_with('}')
+        || (suffix.is_empty() && next_token.is_none_or(|(_, ch)| ch == '}'))
+    {
+        let mut baseline = completed.clone();
+        baseline.insert_str(marker_end, "()");
+        if parse_completion_selector(&baseline) {
+            completed = baseline;
+        } else {
+            let mut candidate = completed.clone();
+            candidate.insert_str(marker_end, "() {}");
+            completed = if parse_completion_selector(&candidate) {
+                candidate
+            } else {
+                baseline
+            };
+        }
+    } else if suffix.is_empty() || suffix.starts_with('}') {
         completed.insert_str(marker_end, "()");
     } else if incomplete_assignment_operator(suffix) {
         completed.insert_str(line_end, " 0");
     }
     Some((completed, COMPLETION_FIELD_MARKER))
+}
+
+fn parse_completion_selector(text: &str) -> bool {
+    compiler::parse_source_file(compiler::source::FileId(0), text)
+        .is_ok_and(|file| find_completion_selector(&file, COMPLETION_FIELD_MARKER).is_some())
 }
 
 pub fn completion_text_with_value_placeholder(

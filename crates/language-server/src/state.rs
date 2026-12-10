@@ -2595,6 +2595,206 @@ mod tests {
     }
 
     #[test]
+    fn completion_recovers_local_and_member_expressions_in_if_regions() {
+        let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
+            "ond-lsp-if-completion-{}-{}",
+            std::process::id(),
+            next_temp_root_id()
+        ))));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname=\"ifcompletion\"\n").unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(
+            root.join("other/other.ond"),
+            "package other\ntype Pair struct { Value: u32 }\nfunc (pair: Pair) Read() -> u32 { return pair.Value }\n",
+        )
+        .unwrap();
+        let path = root.join("main.ond");
+        let uri = uri_from_path(&path).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+
+        for (region, body, expected, cursor, after, member) in [
+            (
+                "condition local",
+                "if enabled &&  {}",
+                "enabled",
+                "{}",
+                false,
+                false,
+            ),
+            (
+                "condition member",
+                "if pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition after initializer",
+                "if tmp := true; pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition after multiline initializer",
+                "if tmp := true;\n pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "else if condition",
+                "if enabled {} else if pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "tab after if",
+                "if\tpair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition member without brace",
+                "if pair.",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition member continuation",
+                "if pair.\n Value {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "then member",
+                "if enabled { pair.\n }",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "standalone block after member",
+                "_ = pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "call result with brace text",
+                "get(\"} if label\").",
+                "Value",
+                "get(\"} if label\").",
+                true,
+                true,
+            ),
+            (
+                "then local prefix",
+                "if enabled {\n  pa\n}",
+                "pair",
+                "pa",
+                true,
+                false,
+            ),
+            (
+                "else local prefix",
+                "if enabled {} else {\n  pa\n}",
+                "pair",
+                "pa",
+                true,
+                false,
+            ),
+        ] {
+            let source = format!(
+                "package main\nimport \"ifcompletion/other\"\nfunc get(label: string) -> other.Pair {{ trap \"missing\" }}\nfunc demo(enabled: bool, pair: other.Pair) {{ {body} }}\n"
+            );
+            std::fs::write(&path, &source).unwrap();
+            if state.documents.contains_key(&path) {
+                state
+                    .change_document(
+                        uri.clone(),
+                        vec![TextDocumentContentChangeEvent {
+                            text: source.clone(),
+                            range: None,
+                        }],
+                        &mut output,
+                    )
+                    .unwrap();
+            } else {
+                state
+                    .open_document(uri.clone(), source.clone(), &mut output)
+                    .unwrap();
+            }
+            let body_start = source.rfind(body).unwrap();
+            let cursor_offset =
+                body_start + body.find(cursor).unwrap() + if after { cursor.len() } else { 0 };
+            let prefix = &source[..cursor_offset];
+            let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+            let character = prefix.rsplit('\n').next().unwrap().encode_utf16().count() as u32;
+            let items = state.completions(&uri, line, character).unwrap();
+            let labels: Vec<_> = items
+                .iter()
+                .filter_map(|item| item["label"].as_str())
+                .collect();
+            assert!(
+                labels.contains(&expected),
+                "{region}: missing {expected}: {labels:?}"
+            );
+            if member {
+                assert!(
+                    labels.contains(&"Read"),
+                    "{region}: missing Read: {labels:?}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn lsp_diagnostics_match_compiler_for_imported_underlying_type_casts() {
+        let root = test_project_root("imported-underlying-cast");
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname=\"castproject\"\n").unwrap();
+        std::fs::write(
+            root.join("other/other.ond"),
+            "package other\ntype Struct struct { Value: u32 }\n",
+        )
+        .unwrap();
+        let source = "package main\nimport \"castproject/other\"\ntype StructA other.Struct\nfunc observe() -> u32 { var value: StructA; var converted = value as other.Struct; return converted.Value }\nfunc main() {}\n";
+        let path = root.join("main.ond");
+        std::fs::write(&path, source).unwrap();
+        compiler::compile_project(&root).expect("compiler accepts imported underlying type cast");
+
+        let uri = uri_from_path(&path).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_string(), &mut output)
+            .unwrap();
+        assert_eq!(
+            published_diagnostics(&output, &uri).last(),
+            Some(&serde_json::json!([])),
+            "LSP diagnostics should match the successful compiler result"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn member_completion_resolves_external_struct_types_and_results() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
             "ond-lsp-external-struct-members-{}-{}",
