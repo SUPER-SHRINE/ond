@@ -26,4 +26,4 @@ shift countは`u32`で、整数リテラルはこの位置で`u32`として扱�
 
 この例の共通manifestとcompile/link手順は[最初のプログラム](../../../getting-started/first-program.md)を参照してください。
 
-countとbit幅の規則は[整数演算仕様](../../../../../specs/ond/language/v1/expressions.md#integer-arithmetic)に定義されています。
+countとbit幅の規則は[整数演算仕様](../../../../../specs/ond/language/v1/runtime-behavior.md#integer-arithmetic)に定義されています。

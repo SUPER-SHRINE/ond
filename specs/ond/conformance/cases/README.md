@@ -57,7 +57,7 @@ Phase列は観測操作を次のように指定する。
 主位置と関連位置を区別するgeneric診断は[型parameterの診断規則](../../language/v1/types.md#型parameter)に従う。\
 比較対象は成功・失敗、原因との対応、独立した原因の収集、および各章が明示した診断の集約と関連位置とする。
 
-argument列と返値列の整数bitsはu64で表し、signed値は符号拡張したtwo's-complement表現、f32値は[Ond binary32](../../language/v1/expressions.md#floating-point-arithmetic)のu32 bitsとして比較する。\
+argument列と返値列の整数bitsはu64で表し、signed値は符号拡張したtwo's-complement表現、f32値は[Ond binary32](../../language/v1/runtime-behavior.md#floating-point-arithmetic)のu32 bitsとして比較する。\
 argumentの整数はparameter宣言型の幅と符号で解釈し、`18446744073709551615`は`i32`parameterでは`-1`を表す。\
 boolのargumentと返値は0/1、f32はu32 bit patternとし、bytesは要素ごとのbyte列、typed nilは記載型のnil値として照合する。\
 比較はphaseと各caseの型・値・診断・state・停止結果を対象とする。

@@ -4,7 +4,7 @@
 各行の要件と定義元に従い、function型文法、空result error、import定数の値、組み込み名とroot main条件を適用する。\
 構文解釈と宣言値をそれぞれのphaseで比較する。
 
-規範定義元: [DIAG-02の定義元](../../language/v1/declarations.md#診断と成功結果)、[FP-01の定義元](../../language/v1/expressions.md#floating-point-arithmetic)、[NAME-03の定義元](../../language/v1/names-and-scopes.md#scopeとshadowing)、[NIL-01の定義元](../../language/v1/types.md#nilとpointer)、[NUM-02の定義元](../../language/v1/expressions.md#integer-constant-arithmetic)、[PKG-01の定義元](../../language/v1/names-and-scopes.md#packageとimport)、[PKG-03の定義元](../../language/v1/names-and-scopes.md#scopeとshadowing)、[STR-01の定義元](../../language/v1/expressions.md#文字列リテラル)、[SYN-11の定義元](../../language/v1/declarations.md#関数)、[SYN-12の定義元](../../language/v1/lexical.md#文法の定義元)。\
+規範定義元: [DIAG-02の定義元](../../language/v1/declarations.md#診断と成功結果)、[FP-01の定義元](../../language/v1/runtime-behavior.md#floating-point-arithmetic)、[NAME-03の定義元](../../language/v1/names-and-scopes.md#scopeとshadowing)、[NIL-01の定義元](../../language/v1/types.md#nilとpointer)、[NUM-02の定義元](../../language/v1/static-checking.md#integer-constant-arithmetic)、[PKG-01の定義元](../../language/v1/names-and-scopes.md#packageとimport)、[PKG-03の定義元](../../language/v1/names-and-scopes.md#scopeとshadowing)、[STR-01の定義元](../../language/v1/expressions.md#文字列リテラル)、[SYN-11の定義元](../../language/v1/declarations.md#関数)、[SYN-12の定義元](../../language/v1/lexical.md#文法の定義元)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/cases.rs)を参照する。
 
 入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。

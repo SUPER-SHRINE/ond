@@ -9,7 +9,7 @@ f32はbit再解釈helperでwordとの間を運び、整数→f32は結果の32bi
 
 int→f32の期待はroundTiesToEven、f32→intは0方向丸め後の型範囲検査から導く。\
 NaN/Infと範囲違反はfault、fault時は出力全体を保持する。\
-定義元は[型変換](../../language/v1/types.md#型同一性)、[binary32](../../language/v1/expressions.md#floating-point-arithmetic)である。\
+定義元は[型変換](../../language/v1/types.md#型同一性)、[binary32](../../language/v1/runtime-behavior.md#floating-point-arithmetic)である。\
 比較は表の入力と固定期待bitで行う。
 
 sourceのTYPEは表のsource整数型または変換先整数型とし、[bit転送fixture関数](./numeric-float-vectors.md#kagura-runtimeの共有入力)の`bits`と`frombits`の宣言をpackage clause直後に置く。\

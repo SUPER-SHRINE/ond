@@ -3,7 +3,7 @@
 
 入力bit patternに対応するbinary32値へ浮動小数点演算規則を適用し、結果をu32 bitsで記す。
 
-規範定義元: [FP-01の定義元](../../language/v1/expressions.md#floating-point-arithmetic)、[FP-02の定義元](../../language/v1/expressions.md#floating-point-arithmetic)。\
+規範定義元: [FP-01の定義元](../../language/v1/runtime-behavior.md#floating-point-arithmetic)、[FP-02の定義元](../../language/v1/runtime-behavior.md#floating-point-arithmetic)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/numeric/float_vectors.rs)を参照する。
 
 入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。

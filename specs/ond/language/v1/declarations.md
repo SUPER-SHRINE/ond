@@ -4,47 +4,21 @@
 本章は宣言、関数、call、const適格性を定義する。
 
 ## 構文
-<!-- ond-spec-id: language/v1-declarations-grammar -->
+<!-- ond-spec-id: language/v1-declarations-grammar-reference -->
 
-次のEBNFは本章の構文を定義する。\
-他章のproductionは[文法索引](./lexical.md#文法の定義元)を参照する。
-
-```ebnf
-TopLevelDecl  = ConstDecl | VarDecl | TypeDecl | FuncDecl | OperatorDecl .
-OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" | "[" "]" [ "=" ] | "len" ) Signature Block .
-ConstDecl     = "const" ConstSpec | "const" "(" { ConstSpec ";" } ")" .
-ConstSpec     = IdentifierList [ ":" Type ] "=" ExpressionList .
-VarDecl       = "var" VarSpec | "var" "(" { VarSpec ";" } ")" .
-VarSpec       = IdentifierList ":" Type [ "=" ExpressionList ]
-              | IdentifierList "=" ExpressionList .
-TypeDecl      = "type" TypeSpec | "type" "(" { TypeSpec ";" } ")" .
-TypeSpec      = identifier [ TypeParameters ] Type .
-FuncDecl      = "func" [ Receiver ] identifier [ TypeParameters ] Signature Block .
-Receiver      = "(" identifier ":" ReceiverType ")" .
-ReceiverType  = [ "*" ] ( AppliedType | NamedType ) .
-TypeParameters= "[" identifier { "," identifier } "]" .
-Signature     = "(" [ ParameterList ] ")" [ Result ] .
-Result        = "->" Type | "->" "(" TypeList [ "," ] ")" .
-ParameterList = ParameterDecl { "," ParameterDecl } [ "," ] .
-ParameterDecl = identifier ":" Type .
-IdentifierList= identifier { "," identifier } .
-```
+文法の定義は[構文一覧](./syntax.md#宣言)を参照する。
 
 ## 静的成立条件
-<!-- ond-spec-id: language/v1-declarations-conditions -->
+<!-- ond-spec-id: language/v1-declarations-static-reference -->
 
-- `VarSpec` の `IdentifierList "=" ExpressionList` は初期値から型推論する
-- `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
-- 関数宣言の `Signature` では parameter 名を必須とする
-  - 関数型の `TypeSignature` では各 parameter 名を省略しても記載してもよい
-  - 関数型の名前は説明用として解釈し、同一性はparameter/result型列で定める
-- `Result` の括弧内には少なくとも1個の型が必要であり、`-> ()`はcompile errorとなる
-  - 戻り値が0個の場合はarrowを省略する
+静的成立条件の定義は[静的検査](./static-checking.md#宣言)を参照する。
 
 ## 宣言
 <!-- ond-spec-id: language/declarations -->
 
 再代入可能な束縛は `var`、定数は `const` で宣言する。
+
+静的成立条件は[静的検査](./static-checking.md#宣言)に従い、zero value初期化と値copyは[実行時動作](./runtime-behavior.md#宣言値の初期化とcopy)に従う。
 
 ```ond
 var count: i32 = 0
@@ -54,7 +28,6 @@ const Width: u32 = 320
 
 - 初期値がある宣言では型注釈を省略できる
 - 推論する型は宣言時の初期値だけから決める
-- 初期値がない `var` には型注釈が必要で、指定型の zero value で初期化する
 - `const` にはコンパイル時に評価できる初期値が必要である
 - 定数として許可する値は数値型の値、`bool`、文字列リテラルが生成するbyte配列を含む全要素が定数である配列・struct、および型が明示された `nil` とする
   - defined type にも underlying type の同じ規則を適用する
@@ -63,11 +36,7 @@ const Width: u32 = 320
 - 定数の field・index 参照も compile-time に評価できる
   - 定数値をoperandとする演算・変換・field/index参照、型layout query、および定数配列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
   - 通常call、allocation、外部memory read、非`nil` pointer/function値を含むconst initializerはcompile errorとなる
-- 配列・struct定数は実行時参照のための静的な読み取り専用実体を持つ
-  - 定数自身のfield・要素はaddressableだが、定数を根とする代入はcompile errorとする
-  - 値として`var`へ代入した場合は通常の値copyを行い、そのcopyは変更できる
-- multi-value callは`var`初期値に展開できる
-  - constの適格性は上記定数値規則に従う
+- const初期値の適格性は上記定数値規則に従う
 - `:=` は関数内でのみ使える `var` 宣言の短縮形とする
 - `:=` の左辺には未宣言の名前が少なくとも 1 個必要である
   - 既存の名前には代入する
@@ -84,6 +53,8 @@ a, b = pair()
 
 ## 関数
 <!-- ond-spec-id: functions/declarations-and-calls -->
+
+関数の実行時call動作は[実行時動作](./runtime-behavior.md#関数呼出し)を参照する。
 
 関数はトップレベルで宣言する。
 
@@ -112,16 +83,12 @@ var namedCallback: func(value: i32) -> i32 = update
   - 上記の `callback` と `namedCallback` は同じ型である
 - 戻り値がない型は arrow を省略し、複数戻り値は `-> (R1, R2)` と書く
 - assignment と引数渡しでは signature が完全に一致しなければならない
-- function pointer は通常の call 式で間接呼び出しできる
-- nil function pointerの呼出しはnull addressへの間接callとなり、観測結果は[targetのfaultとmemory map規則](../../targets/kagura-v1/machine.md#faultと観測結果)に従う
-
-Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targets/kagura-v1/abi.md) に従う。
 
 ## 構文と静的条件の対応
 <!-- ond-spec-id: syntax/grammar-notes -->
 
-各構文の静的成立条件は、宣言について本章、型について[型章](./types.md)、式について[式章](./expressions.md)、文について[文の章](./statements.md)を定義元とする。\
-文法に合致した入力にも各章の型、名前、値範囲、位置条件を適用し、不成立ならcompile errorとなる。
+構文は[構文一覧](./syntax.md)、静的成立条件は[静的検査](./static-checking.md)を定義元とする。\
+文法に合致した入力にも名前、型、値範囲、位置条件を適用し、不成立ならcompile errorとなる。
 
 ## 診断と成功結果
 <!-- ond-spec-id: language/v1-diagnostics -->
