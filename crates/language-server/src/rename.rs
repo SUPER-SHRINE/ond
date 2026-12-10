@@ -439,6 +439,12 @@ fn collect_stmt_declarations(
                 collect_stmt_declarations(other, &else_scope, records);
             }
         }
+        ast::Stmt::Switch(stmt) => {
+            for clause in &stmt.clauses {
+                let scope = DeclarationScope::Local(clause.body.span);
+                collect_block_declarations(&clause.body, &scope, records);
+            }
+        }
         ast::Stmt::For(stmt) => {
             if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 let header_scope = DeclarationScope::Local(stmt.span);
@@ -457,6 +463,7 @@ fn collect_stmt_declarations(
         | ast::Stmt::Return(_)
         | ast::Stmt::Break(_)
         | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
         | ast::Stmt::Trap { .. } => {}
     }
 }
@@ -639,6 +646,15 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
                 collect_stmt_identifier_spans(other, spans);
             }
         }
+        ast::Stmt::Switch(stmt) => {
+            collect_expr_identifier_spans(&stmt.subject, spans);
+            for clause in &stmt.clauses {
+                for label in &clause.labels {
+                    collect_expr_identifier_spans(label, spans);
+                }
+                collect_block_identifier_spans(&clause.body, spans);
+            }
+        }
         ast::Stmt::For(stmt) => {
             match &stmt.kind {
                 ast::ForKind::Infinite => {}
@@ -661,7 +677,10 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
             }
             collect_block_identifier_spans(&stmt.body, spans);
         }
-        ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => {}
+        ast::Stmt::Break(_)
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
+        | ast::Stmt::Trap { .. } => {}
     }
 }
 

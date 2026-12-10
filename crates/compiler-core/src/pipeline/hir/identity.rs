@@ -54,7 +54,7 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
             encode(output, *element, types, universe);
         }
         TypeKind::Function(signature) => {
-            output.push('f');
+            output.push(if signature.variadic { 'F' } else { 'f' });
             sequence(output, &signature.parameters, types, universe);
             sequence(output, &signature.returns, types, universe);
         }
@@ -90,6 +90,9 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
                     output,
                     method.key.private_owner.as_deref().unwrap_or_default(),
                 );
+                if method.signature.variadic {
+                    output.push('F');
+                }
                 sequence(output, &method.signature.parameters, types, universe);
                 sequence(output, &method.signature.returns, types, universe);
             }

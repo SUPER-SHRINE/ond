@@ -79,7 +79,7 @@ primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`�
 
 | 型 | Field |
 | --- | --- |
-| NormalizedSignature | `parameters: TypeExpr[]`, `returns: TypeExpr[]` |
+| NormalizedSignature | `parameters: TypeExpr[]`, `returns: TypeExpr[]`, `variadic: bool` |
 | NormalizedField | `name: string`, `ty: TypeExpr`, `private_owner: string or null`, `embedded: bool` |
 | NormalizedInterfaceMethod | `name: string`, `private_owner: string or null`, `signature: NormalizedSignature` |
 | NominalId | `package: string`, `name: string` |
@@ -100,7 +100,7 @@ packageは論理package path、nameとreceiverはsource宣言名とする。
 | Global、Constant | `package: string`, `name: string` |
 
 operator tokenとreceiverを含むoperand_countは[operator宣言](../language/v1/expressions.md#user-defined-operator)に従う。\
-signature.parametersはreceiverを除くsource-visible列である。
+NormalizedSignatureは[公開interfaceのSignature](../artifacts.md#公開interface)と同じparameter型列、戻り値型列、可変長parameterの有無を保ち、型参照をTypeExprで表す。
 
 Generation.typesの母集団は当該packageの全宣言とし、その宣言型、function signature自体のFunction型、parameter/result、receiver、field、local宣言、各source式に確定した型を集合として収録する。\
 この集合をPointer/RawPointerの参照先、Array/Sliceの要素、FunctionおよびInterface methodのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\

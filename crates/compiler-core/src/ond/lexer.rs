@@ -196,6 +196,10 @@ impl<'a> Lexer<'a> {
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "for" => TokenKind::For,
+            "switch" => TokenKind::Switch,
+            "case" => TokenKind::Case,
+            "default" => TokenKind::Default,
+            "fallthrough" => TokenKind::Fallthrough,
             "true" => TokenKind::True,
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
@@ -332,6 +336,7 @@ fn can_end_statement(kind: TokenKind) -> bool {
             | TokenKind::Nil
             | TokenKind::Break
             | TokenKind::Continue
+            | TokenKind::Fallthrough
             | TokenKind::Return
             | TokenKind::RParen
             | TokenKind::RBracket

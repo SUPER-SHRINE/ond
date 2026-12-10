@@ -188,6 +188,7 @@ impl BodyLowerer<'_> {
             let signature = implementation.signature.function_type();
             if signature.parameters[1..] != method.signature.parameters
                 || signature.returns != method.signature.returns
+                || signature.variadic != method.signature.variadic
             {
                 return self.fail(
                     span,

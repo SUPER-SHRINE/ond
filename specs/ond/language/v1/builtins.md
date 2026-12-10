@@ -81,8 +81,7 @@ capacityが0なら結果はzero slice値であり、capacityが正で`T`のsize�
 
 `append(s, v0, v1, ...)`は1個以上の個別要素、または単一のslice展開`append(s, other...)`を受け取り、追加後のsliceを返す。\
 一回の呼出しでは個別要素列かslice展開のどちらか一方を使う。\
-このcall形式はvariadic parameterを持つuser-defined functionを導入しない。\
-spread構文は`append`以外のcalleeに適用できず、sourceは一つのslice式とする。
+`append`の展開元は一つのslice式とする。
 
 - 追加要素をsource順に一度評価する
 - 追加数とlengthの和がcapacity以下なら、既存backing storageを使って追加要素を書き込み、結果sliceのlenをその和とする

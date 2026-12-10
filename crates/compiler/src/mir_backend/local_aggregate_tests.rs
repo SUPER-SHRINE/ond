@@ -19,6 +19,7 @@ fn eligible(project: &mir::Project, name: &str) -> bool {
         .find(|f| f.name == format!("main.{name}"))
         .unwrap();
     let signature = mir::FunctionType {
+        variadic: false,
         parameters: f
             .parameters
             .iter()

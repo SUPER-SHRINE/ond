@@ -68,6 +68,7 @@ impl FunctionBuilder<'_> {
             signature: hir::Signature {
                 parameters,
                 returns: signature.returns.clone(),
+                variadic: signature.variadic,
                 span,
             },
             body: hir::Body::Typed(hir::TypedBody {

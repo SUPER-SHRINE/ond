@@ -20,7 +20,10 @@ fn slice_syntax_and_type_boundaries_reject_invalid_operands() {
             "identical slice element types",
         ),
         ("_ = []u32{0:1}", "positional elements"),
-        ("f(s...)", "spread requires append"),
+        (
+            "f(s...)",
+            "spread requires a variadic argument or append(slice, other...)",
+        ),
     ] {
         let source = format!(
             "package main\nfunc f(s:[]u32){{}}\nfunc main(){{var s:[]u32; var p: *[]u32; {statement}}}"

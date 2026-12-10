@@ -228,33 +228,13 @@ fn indexed_symbols_for_decl(decl: &ast::TopLevelDecl) -> Vec<IndexedSymbol> {
         ast::TopLevelDecl::Func(decl) if decl.receiver.is_none() => vec![IndexedSymbol {
             name: decl.name.name.clone(),
             kind: IndexedSymbolKind::Function,
-            detail: function_signature(decl),
+            detail: crate::completion::completion_function_signature(decl),
             exported: is_exported(&decl.name.name),
         }],
         ast::TopLevelDecl::Func(_) => Vec::new(),
         ast::TopLevelDecl::Var(_) => Vec::new(),
         ast::TopLevelDecl::Operator(_) => Vec::new(),
     }
-}
-
-fn function_signature(function: &ast::FuncDecl) -> String {
-    let params = function
-        .signature
-        .params
-        .iter()
-        .map(|param| format!("{}: {}", param.name.name, type_name(&param.ty)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut signature = format!("{}({params})", function.name.name);
-    match function.signature.results.as_slice() {
-        [] => {}
-        [result] => signature.push_str(&format!(" -> {}", type_name(result))),
-        results => {
-            let results = results.iter().map(type_name).collect::<Vec<_>>().join(", ");
-            signature.push_str(&format!(" -> ({results})"));
-        }
-    }
-    signature
 }
 
 fn type_name(ty: &ast::Type) -> String {

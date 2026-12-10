@@ -399,6 +399,14 @@ pub enum TypeKind {
 pub struct FunctionType {
     pub parameters: Vec<TypeId>,
     pub returns: Vec<TypeId>,
+    /// The final ABI parameter is a slice when source calls accept a variadic tail.
+    pub variadic: bool,
+}
+
+impl FunctionType {
+    pub(crate) fn same_abi(&self, other: &Self) -> bool {
+        self.parameters == other.parameters && self.returns == other.returns
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -494,7 +502,16 @@ impl fmt::Display for TypeDisplay<'_> {
                 let parameters = signature
                     .parameters
                     .iter()
-                    .map(|ty| self.table.display(*ty).to_string())
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        if signature.variadic
+                            && index + 1 == signature.parameters.len()
+                            && let Some(TypeKind::Slice(element)) = self.table.kind(*ty)
+                        {
+                            return format!("...{}", self.table.display(*element));
+                        }
+                        self.table.display(*ty).to_string()
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 let returns = signature

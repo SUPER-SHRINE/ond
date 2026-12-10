@@ -153,7 +153,7 @@ fn type_length_contributes_only_to_type_shape() {
     assert!(g.get("instances").is_none());
     let identity = json!({"package":"main","name":"A"});
     let mut types = vec![
-        json!({"Function":{"parameters":[],"returns":[]}}),
+        json!({"Function":{"parameters":[],"returns":[],"variadic":false}}),
         json!({"Defined":identity}),
         array(3, json!("U8")),
         json!("U8"),
@@ -172,8 +172,8 @@ fn managed_address_results_are_source_types_in_value_contexts() {
         json!("U8"),
         array(1, json!("U8")),
         json!({"Pointer":array(1, json!("U8"))}),
-        json!({"Function":{"parameters":[{"Pointer":array(1, json!("U8"))}],"returns":[]}}),
-        json!({"Function":{"parameters":[],"returns":[]}}),
+        json!({"Function":{"parameters":[{"Pointer":array(1, json!("U8"))}],"returns":[],"variadic":false}}),
+        json!({"Function":{"parameters":[],"returns":[],"variadic":false}}),
     ];
     expected.sort_by_key(Value::to_string);
     for (label, body) in [
@@ -328,7 +328,7 @@ fn imported_methods_close_types_and_adjusted_receiver_types() {
     );
     for ty in [
         json!({"Pointer":boxed}),
-        json!({"Function":{"parameters":["U8"],"returns":["U8"]}}),
+        json!({"Function":{"parameters":["U8"],"returns":["U8"],"variadic":false}}),
     ] {
         assert!(g["types"].as_array().unwrap().contains(&ty), "{ty}: {g}");
     }
@@ -366,7 +366,7 @@ fn constant_owners_and_methods_use_declaration_identity() {
         .unwrap();
     assert_eq!(
         boxed["methods"],
-        json!([{"name":"Get","identity":method,"pointer_receiver":false,"private_owner":null,"signature":{"parameters":[],"returns":["U8"]}}])
+        json!([{"name":"Get","identity":method,"pointer_receiver":false,"private_owner":null,"signature":{"parameters":[],"returns":["U8"],"variadic":false}}])
     );
 }
 
@@ -433,9 +433,9 @@ fn qualified_field_types_survive_value_node_coalescing() {
             json!({"Defined":identity}),
             json!({"Pointer":{"Defined":identity}}),
             json!({"Struct":[{"embedded":false,"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]}),
-            json!({"Function":{"parameters":[],"returns":[]}}),
-            json!({"Function":{"parameters":[],"returns":["U32"]}}),
-            json!({"Function":{"parameters":["U32"],"returns":["U32"]}}),
+            json!({"Function":{"parameters":[],"returns":[],"variadic":false}}),
+            json!({"Function":{"parameters":[],"returns":["U32"],"variadic":false}}),
+            json!({"Function":{"parameters":["U32"],"returns":["U32"],"variadic":false}}),
         ];
         expected_types.sort_by_key(Value::to_string);
         assert_eq!(g["types"], json!(expected_types));

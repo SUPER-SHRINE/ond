@@ -1,7 +1,7 @@
 # 公開interfaceと型付きwire値
 <!-- ond-spec-id: conformance/cases/interface-values -->
 
-要件は`ART-01`とし、Contract revision 13の[公開interface](../../artifacts.md#公開interface)、[wire形式](../../artifacts.md#json-wire形式)を定義元とする。
+要件は`ART-01`とし、Contract revision 14の[公開interface](../../artifacts.md#公開interface)、[wire形式](../../artifacts.md#json-wire形式)を定義元とする。
 
 ## 型付きValueの読出しと生成
 <!-- ond-spec-id: conformance/interface-values/typed-values -->
@@ -12,7 +12,7 @@
 追加source、Object生成、machine実行はこの操作へ含めない。
 
 ```json
-{"exports":{"T0":{"Global":0},"T1":{"Global":1},"T10":{"Global":10},"T11":{"Global":11},"T2":{"Global":2},"T3":{"Global":3},"T4":{"Global":4},"T5":{"Global":5},"T6":{"Global":6},"T7":{"Global":7},"T8":{"Global":8},"T9":{"Global":9}},"package":"p","types":[{"kind":"I8","methods":[],"name":null},{"kind":"U8","methods":[],"name":null},{"kind":"I16","methods":[],"name":null},{"kind":"I32","methods":[],"name":null},{"kind":"U32","methods":[],"name":null},{"kind":"F32","methods":[],"name":null},{"kind":"Bool","methods":[],"name":null},{"kind":{"Pointer":1},"methods":[],"name":null},{"kind":{"Function":{"parameters":[],"returns":[]}},"methods":[],"name":null},{"kind":{"Array":{"element":1,"length":2}},"methods":[],"name":null},{"kind":{"Struct":[{"embedded":false,"name":"Value","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":1},"methods":[],"name":"p.Byte"}]}
+{"exports":{"T0":{"Global":0},"T1":{"Global":1},"T10":{"Global":10},"T11":{"Global":11},"T2":{"Global":2},"T3":{"Global":3},"T4":{"Global":4},"T5":{"Global":5},"T6":{"Global":6},"T7":{"Global":7},"T8":{"Global":8},"T9":{"Global":9}},"package":"p","types":[{"kind":"I8","methods":[],"name":null},{"kind":"U8","methods":[],"name":null},{"kind":"I16","methods":[],"name":null},{"kind":"I32","methods":[],"name":null},{"kind":"U32","methods":[],"name":null},{"kind":"F32","methods":[],"name":null},{"kind":"Bool","methods":[],"name":null},{"kind":{"Pointer":1},"methods":[],"name":null},{"kind":{"Function":{"parameters":[],"returns":[],"variadic":false}},"methods":[],"name":null},{"kind":{"Array":{"element":1,"length":2}},"methods":[],"name":null},{"kind":{"Struct":[{"embedded":false,"name":"Value","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":1},"methods":[],"name":"p.Byte"}]}
 ```
 
 | Case ID | Valueの全JSON | 読出し・writer期待 |
@@ -53,7 +53,7 @@ Value={ty:9,kind:Composite[[0,{ty:12,kind:Integer1}]]}は異なるnominal型の�
 各caseはCと指定した変更だけを適用した独立した入力を読出し、[公開interfaceのschemaと値条件](../../artifacts.md#公開interface)に照らして比較する。
 
 ```json
-{"exports":{"Both":{"Type":4},"Wrap":{"Type":3}},"package":"p","types":[{"kind":{"Struct":[]},"methods":[],"name":null},{"kind":{"Defined":0},"methods":[],"name":"p.Item"},{"kind":{"Struct":[{"embedded":true,"name":"Item","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":2},"methods":[],"name":"p.Wrap"},{"kind":{"Defined":5},"methods":[],"name":"p.Both"},{"kind":{"Interface":[{"name":"Read","private_owner":null,"signature":{"parameters":[],"returns":[]}},{"name":"check","private_owner":"p","signature":{"parameters":[],"returns":[]}}]},"methods":[],"name":null}]}
+{"exports":{"Both":{"Type":4},"Wrap":{"Type":3}},"package":"p","types":[{"kind":{"Struct":[]},"methods":[],"name":null},{"kind":{"Defined":0},"methods":[],"name":"p.Item"},{"kind":{"Struct":[{"embedded":true,"name":"Item","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":2},"methods":[],"name":"p.Wrap"},{"kind":{"Defined":5},"methods":[],"name":"p.Both"},{"kind":{"Interface":[{"name":"Read","private_owner":null,"signature":{"parameters":[],"returns":[],"variadic":false}},{"name":"check","private_owner":"p","signature":{"parameters":[],"returns":[],"variadic":false}}]},"methods":[],"name":null}]}
 ```
 
 | Case ID | 操作 | 期待 |
@@ -61,6 +61,21 @@ Value={ty:9,kind:Composite[[0,{ty:12,kind:Integer1}]]}は異なるnominal型の�
 | ART-01.composition | Cを読み、`Wrap`のunderlying struct fieldと`Both`のunderlying interface method列を比較 | fieldの埋め込み情報はtrue、method列のkeyは順に`(Read, null)`と`(check, p)` |
 | ART-01.embedding-required | Cのfieldから`embedded`を削除し読出し | 必須fieldの欠落で拒否 |
 | ART-01.interface-nil | Cを使い、Valueとして`{"kind":"Nil","ty":4}`を読出し | nilを受理。writerのkindはZero |
+
+## 可変長Signature
+<!-- ond-spec-id: conformance/interface-values/variadic-signature -->
+
+各行では次の公開Interface Sに記載の変更だけを適用し、Interfaceのwire読出しと型参照の成立条件を比較する。
+
+```json
+{"exports":{"Take":{"Function":{"parameters":[1],"returns":[],"variadic":true}}},"package":"p","types":[{"kind":"I32","methods":[],"name":null},{"kind":{"Slice":0},"methods":[],"name":null}]}
+```
+
+| Case ID | 操作 | 期待 |
+| --- | --- | --- |
+| ART-01.variadic-signature | Sを読み、`Take`のSignatureを比較 | `variadic=true`かつ末尾parameter型が`[]i32` |
+| ART-01.variadic-flag-required | SのSignatureから`variadic`を削除 | 必須fieldの欠落で拒否 |
+| ART-01.variadic-slice-required | SのSignatureの`parameters`を`[0]`と`[]`へ別々に変更 | どちらも可変長parameter型の条件違反で拒否 |
 
 ## 実行rootの論理package所属
 <!-- ond-spec-id: conformance/interface-values/executable-root-package -->

@@ -77,6 +77,7 @@ fn layout(frontend: &Compilation) -> RelayFrame {
     let abi = layout::abi(
         &p.types,
         &mir::FunctionType {
+            variadic: false,
             parameters: f
                 .parameters
                 .iter()

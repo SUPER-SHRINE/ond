@@ -547,6 +547,7 @@ fn compare(case: Case, benchmark: bool) {
     let abi = layout::abi(
         types,
         &mir::FunctionType {
+            variadic: false,
             parameters: f
                 .parameters
                 .iter()

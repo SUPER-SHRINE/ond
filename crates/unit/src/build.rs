@@ -754,11 +754,18 @@ mod tests {
         fs::create_dir(project.join("packages")).unwrap();
         let config:Config=Config::parse("version=1\n[project]\npath='.'\n[vm]\nram_size=1024\nstack_size=128\n[[cases]]\nname='decl'\npackage='checks/cases'\nfunction='Run'\n", Path::new("ond-unit.toml")).unwrap();
         let contract = ond_protocol::Contract::default();
-        let signature = serde_json::json!({"parameters":[],"returns":[]});
+        let signature = serde_json::json!({"parameters":[],"returns":[],"variadic":false});
         let mut artifact = serde_json::json!({
             "contract":contract,"compiler_id":"c".repeat(64),"package":"checks/cases","build_id":"b".repeat(64),
             "dependencies":{},"imports":[],"initializer":null,
-            "interface":{"package":"checks/cases","types":[{"name":null,"kind":{"Function":signature},"methods":[]}],"exports":{"Run":{"Function":signature}}},
+            "interface":{
+                "package":"checks/cases",
+                "types":[
+                    {"name":null,"kind":{"Function":signature},"methods":[]},
+                    {"name":null,"kind":{"Slice":0},"methods":[]}
+                ],
+                "exports":{"Run":{"Function":signature}}
+            },
             "object":{"name":"checks/cases","sections":[],"symbols":[],"relocations":[]},
             "debug":{"package":"checks/cases","functions":[],"ranges":[]}
         });
@@ -774,6 +781,8 @@ mod tests {
         for export in [
             serde_json::json!({"Global":0}),
             serde_json::json!({"Type":0}),
+            serde_json::json!({"Function":{"parameters":[0],"returns":[],"variadic":false}}),
+            serde_json::json!({"Function":{"parameters":[1],"returns":[],"variadic":true}}),
         ] {
             artifact["interface"]["exports"]["Run"] = export;
             write(&artifact);
@@ -783,10 +792,6 @@ mod tests {
                     .contains("関数宣言")
             );
         }
-        artifact["interface"]["exports"]["Run"] =
-            serde_json::json!({"Function":{"parameters":[0],"returns":[]}});
-        write(&artifact);
-        assert!(validate_registered_functions(&config, &path).is_err());
         artifact["interface"]["package"] = serde_json::json!("wrong/package");
         write(&artifact);
         assert!(

@@ -176,6 +176,10 @@ pub fn keyword_completion_items() -> Vec<Value> {
         "continue",
         "if",
         "else",
+        "switch",
+        "case",
+        "default",
+        "fallthrough",
         "for",
         "true",
         "false",
@@ -543,7 +547,10 @@ fn find_completion_selector_in_stmt<'a>(
             .iter()
             .find_map(|expr| find_completion_selector_in_expr(expr, marker, function)),
         ast::Stmt::Defer(stmt) => find_completion_selector_in_expr(&stmt.call, marker, function),
-        ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => None,
+        ast::Stmt::Break(_)
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
+        | ast::Stmt::Trap { .. } => None,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_completion_selector_in_block(block, marker, function)
         }
@@ -558,6 +565,19 @@ fn find_completion_selector_in_stmt<'a>(
                     .as_deref()
                     .and_then(|stmt| find_completion_selector_in_stmt(stmt, marker, function))
             }),
+        ast::Stmt::Switch(stmt) => {
+            find_completion_selector_in_expr(&stmt.subject, marker, function).or_else(|| {
+                stmt.clauses.iter().find_map(|clause| {
+                    clause
+                        .labels
+                        .iter()
+                        .find_map(|label| find_completion_selector_in_expr(label, marker, function))
+                        .or_else(|| {
+                            find_completion_selector_in_block(&clause.body, marker, function)
+                        })
+                })
+            })
+        }
         ast::Stmt::For(stmt) => {
             let in_kind = match &stmt.kind {
                 ast::ForKind::Infinite => None,
@@ -1166,6 +1186,7 @@ fn resolve_project_completion_expr_type_with<'a>(
                 return Some(ProjectCompletionType {
                     ty: ast::Type::Func {
                         signature: ast::TypeSignature {
+                            variadic: signature.variadic,
                             params: signature
                                 .params
                                 .iter()
@@ -1550,6 +1571,19 @@ fn collect_project_completion_local_types<'a>(
                         file,
                         std::slice::from_ref(other),
                         stmt_span(other).start,
+                        limit,
+                        types,
+                    );
+                }
+            }
+            ast::Stmt::Switch(stmt) => {
+                if let Some(body) = crate::util::switch_body_at(stmt, limit) {
+                    collect_project_completion_local_types(
+                        project,
+                        package,
+                        file,
+                        &body.statements,
+                        body.span.start,
                         limit,
                         types,
                     );
@@ -1995,7 +2029,18 @@ pub fn completion_function_signature(function: &ast::FuncDecl) -> String {
         .signature
         .params
         .iter()
-        .map(|param| format!("{}: {}", param.name.name, completion_type_name(&param.ty)))
+        .enumerate()
+        .map(|(index, param)| {
+            let variadic =
+                function.signature.variadic && index + 1 == function.signature.params.len();
+            let ty = match (&param.ty, variadic) {
+                (ast::Type::Slice(element, _), true) => {
+                    format!("...{}", completion_type_name(element))
+                }
+                (ty, _) => completion_type_name(ty),
+            };
+            format!("{}: {ty}", param.name.name)
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let mut signature = format!("{}({params})", function.name.name);
@@ -2164,6 +2209,11 @@ fn collect_completion_local_types(
                         limit,
                         types,
                     );
+                }
+            }
+            ast::Stmt::Switch(stmt) => {
+                if let Some(body) = crate::util::switch_body_at(stmt, limit) {
+                    collect_completion_local_types(package, &body.statements, limit, types);
                 }
             }
             ast::Stmt::For(stmt) => {
@@ -2504,6 +2554,11 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
                     append_stmt_completion_items(items, std::slice::from_ref(else_branch), offset);
                 }
             }
+            ast::Stmt::Switch(stmt) => {
+                if let Some(body) = crate::util::switch_body_at(stmt, offset) {
+                    append_stmt_completion_items(items, &body.statements, offset);
+                }
+            }
             ast::Stmt::For(stmt) => {
                 if offset >= stmt.body.span.start && offset <= stmt.body.span.end {
                     append_stmt_completion_items(items, &stmt.body.statements, offset);
@@ -2525,10 +2580,11 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Return(stmt) => stmt.span,
         ast::Stmt::Defer(stmt) => stmt.span,
         ast::Stmt::Trap { span, .. } => *span,
-        ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
+        ast::Stmt::Break(span) | ast::Stmt::Continue(span) | ast::Stmt::Fallthrough(span) => *span,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
+        ast::Stmt::Switch(stmt) => stmt.span,
     }
 }
 
@@ -2653,6 +2709,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(repaired, format!("{prefix}{marker}()"));
+    }
+
+    #[test]
+    fn displays_variadic_parameter_in_function_completion() {
+        let text = "package main\nfunc Sum(values: ...i32) -> i32 { return 0; }\n";
+        let file = compiler::parse_source_file(compiler::source::FileId(0), text).unwrap();
+        let super::ast::TopLevelDecl::Func(function) = &file.decls[0] else {
+            panic!("missing function");
+        };
+        assert_eq!(
+            super::completion_function_signature(function),
+            "Sum(values: ...i32) -> i32"
+        );
     }
 
     #[test]

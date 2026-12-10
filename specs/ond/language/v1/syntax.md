@@ -8,7 +8,7 @@
 
 ```ebnf
 TopLevelDecl  = ConstDecl | VarDecl | TypeDecl | FuncDecl | OperatorDecl .
-OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" | "[" "]" [ "=" ] | "len" ) Signature Block .
+OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" | "[" "]" [ "=" ] | "len" ) FixedSignature Block .
 ConstDecl     = "const" ConstSpec | "const" "(" { ConstSpec ";" } ")" .
 ConstSpec     = IdentifierList [ ":" Type ] "=" ExpressionList .
 VarDecl       = "var" VarSpec | "var" "(" { VarSpec ";" } ")" .
@@ -20,9 +20,12 @@ FuncDecl      = "func" [ Receiver ] identifier Signature Block .
 Receiver      = "(" identifier ":" ReceiverType ")" .
 ReceiverType  = [ "*" ] NamedType .
 Signature     = "(" [ ParameterList ] ")" [ Result ] .
+FixedSignature= "(" [ FixedParameterList [ "," ] ] ")" [ Result ] .
 Result        = "->" Type | "->" "(" TypeList [ "," ] ")" .
-ParameterList = ParameterDecl { "," ParameterDecl } [ "," ] .
+ParameterList = ( FixedParameterList [ "," VariadicParameterDecl ] | VariadicParameterDecl ) [ "," ] .
+FixedParameterList = ParameterDecl { "," ParameterDecl } .
 ParameterDecl = identifier ":" Type .
+VariadicParameterDecl = identifier ":" "..." Type .
 IdentifierList= identifier { "," identifier } .
 ```
 
@@ -79,8 +82,10 @@ Statement     = DeclStmt
               | DeferStmt
               | BreakStmt
               | ContinueStmt
+              | FallthroughStmt
               | IfStmt
               | ForStmt
+              | SwitchStmt
               | RoleStmt
               | UnsafeStmt
               | Block .
@@ -101,10 +106,13 @@ UnsafeStmt    = "unsafe" Block .
 DeferStmt     = "defer" CallExpr .
 BreakStmt     = "break" .
 ContinueStmt  = "continue" .
+FallthroughStmt = "fallthrough" .
 IfStmt        = "if" [ SimpleStmt ";" ] Expression Block [ "else" ( IfStmt | Block ) ] .
 ForStmt       = "for" ( Block | ConditionBlock | ForClauseBlock ) .
 ConditionBlock= Expression Block .
 ForClauseBlock= [ SimpleStmt ] ";" [ Expression ] ";" [ SimpleStmt ] Block .
+SwitchStmt    = "switch" Expression "{" { ";" } { SwitchClause } "}" .
+SwitchClause  = ( "case" ExpressionList | "default" ) ":" { Statement ";" } .
 ```
 
 ## 型
@@ -122,8 +130,10 @@ InterfaceType = "interface" "{" { InterfaceMember ";" } "}" .
 InterfaceMember = identifier TypeSignature | NamedType .
 FuncType      = "func" TypeSignature .
 TypeSignature = "(" [ FuncTypeParameterList ] ")" [ Result ] .
-FuncTypeParameterList = FuncTypeParameter { "," FuncTypeParameter } [ "," ] .
+FuncTypeParameterList = ( FixedFuncTypeParameterList [ "," VariadicFuncTypeParameter ] | VariadicFuncTypeParameter ) [ "," ] .
+FixedFuncTypeParameterList = FuncTypeParameter { "," FuncTypeParameter } .
 FuncTypeParameter = [ identifier ":" ] Type .
+VariadicFuncTypeParameter = [ identifier ":" ] "..." Type .
 TypeList      = Type { "," Type } .
 ```
 

@@ -55,6 +55,7 @@ impl BodyLowerer<'_> {
         }
         let ty = self.types.function(
             FunctionType {
+                variadic: signature.variadic,
                 parameters: parameters.iter().map(|parameter| parameter.ty).collect(),
                 returns: returns.clone(),
             },
@@ -138,6 +139,7 @@ impl BodyLowerer<'_> {
             symbol.clone(),
             hir::Signature {
                 parameters,
+                variadic: signature.variadic,
                 returns,
                 span,
             },

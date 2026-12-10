@@ -44,7 +44,7 @@ fn pkg01_source_files_have_complete_public_hash_input() {
     .map(
         |(path, text)| serde_json::json!({"path":path,"content_hash":cache::hash(text.as_bytes())}),
     );
-    let input = serde_json::json!({"contract":{"revision":13,"target":"kagura-v1","abi":"ond-kagura-v4"},"compiler_id":id,"manifest_hash":cache::hash(b"[project]\nname = \"p\"\n"),"package":"p","sources":sources,"dependencies":{},"generation":generation});
+    let input = serde_json::json!({"contract":{"revision":14,"target":"kagura-v1","abi":"ond-kagura-v4"},"compiler_id":id,"manifest_hash":cache::hash(b"[project]\nname = \"p\"\n"),"package":"p","sources":sources,"dependencies":{},"generation":generation});
     let result = compile(f.request(), &id).unwrap();
     assert_eq!(
         result.manifest.packages[0].build_id,
@@ -221,8 +221,7 @@ fn obsolete_cached_artifact_is_regenerated_but_explicit_old_revision_is_rejected
     let cold = compile(f.request(), &id).unwrap();
     let reference = &cold.manifest.packages[0];
     let mut artifact = serde_json::to_value(cache::read_artifact(reference).unwrap()).unwrap();
-    artifact["contract"]["revision"] = 12.into();
-    artifact["contract"]["abi"] = "ond-kagura-v3".into();
+    artifact["contract"]["revision"] = 13.into();
     // cache索引の参照先も旧形式へ対応づけ、checksumだけの拒否と区別する。
     let mut old = reference.clone();
     let previous = cache::encode(&artifact).unwrap();
@@ -258,8 +257,7 @@ fn obsolete_cached_artifact_is_regenerated_but_explicit_old_revision_is_rejected
     assert!(recovered.frontend_ran);
     assert!(recovered.rebuilt.contains(&".".into()));
     let mut explicit = recovered.manifest.clone();
-    explicit.contract.revision = 12;
-    explicit.contract.abi = "ond-kagura-v3".into();
+    explicit.contract.revision = 13;
     let mut explicit_artifact = recovered.manifest;
     explicit_artifact.packages[0] = old;
     for manifest in [explicit, explicit_artifact] {

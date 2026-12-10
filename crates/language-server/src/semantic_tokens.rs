@@ -376,6 +376,11 @@ fn collect_indexed_block(block: &ast::Block, styles: &mut HashMap<String, Option
                     collect_indexed_stmt(other, styles);
                 }
             }
+            ast::Stmt::Switch(stmt) => {
+                for clause in &stmt.clauses {
+                    collect_indexed_block(&clause.body, styles);
+                }
+            }
             ast::Stmt::For(stmt) => {
                 if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                     if let Some(init) = init.as_deref() {
@@ -412,6 +417,11 @@ fn collect_indexed_stmt(stmt: &ast::Stmt, styles: &mut HashMap<String, Option<Se
             collect_indexed_block(&stmt.then_block, styles);
             if let Some(other) = stmt.else_branch.as_deref() {
                 collect_indexed_stmt(other, styles);
+            }
+        }
+        ast::Stmt::Switch(stmt) => {
+            for clause in &stmt.clauses {
+                collect_indexed_block(&clause.body, styles);
             }
         }
         ast::Stmt::For(stmt) => collect_indexed_block(&stmt.body, styles),
@@ -590,6 +600,12 @@ fn collect_stmt(stmt: &ast::Stmt, declarations: &mut HashMap<Span, SemanticStyle
                 collect_stmt(other, declarations);
             }
         }
+        ast::Stmt::Switch(stmt) => {
+            for clause in &stmt.clauses {
+                collect_block(&clause.body, declarations);
+            }
+        }
+
         ast::Stmt::For(stmt) => {
             if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 if let Some(init) = init.as_deref() {
@@ -606,6 +622,7 @@ fn collect_stmt(stmt: &ast::Stmt, declarations: &mut HashMap<Span, SemanticStyle
         | ast::Stmt::Return(_)
         | ast::Stmt::Break(_)
         | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
         | ast::Stmt::Trap { .. } => {}
     }
 }

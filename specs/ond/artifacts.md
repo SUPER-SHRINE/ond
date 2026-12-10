@@ -69,7 +69,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32`, `String` | primitive型 |
 | Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)` | 参照先型、raw address参照先型、配列長と要素型、slice要素型 |
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
-| Signature | `parameters: TypeRef[]`, `returns: TypeRef[]` | source-visibleな引数型列と戻り値型列 |
+| Signature | `parameters: TypeRef[]`, `returns: TypeRef[]`, `variadic: bool` | receiverを除くparameter型列、戻り値型列、[可変長parameter](./language/v1/declarations.md#可変長parameter)の有無 |
 | Field | `name: string`, `ty: TypeRef`, `private_owner: string or null`, `embedded: bool` | field名と型、非公開fieldの所有package path、埋め込みfieldかどうか |
 | InterfaceMethod | `name: string`, `private_owner: string or null`, `signature: Signature` | [method keyとsignature](./language/v1/types.md#interface) |
 | ConcreteMethod | `name: string`, `signature: Signature`, `pointer_receiver: bool`, `symbol: string`, `private_owner: string or null` | [method keyとsignature](./language/v1/types.md#interface)、receiver種別とlink symbol |
@@ -78,6 +78,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `String(u8[])`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、文字列のbyte列、疎なindex/field値列 |
 
 TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
+`Signature.variadic`が`true`なら`parameters`は1個以上とし、末尾のTypeRefは`Slice` kindを直接参照する。\
 公開宣言から到達する型を再帰的に保存し、公開戻り値などから到達する非公開のnamed typeもtypesへ含める。\
 pointerによる循環型参照も成立する。\
 `Interface`のmethod要件は1件以上で、method名順、同名なら`private_owner`順に並べ、keyは一意とする。\
@@ -128,7 +129,7 @@ cache再利用は[cache契約](./build/cache.md)に従う。
 | language | sourceの構文・型・意味 | Ond v1 | [language v1](./language/v1/README.md)の入力と規則に適用 |
 | target profile | machine/layout/runtime | `kagura-v1` | languageのtarget委譲を具体化 |
 | ABI | call/register/引数・戻り値 | `ond-kagura-v4` | `kagura-v1`に適用 |
-| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `13`, target `kagura-v1`, abi `ond-kagura-v4` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
+| artifact Contract | PackageArtifactとCompilationManifestの外層 | revision `14`, target `kagura-v1`, abi `ond-kagura-v4` | tuple全要素が表の値に一致すると受理。Contractの未知fieldはerror |
 | compiler_id | artifact生成元とcache再利用の識別 | 実行executable全体のSHA-256 | CLI linkはmanifest、全artifact、実行linkerの同一値を要求 |
 
 language版、target版、ABI版は対応する規範文書の適用対象を識別する。\

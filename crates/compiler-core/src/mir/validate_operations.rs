@@ -218,6 +218,7 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                         if signature.parameters.first().is_some_and(|ty| matches!(types.kind(*ty), Some(TypeKind::Pointer(TypeId::BOOL))))
                             && methods.iter().any(|method| &method.key == key
                                 && method.signature.parameters == signature.parameters[1..]
+                                && method.signature.variadic == signature.variadic
                                 && method.signature.returns == signature.returns))
                 }
                 InstructionKind::Check(Check::SliceBounds { slice, index }) => {
@@ -263,6 +264,7 @@ pub(super) fn project(project: &Project) -> Vec<ValidationError> {
     let mut symbols = BTreeMap::new();
     for f in &functions {
         let signature = FunctionType {
+            variadic: false,
             parameters: f
                 .parameters
                 .iter()
@@ -303,7 +305,10 @@ pub(super) fn project(project: &Project) -> Vec<ValidationError> {
                     _ => None,
                 };
                 if let Some((symbol, signature)) = reference {
-                    if symbols.get(symbol.as_str()) != Some(&signature) {
+                    if !symbols
+                        .get(symbol.as_str())
+                        .is_some_and(|actual| actual.same_abi(&signature))
+                    {
                         errors.push(ValidationError {
                             function: f.name.clone(),
                             block: Some(block.id),

@@ -66,6 +66,7 @@ package-qualified name は `packageName.ExportedName` とする。
 - 異なる import path が同じ参照名になる場合は compile error とし、少なくとも一方へ明示 alias を指定して区別する
 - import 名と package-level declaration が衝突した場合は compile error とする
 - 関数 parameter、method receiver、関数本体直下の local declaration は、その関数本体の block scope に属する
+- `switch`の各節の本体は独立したblock scopeを持ち、検査式と`case`定数は`switch`が置かれたscopeで解決する
 - 内側の block で宣言した名前は、外側の block、import 名、package-level declaration を shadow できる
 - 同一 block 内の同名の `var`、`const`、parameterと、同一 package scope 内の同名の top-level declarationには[role対象集合を含む重複規則](./roles.md#名前解決とscope)を適用する
 - method名はreceiverのbase named typeごとのnamespaceに属する

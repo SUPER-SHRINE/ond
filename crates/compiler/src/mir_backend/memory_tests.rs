@@ -376,6 +376,7 @@ fn layout_and_abi_have_independent_fixed_expectations() {
     let plan = layout::abi(
         &types,
         &mir::FunctionType {
+            variadic: false,
             parameters: vec![mir::TypeId::U32; 7],
             returns: vec![mir::TypeId::U8, bytes, mir::TypeId::U16],
         },
@@ -408,6 +409,7 @@ fn layout_and_abi_have_independent_fixed_expectations() {
     let plan = layout::abi(
         &types,
         &mir::FunctionType {
+            variadic: false,
             parameters: vec![],
             returns: vec![byte, mir::TypeId::U8, mir::TypeId::U16, mir::TypeId::I32],
         },

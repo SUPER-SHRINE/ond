@@ -12,7 +12,7 @@
 - `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
 - 関数宣言の `Signature` では parameter 名を必須とする
   - 関数型の `TypeSignature` では各 parameter 名を省略しても記載してもよい
-  - 関数型の名前は説明用として解釈し、同一性はparameter/result型列で定める
+  - 関数型の名前は説明用として解釈し、同一性は[型同一性](./types.md#型同一性)に従う
 - `Result` の括弧内には少なくとも1個の型が必要であり、`-> ()`はcompile errorとなる
   - 戻り値が0個の場合はarrowを省略する
 
@@ -20,6 +20,16 @@
 <!-- ond-spec-id: language/v1-expressions-conditions -->
 
 - `Index`の角括弧内は式として検査する。`callbacks[index]()`はindex accessで得た値を呼び出す。
+
+### 関数呼出し
+<!-- ond-spec-id: functions/static-arguments -->
+
+calleeのsignatureに従い、各固定parameterに対してsource順に1個ずつargumentを要求する。\
+argumentは対応するparameter型を型文脈とする単一値の式であり、確定した型は要求型と同一でなければならない。\
+[可変長parameter](./declarations.md#可変長parameter)があるときは、固定argumentに続けて、要素型`T`の式を0個以上並べるか、末尾に1個の`s...`を置く。\
+`s...`の`s`は要素型が`T`と同一のslice式とする。\
+固定argumentに続く列がこれらのいずれの形にも該当しない場合、および固定signatureのargument列が固定parameterに対応しない場合はcompile errorとなる。\
+組み込み呼出しのargumentは[各組み込みの規則](./builtins.md)に従う。
 
 ## 文
 <!-- ond-spec-id: language/v1-statements-conditions -->
@@ -34,6 +44,8 @@
   - 空欄は省略を表す
 - `if init; cond {}` の `init` に使えるのも同じである
 - 文法上 `Expression` は任意の式を許すが、型検査で `if` と条件付き `for` の条件は `bool` に制限する
+- `switch`と`fallthrough`は[switchの成立条件](./statements.md#switch)に従う
+- `break`と`continue`は現在の関数内の`for`に囲まれる位置で成立する
 - multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、`ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
 - assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するbuiltin index・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
@@ -54,6 +66,8 @@ getterは[operator解決](./expressions.md#user-defined-operator)で選んだind
   - `return`と`trap`は当該経路を終了し、blockは先行文から通常継続できる経路を次文へ接続する
   - 当該経路のreturn、trap、最内loopへのbreak/continue、終端loopの後の文は、その経路の到達判定へ寄与しない
   - `if`は条件が定数でもthenとelseの両経路を持ち、else省略時の経路は通常継続する
+  - `switch`は各節を起点とする経路を持ち、`default`を省略した場合は後続文への経路も持つ
+  - 各節の通常完了は`switch`の後続文へ、`fallthrough`は直後の節の本体へ接続する
   - 条件付きforは条件の定数真偽によらず退出経路を持つ
   - `for {}`とconditionを省略した3 clause forは、当該loopを対象とする構文上到達可能なbreakがない場合に後続文への経路を持たない
   - 内側loopを対象とするbreakは外側loopの退出経路を作らない

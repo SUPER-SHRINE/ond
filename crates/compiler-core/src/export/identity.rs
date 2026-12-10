@@ -61,9 +61,10 @@ pub(crate) fn signature(
     project: &hir::Project,
     parameters: &[TypeId],
     returns: &[TypeId],
+    variadic: bool,
 ) -> Result<String, String> {
     Ok(format!(
-        "{{\"parameters\":{},\"returns\":{}}}",
+        "{{\"parameters\":{},\"returns\":{},\"variadic\":{variadic}}}",
         sequence(project, parameters)?,
         sequence(project, returns)?
     ))
@@ -98,7 +99,12 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
         ),
         TypeKind::Function(function) => format!(
             "{{\"Function\":{}}}",
-            signature(project, &function.parameters, &function.returns)?
+            signature(
+                project,
+                &function.parameters,
+                &function.returns,
+                function.variadic
+            )?
         ),
         TypeKind::Struct(structure) => {
             let fields = structure
@@ -143,7 +149,8 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
                         signature(
                             project,
                             &method.signature.parameters,
-                            &method.signature.returns
+                            &method.signature.returns,
+                            method.signature.variadic,
                         )?
                     ))
                 })

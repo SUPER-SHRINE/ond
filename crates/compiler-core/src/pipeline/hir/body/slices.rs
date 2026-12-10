@@ -39,7 +39,7 @@ pub(super) fn known_length(expr: &hir::Expr) -> Option<u32> {
 }
 
 impl BodyLowerer<'_> {
-    fn slice_element(&mut self, ty: TypeId, span: Span) -> Option<TypeId> {
+    pub(super) fn slice_element(&mut self, ty: TypeId, span: Span) -> Option<TypeId> {
         if let Some(TypeKind::Slice(element)) = self.types.underlying_kind(ty) {
             Some(*element)
         } else {
@@ -151,14 +151,6 @@ impl BodyLowerer<'_> {
         elements: &[ast::CompositeElement],
         span: Span,
     ) -> Option<hir::Expr> {
-        let zero = hir::Expr {
-            ty,
-            kind: hir::ExprKind::Zero,
-            span,
-        };
-        if elements.is_empty() {
-            return Some(zero);
-        }
         let values = elements
             .iter()
             .map(|item| {
@@ -168,6 +160,24 @@ impl BodyLowerer<'_> {
                 self.lower_value(&item.value, Some(element))
             })
             .collect::<Option<_>>()?;
+        self.pack_slice(ty, element, values, span)
+    }
+
+    pub(super) fn pack_slice(
+        &mut self,
+        ty: TypeId,
+        element: TypeId,
+        values: Vec<hir::Expr>,
+        span: Span,
+    ) -> Option<hir::Expr> {
+        let zero = hir::Expr {
+            ty,
+            kind: hir::ExprKind::Zero,
+            span,
+        };
+        if values.is_empty() {
+            return Some(zero);
+        }
         self.slice_append(zero, element, values, false, span)
     }
 

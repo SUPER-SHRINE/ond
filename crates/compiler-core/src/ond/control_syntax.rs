@@ -11,6 +11,61 @@ pub(super) enum HeaderMode {
 }
 
 impl Parser {
+    pub(super) fn parse_switch_stmt(&mut self) -> Result<ast::SwitchStmt, Diagnostics> {
+        let start = self.bump().span;
+        let subject = self.in_header(HeaderMode::Body, |parser| parser.parse_expression())?;
+        self.expect(TokenKind::LBrace, "`{`")?;
+        let mut clauses = Vec::new();
+        while !self.at(TokenKind::RBrace) {
+            if self.at(TokenKind::Semi) {
+                self.bump();
+                continue;
+            }
+            let clause_start = self.current().span;
+            let labels = match self.current().kind {
+                TokenKind::Case => {
+                    self.bump();
+                    self.parse_expression_list()?
+                }
+                TokenKind::Default => {
+                    self.bump();
+                    Vec::new()
+                }
+                _ => return Err(self.error_here("expected `case`, `default`, or `}`")),
+            };
+            let colon = self.expect(TokenKind::Colon, "`:`")?;
+            let mut statements = Vec::new();
+            while !matches!(
+                self.current().kind,
+                TokenKind::Case | TokenKind::Default | TokenKind::RBrace
+            ) {
+                if self.at(TokenKind::Semi) {
+                    self.bump();
+                    continue;
+                }
+                statements.push(self.parse_statement()?);
+                self.expect_semi()?;
+            }
+            clauses.push(ast::SwitchClause {
+                labels,
+                body: ast::Block {
+                    statements,
+                    span: Span {
+                        start: colon.end,
+                        end: self.current().span.start,
+                        ..clause_start
+                    },
+                },
+            });
+        }
+        let end = self.bump().span;
+        Ok(ast::SwitchStmt {
+            subject,
+            clauses,
+            span: join_spans(start, end),
+        })
+    }
+
     pub(super) fn in_header<T>(
         &mut self,
         mode: HeaderMode,

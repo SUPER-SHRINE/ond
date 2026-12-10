@@ -80,6 +80,7 @@ callerの元の値はcall後も保持する。
 ## 4. Arguments
 <!-- ond-spec-id: targets/kagura-v1/abi-arguments -->
 
+可変長parameterは[言語の関数呼出し規則](../../language/v1/runtime-behavior.md#関数呼出し)が構成した1個のslice引数として扱う。\
 引数は宣言順に処理し、各値のword列を[値の分類](#3-value-classification)から得る。\
 hidden argumentを使うときは、次の順でuser argumentの前に置く。
 

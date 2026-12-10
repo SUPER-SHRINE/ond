@@ -127,30 +127,35 @@ impl Helper {
                     _ => unreachable!(),
                 };
                 return mir::FunctionType {
+                    variadic: false,
                     parameters,
                     returns: vec![T::U64],
                 };
             }
             Self::Mul64 | Self::UDiv64 | Self::URem64 | Self::IDiv64 | Self::IRem64 => {
                 return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::U64; 2],
                     returns: vec![T::U64],
                 };
             }
             Self::IDiv | Self::IRem => {
                 return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::I32; 2],
                     returns: vec![T::U32],
                 };
             }
             Self::SliceCopy => {
                 return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::U32; 3],
                     returns: vec![],
                 };
             }
             Self::GcAlloc => {
                 return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::U32; 6],
                     returns: vec![T::U32],
                 };
@@ -162,6 +167,7 @@ impl Helper {
             Self::F32FromU32 | Self::F32FromI32 | Self::F32ToU32 | Self::F32ToI32 | Self::F32Neg
         );
         mir::FunctionType {
+            variadic: false,
             parameters: if self == Self::F32FromI32 {
                 vec![T::I32]
             } else {
@@ -213,6 +219,7 @@ fn objects_with_debug(helpers: &[Helper]) -> Result<CodegenOutput, FrontendError
             .find(|f| f.name == name)
             .ok_or_else(|| failure(format!("missing entry {name}")))?;
         let signature = mir::FunctionType {
+            variadic: false,
             parameters: f
                 .parameters
                 .iter()

@@ -116,6 +116,9 @@ impl Parser {
             _ => return Err(self.error_here("expected overloadable operator")),
         };
         let mut signature = self.parse_signature()?;
+        if signature.variadic {
+            return Err(self.error_here("operator signatures require fixed parameters"));
+        }
         signature.params.insert(0, receiver);
         let body = self.parse_block()?;
         Ok(ast::OperatorDecl {
@@ -399,7 +402,7 @@ impl Parser {
         })
     }
 
-    fn parse_statement(&mut self) -> Result<ast::Stmt, Diagnostics> {
+    pub(super) fn parse_statement(&mut self) -> Result<ast::Stmt, Diagnostics> {
         if self.role_start() {
             return self.role_statement();
         }
@@ -474,6 +477,8 @@ impl Parser {
             }
             TokenKind::If => Ok(ast::Stmt::If(self.parse_if_stmt()?)),
             TokenKind::For => Ok(ast::Stmt::For(self.parse_for_stmt()?)),
+            TokenKind::Switch => Ok(ast::Stmt::Switch(self.parse_switch_stmt()?)),
+            TokenKind::Fallthrough => Ok(ast::Stmt::Fallthrough(self.bump().span)),
             TokenKind::LBrace => Ok(ast::Stmt::Block(self.parse_block()?)),
             _ => checked_simple_statement(self.parse_simple_stmt()?),
         }
@@ -671,7 +676,7 @@ impl Parser {
         }
     }
 
-    fn parse_expression_list(&mut self) -> Result<Vec<ast::Expr>, Diagnostics> {
+    pub(super) fn parse_expression_list(&mut self) -> Result<Vec<ast::Expr>, Diagnostics> {
         let mut values = vec![self.parse_expression()?];
         while self.at(TokenKind::Comma) {
             self.bump();
@@ -680,7 +685,7 @@ impl Parser {
         Ok(values)
     }
 
-    fn parse_expression(&mut self) -> Result<ast::Expr, Diagnostics> {
+    pub(super) fn parse_expression(&mut self) -> Result<ast::Expr, Diagnostics> {
         self.parse_binary_expr(1)
     }
 
@@ -1003,7 +1008,7 @@ impl Parser {
         Ok(self.bump().text)
     }
 
-    fn expect_semi(&mut self) -> Result<Span, Diagnostics> {
+    pub(super) fn expect_semi(&mut self) -> Result<Span, Diagnostics> {
         if self.at(TokenKind::RBrace) || self.at(TokenKind::RParen) {
             Ok(self.current().span)
         } else {
@@ -1195,13 +1200,14 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Assign(decl) => decl.span,
         ast::Stmt::Expr(decl) => decl.span,
         ast::Stmt::Return(decl) => decl.span,
-        ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
+        ast::Stmt::Break(span) | ast::Stmt::Continue(span) | ast::Stmt::Fallthrough(span) => *span,
         ast::Stmt::Defer(statement) => statement.span,
         ast::Stmt::InlineAssembly(statement) => statement.span,
         ast::Stmt::Trap { span, .. } => *span,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
+        ast::Stmt::Switch(stmt) => stmt.span,
     }
 }
 

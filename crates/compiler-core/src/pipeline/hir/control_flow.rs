@@ -72,6 +72,11 @@ fn return_count_diagnostics_in_statement(
             }
             return_count_diagnostics(&statement.body, expected, diagnostics);
         }
+        ast::Stmt::Switch(statement) => {
+            for clause in &statement.clauses {
+                return_count_diagnostics(&clause.body, expected, diagnostics);
+            }
+        }
         ast::Stmt::Defer(_) | ast::Stmt::Trap { .. } | ast::Stmt::InlineAssembly(_) => {}
         ast::Stmt::Const(_)
         | ast::Stmt::Var(_)
@@ -79,19 +84,13 @@ fn return_count_diagnostics_in_statement(
         | ast::Stmt::Assign(_)
         | ast::Stmt::Expr(_)
         | ast::Stmt::Break(_)
-        | ast::Stmt::Continue(_) => {}
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_) => {}
     }
 }
 
 pub(super) fn block_can_complete_normally(block: &ast::Block) -> bool {
-    let mut reachable = true;
-    for stmt in &block.statements {
-        if !reachable {
-            return false;
-        }
-        reachable = stmt_can_complete_normally(stmt);
-    }
-    reachable
+    block.statements.iter().all(stmt_can_complete_normally)
 }
 
 fn stmt_can_complete_normally(stmt: &ast::Stmt) -> bool {
@@ -102,7 +101,10 @@ fn stmt_can_complete_normally(stmt: &ast::Stmt) -> bool {
         }
         ast::Stmt::Expr(_) | ast::Stmt::Defer(_) => true,
         ast::Stmt::Trap { .. } => false,
-        ast::Stmt::Return(_) | ast::Stmt::Break(_) | ast::Stmt::Continue(_) => false,
+        ast::Stmt::Return(_)
+        | ast::Stmt::Break(_)
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_) => false,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block_can_complete_normally(block),
         ast::Stmt::If(stmt) => {
             let then_normal = block_can_complete_normally(&stmt.then_block);
@@ -124,6 +126,13 @@ fn stmt_can_complete_normally(stmt: &ast::Stmt) -> bool {
                 }
             }
         },
+        ast::Stmt::Switch(stmt) => {
+            !stmt.clauses.iter().any(|clause| clause.labels.is_empty())
+                || stmt
+                    .clauses
+                    .iter()
+                    .any(|clause| block_can_complete_normally(&clause.body))
+        }
     }
 }
 
@@ -153,11 +162,16 @@ fn stmt_can_break_current_loop(stmt: &ast::Stmt) -> bool {
                     .as_deref()
                     .is_some_and(stmt_can_break_current_loop)
         }
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .any(|clause| loop_body_can_break(&clause.body)),
         ast::Stmt::Var(_)
         | ast::Stmt::Assign(_)
         | ast::Stmt::Expr(_)
         | ast::Stmt::Return(_)
         | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
         | ast::Stmt::Const(_)
         | ast::Stmt::ShortVar(_)
         | ast::Stmt::Defer(_)
