@@ -40,12 +40,29 @@
 - `return` は現在の関数を終了する
 - `trap`の停止とdebug理由の記録は[builtin trap](./builtins.md#8-trap)に従う
 
+### `switch`
+<!-- ond-spec-id: statements/switch -->
+
+`switch`は検査式と、`case`または`default`で始まる節をsource順に持つ。\
+検査式は整数型、浮動小数点型、固定小数点型、文字列型、`bool`、managed reference型、関数型、interface型、またはそれらをunderlying型とする型の単一値を生成する。\
+各`case`には検査式の型を文脈とする1個以上の[定数式](./declarations.md#宣言)を記述し、各定数の確定型は検査式の型と同一とする。\
+関数型とinterface型の`case`定数には、その型の`nil`値を用いる。\
+畳み込み後に組み込みの`==`で等しい定数が複数ある場合、または`default`が複数ある場合はcompile errorとなる。
+
+`switch`に到達したときは検査式を一度評価し、得た値が`case`のいずれかの定数と組み込みの`==`で等しければ、その定数を持つ節の本体を実行する。\
+一致する定数がなく`default`があれば、`default`の位置にかかわらずその本体を実行する。\
+一致する定数と`default`の両方がなければ、`switch`の後続文へ進む。
+
+節の本体が通常完了すると、`switch`の後続文へ進む。\
+`fallthrough`は直後に別の節がある本体の直下の末尾にだけ置くことができ、到達すると直後の節の本体を無条件で実行する。\
+各節の本体には[節のscope](./names-and-scopes.md#scopeとshadowing)を適用し、`break`、`continue`、`return`および`defer`は通常の対象と動作に従う。
+
 ### `defer`
 <!-- ond-spec-id: statements/defer -->
 
 `defer call`は、現在の関数呼出しの正常終了時に行うcallを登録する。operandは関数値、トップレベル関数、methodまたは関数literalをcalleeとするcall式である。`defer { ... }`は構文エラーとなる。
 
-- 文へ到達するたび、通常の[callの評価順](./runtime-behavior.md#式の評価)でcalleeまたは調整後のreceiverとargumentsを各一度評価し、その値を保持する。登録する外側のcallはこの段階では起動しない。operand評価が途中で停止した場合は、登録を完了しない。
+- 文へ到達するたび、通常の[callの評価と引数の準備](./runtime-behavior.md#関数呼出し)を行い、calleeまたは調整後のreceiverと受渡しに使うargumentsを保持する。登録する外側のcallはこの段階では起動しない。operand評価が途中で停止した場合は、登録を完了しない。
 - 同じ文への到達ごとに個別に登録する。loop bodyを反復する場合もこの規則を適用する。
 - その関数本体の末尾への到達または`return`による正常終了時に、各登録を逆順で一度ずつ実行する。`return`では戻り値の評価とその副作用を先に完了し、確定した戻り値を全登録の正常完了後に呼出元へ返す。
 - 保存したcalleeまたはreceiverとargumentsで呼び出し、callの戻り値を破棄する。nil検査などcallの起動に伴う検査は実行時に行う。保持中の値と確定済みの戻り値には[メモリ生存規則](./execution.md#メモリ管理)を適用する。

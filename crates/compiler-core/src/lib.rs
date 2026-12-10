@@ -185,6 +185,8 @@ mod control_flow_tests;
 #[cfg(test)]
 mod defer_tests;
 #[cfg(test)]
+mod dispatch_tests;
+#[cfg(test)]
 mod function_type_tests;
 #[cfg(test)]
 mod global_tests;

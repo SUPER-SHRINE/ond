@@ -18,6 +18,7 @@ impl Parser {
             .collect();
         Ok(ast::Signature {
             params,
+            variadic: signature.variadic,
             results: signature.results,
             span: signature.span,
         })
@@ -29,6 +30,7 @@ impl Parser {
     ) -> Result<ast::TypeSignature, Diagnostics> {
         let start = self.expect(TokenKind::LParen, "`(`")?;
         let mut params = Vec::new();
+        let mut variadic = false;
         if !self.at(TokenKind::RParen) {
             loop {
                 let name = if require_names
@@ -44,7 +46,13 @@ impl Parser {
                 } else {
                     None
                 };
-                let ty = self.parse_type()?;
+                let ellipsis = self.at(TokenKind::Ellipsis).then(|| self.bump().span);
+                let mut ty = self.parse_type()?;
+                if let Some(ellipsis) = ellipsis {
+                    variadic = true;
+                    let span = join_spans(ellipsis, type_span(&ty));
+                    ty = ast::Type::Slice(Box::new(ty), span);
+                }
                 let span = name
                     .as_ref()
                     .map_or(type_span(&ty), |name| join_spans(name.span, type_span(&ty)));
@@ -55,6 +63,9 @@ impl Parser {
                 self.bump();
                 if self.at(TokenKind::RParen) {
                     break;
+                }
+                if variadic {
+                    return Err(self.error_here("variadic parameter must be last"));
                 }
             }
         }
@@ -91,6 +102,7 @@ impl Parser {
         }
         Ok(ast::TypeSignature {
             params,
+            variadic,
             results,
             span: join_spans(start, end),
         })

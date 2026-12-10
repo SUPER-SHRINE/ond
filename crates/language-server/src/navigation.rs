@@ -178,6 +178,10 @@ fn declaration_in_block(block: &ast::Block, offset: usize) -> Option<(Span, Span
                     .as_deref()
                     .and_then(|stmt| declaration_in_stmt(stmt, offset))
             }),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| declaration_in_block(&clause.body, offset)),
         ast::Stmt::For(stmt) => {
             let header = if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 init.as_deref()
@@ -211,6 +215,10 @@ fn declaration_in_stmt(stmt: &ast::Stmt, offset: usize) -> Option<(Span, Span)> 
             crate::util::deferred_lambda(defer).and_then(|body| declaration_in_block(body, offset))
         }
         ast::Stmt::If(stmt) => declaration_in_block(&stmt.then_block, offset),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| declaration_in_block(&clause.body, offset)),
         ast::Stmt::For(stmt) => declaration_in_block(&stmt.body, offset),
         _ => None,
     }
@@ -339,6 +347,10 @@ fn full_in_block(block: &ast::Block, selection: Span) -> Option<Span> {
             .iter()
             .any(|n| n.span == selection)
             .then_some(d.span),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| full_in_block(&clause.body, selection)),
         ast::Stmt::Block(b) | ast::Stmt::Unsafe(b) => full_in_block(b, selection),
         ast::Stmt::If(s) => s
             .init
@@ -386,6 +398,10 @@ fn full_in_stmt(stmt: &ast::Stmt, selection: Span) -> Option<Span> {
             .iter()
             .any(|n| n.span == selection)
             .then_some(d.span),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| full_in_block(&clause.body, selection)),
         ast::Stmt::Block(b) | ast::Stmt::Unsafe(b) => full_in_block(b, selection),
         _ => None,
     }
@@ -485,6 +501,26 @@ mod tests {
         let parameter =
             link(definition_for_file(&file, &sources, &position(text, "value", 2)).unwrap());
         assert_eq!(parameter["targetSelectionRange"]["start"]["line"], 1);
+    }
+
+    #[test]
+    fn resolves_switch_labels_and_clause_scope() {
+        let text = "package main\nconst Label = 1\nfunc run(value: i32) {\n    switch value {\n    case Label:\n        var value: i32\n        _ = value\n        fallthrough\n    default:\n        _ = value\n    }\n}\n";
+        let mut sources = SourceDb::default();
+        let id = sources.add_file(test_path("switch.ond"), text.to_string());
+        let file = compiler::parse_source_file(id, text).unwrap();
+
+        for (name, occurrence, line) in [
+            ("Label", 1, 1),
+            ("value", 1, 2),
+            ("value", 3, 5),
+            ("value", 4, 2),
+        ] {
+            let definition = link(
+                definition_for_file(&file, &sources, &position(text, name, occurrence)).unwrap(),
+            );
+            assert_eq!(definition["targetSelectionRange"]["start"]["line"], line);
+        }
     }
 
     #[test]

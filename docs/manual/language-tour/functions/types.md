@@ -29,4 +29,6 @@ parameter名は説明用に省略できます。
 \
 名前付き型の定義については[型定義](../declarations/type-definitions.md)を参照してください。
 
+[可変長parameterを持つ関数型](calls.md#可変長parameter)では、末尾のparameter型を`...T`と書きます。
+
 共通manifestとcompile/linkは[最初のプログラム](../../getting-started/first-program.md)、関数型の規則は[型仕様](../../../../specs/ond/language/v1/types.md#型同一性)を参照してください。

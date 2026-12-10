@@ -226,6 +226,7 @@ fn discarded_call_results_preserve_abi_debug_and_stack() {
     let abi = layout::abi(
         &project.types,
         &mir::FunctionType {
+            variadic: false,
             parameters: vec![],
             returns: vec![],
         },

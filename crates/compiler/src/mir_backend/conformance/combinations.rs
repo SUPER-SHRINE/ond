@@ -86,6 +86,7 @@ fn size(p: &mir::Project, name: &str) -> u32 {
         .find(|f| f.name == name)
         .unwrap();
     let signature = mir::FunctionType {
+        variadic: false,
         parameters: f
             .parameters
             .iter()

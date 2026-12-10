@@ -77,6 +77,7 @@ impl BodyLowerer<'_> {
             hir::Signature {
                 parameters: vec![parameter],
                 returns: Vec::new(),
+                variadic: false,
                 span,
             },
             body,
@@ -89,6 +90,7 @@ impl BodyLowerer<'_> {
 
     fn defer_state(&mut self, span: Span) -> Option<DeferState> {
         let signature = FunctionType {
+            variadic: false,
             parameters: Vec::new(),
             returns: Vec::new(),
         };

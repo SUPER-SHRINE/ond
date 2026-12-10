@@ -192,6 +192,7 @@ fn scalar_layout_and_abi_are_independent_of_stack_slots() {
         let plan = layout::abi(
             &types,
             &mir::FunctionType {
+                variadic: false,
                 parameters: vec![mir::TypeId::I8; n],
                 returns: vec![mir::TypeId::BOOL],
             },

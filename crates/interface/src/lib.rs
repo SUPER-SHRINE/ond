@@ -53,6 +53,7 @@ pub enum Kind {
 pub struct Signature {
     pub parameters: Vec<TypeRef>,
     pub returns: Vec<TypeRef>,
+    pub variadic: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -156,6 +157,14 @@ impl Interface {
         let signature = |s: &Signature| {
             for id in s.parameters.iter().chain(&s.returns) {
                 check(*id)?;
+            }
+            if s.variadic
+                && !s
+                    .parameters
+                    .last()
+                    .is_some_and(|id| matches!(self.types[*id as usize].kind, Kind::Slice(_)))
+            {
+                return Err("variadic signature requires a final slice parameter".into());
             }
             Ok::<_, String>(())
         };
@@ -422,7 +431,8 @@ fn same_signature(
     b: &Signature,
     mut same: impl FnMut(TypeRef, TypeRef) -> bool,
 ) -> bool {
-    a.parameters.len() == b.parameters.len()
+    a.variadic == b.variadic
+        && a.parameters.len() == b.parameters.len()
         && a.returns.len() == b.returns.len()
         && a.parameters
             .iter()

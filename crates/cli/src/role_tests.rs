@@ -65,7 +65,7 @@ impl Drop for Fixture {
     }
 }
 fn empty_input(f: &Fixture, roles: Option<Value>, package: &str) -> Value {
-    let mut input = json!({"compiler_id":"0".repeat(64),"contract":Contract::default(),"dependencies":{},"generation":{"constants":[],"interface":{"exports":{},"package":package},"nominals":[],"types":[{"Function":{"parameters":[],"returns":[]}}]},"manifest_hash":cache::hash(&fs::read(f.0.join("ond.toml")).unwrap()),"package":package,"sources":[{"content_hash":cache::hash(&fs::read(f.0.join("main.ond")).unwrap()),"path":"main.ond"}]});
+    let mut input = json!({"compiler_id":"0".repeat(64),"contract":Contract::default(),"dependencies":{},"generation":{"constants":[],"interface":{"exports":{},"package":package},"nominals":[],"types":[{"Function":{"parameters":[],"returns":[],"variadic":false}}]},"manifest_hash":cache::hash(&fs::read(f.0.join("ond.toml")).unwrap()),"package":package,"sources":[{"content_hash":cache::hash(&fs::read(f.0.join("main.ond")).unwrap()),"path":"main.ond"}]});
     if let Some(roles) = roles {
         input["roles"] = roles;
     }
@@ -91,10 +91,10 @@ fn role_07_optional_role_input_and_complete_unconfigured_input() {
     f.put("ond.toml", "[project]\nname = \"main\"\n");
     let result = f.compile();
     let input = cache::encode(&empty_input(&f, None, "main")).unwrap();
-    assert_eq!(input.len(), 526, "ROLE-07.unconfigured-hash");
+    assert_eq!(input.len(), 543, "ROLE-07.unconfigured-hash");
     assert_eq!(
         cache::hash(&input),
-        "594a43589761af4d436d9677533b04c3a7cc4c58bac65fc0396bf29e5a43bbf0"
+        "ddfcf119b113d3cc1b4ac5f20ba4de66d45122bef8186eb95de8e892163951a9"
     );
     assert_eq!(result.manifest.packages[0].build_id, cache::hash(&input));
 }

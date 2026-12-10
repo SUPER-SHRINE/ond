@@ -11,6 +11,7 @@ pub(super) fn validate(project: &Project) -> Vec<ValidationError> {
         .flat_map(|package| package.functions.iter().chain(package.initializer.iter()))
         .map(|function| {
             let signature = FunctionType {
+                variadic: false,
                 parameters: function
                     .parameters
                     .iter()
@@ -163,7 +164,7 @@ fn validate_static_functions(
                 });
                 return;
             };
-            if environment_signature(signature) != *actual {
+            if !environment_signature(signature).same_abi(actual) {
                 errors.push(ValidationError {
                     function: owner.into(),
                     block: None,

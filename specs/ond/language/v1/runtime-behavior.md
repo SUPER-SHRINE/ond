@@ -26,7 +26,18 @@ callはcalleeを先に評価し、次にargumentを左から右へ評価する�
 ## 関数呼出し
 <!-- ond-spec-id: functions/runtime-calls -->
 
-関数値は通常のcall式で呼び出す。calleeとargumentsの評価を完了した後、calleeが`nil`なら本体に入る前にtrapで停止する。それ以外のcalleeでは対応する関数本体をargumentsとcapture環境で実行する。
+関数値は通常のcall式で呼び出す。引数の準備を完了した後、calleeが`nil`なら本体に入る前にtrapで停止する。それ以外のcalleeでは対応する関数本体をargumentsとcapture環境で実行する。
+
+引数の準備では、calleeまたは調整後のreceiverと各argumentの式に[式の評価順](#式の評価)を適用し、それぞれ一度評価する。\
+[可変長parameter](./declarations.md#可変長parameter)の引数は、固定argumentに続く記述に応じて次の表で定めた`[]T`値を渡す。
+
+| 末尾のargument | 渡すslice値 |
+| --- | --- |
+| 省略 | `[]T`のzero value |
+| 個別の値が1個以上 | 評価済みの値をsource順に、新しいbacking storageへ[populated slice literal](./types.md#slice)と同じ規則で格納したslice |
+| `s...` | `s`のbase、開始要素index、length、capacityを保つview。同じbacking storageを共有する |
+
+個別の値を格納する場合の範囲検査、storageの生存と確保失敗は[Slice view](#slice-viewとappend)と[メモリ管理](./execution.md#メモリ管理)の規則に従う。
 
 Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targets/kagura-v1/abi.md) に従う。
 

@@ -23,7 +23,7 @@ identifierの同一性はsourceの符号位置列で決まり、公開判定は�
 
 ```text
 package import const var type func struct interface return defer
-break continue if else for true false nil as unsafe
+break continue if else for switch case default fallthrough true false nil as unsafe
 ```
 
 `operator`、`trap`、`len`、`role`は文脈により構文またはbuiltinを表すidentifierであり、bindingの成立条件は[scope規則](./names-and-scopes.md)に従う。\
@@ -90,7 +90,7 @@ import pathとtrap reasonではdecode結果がUTF-8であることを追加の�
 <!-- ond-spec-id: syntax/semicolons-and-line-breaking -->
 
 各章のEBNFはsemicolonを明示したtoken列を記述する。\
-sourceの改行またはEOFで、最後のtokenがidentifier、integer/float/string literal、`true`、`false`、`nil`、`break`、`continue`、`return`、`++`、`--`、`)`、`]`、`}`なら、その直後にsemicolonを挿入する。\
+sourceの改行またはEOFで、最後のtokenがidentifier、integer/float/string literal、`true`、`false`、`nil`、`break`、`continue`、`fallthrough`、`return`、`++`、`--`、`)`、`]`、`}`なら、その直後にsemicolonを挿入する。\
 closing `)`または`}`直前のsemicolonは省略できる。\
 行を継続するときはsemicolon挿入条件を満たさない位置で改行する。
 

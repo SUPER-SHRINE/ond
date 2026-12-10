@@ -9,7 +9,7 @@ pub mod link;
 pub mod object;
 pub use ond_interface as interface;
 
-pub const REVISION: u32 = 13;
+pub const REVISION: u32 = 14;
 pub const TARGET: &str = "kagura-v1";
 pub const ABI: &str = "ond-kagura-v4";
 

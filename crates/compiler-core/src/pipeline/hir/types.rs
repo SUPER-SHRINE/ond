@@ -246,6 +246,7 @@ pub(super) fn resolve_signature(
         .collect();
     valid.then_some(hir::Signature {
         parameters,
+        variadic: signature.variadic,
         returns,
         span: signature.span,
     })
@@ -675,6 +676,7 @@ fn resolve_type_signature(
 ) -> Option<crate::semantic::FunctionType> {
     let mut resolve = |ty| resolve_type(package, ty, universe, types, true, visiting, diagnostics);
     Some(crate::semantic::FunctionType {
+        variadic: signature.variadic,
         parameters: signature
             .params
             .iter()

@@ -23,6 +23,7 @@ mod memory;
 mod slices;
 mod statements;
 mod strings;
+mod switch;
 mod values;
 
 pub(super) fn lower_typed_body(

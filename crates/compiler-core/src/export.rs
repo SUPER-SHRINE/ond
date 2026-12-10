@@ -38,6 +38,7 @@ pub(crate) fn package_and_type_ids(
                 let signature = writer.signature(
                     item.signature.parameters.iter().map(|p| p.ty),
                     item.signature.returns.iter().copied(),
+                    item.signature.variadic,
                 )?;
                 exports.insert(item.name.clone(), Export::Function(signature));
             }
@@ -88,6 +89,7 @@ pub(crate) fn package_and_type_ids(
                     .skip(1)
                     .map(|parameter| parameter.ty),
                 item.signature.returns.iter().copied(),
+                item.signature.variadic,
             )?;
             let owner = writer.types[local as usize]
                 .name
@@ -130,10 +132,12 @@ impl Writer<'_> {
         &mut self,
         parameters: impl Iterator<Item = TypeId>,
         returns: impl Iterator<Item = TypeId>,
+        variadic: bool,
     ) -> Result<Signature, String> {
         Ok(Signature {
             parameters: parameters.map(|ty| self.ty(ty)).collect::<Result<_, _>>()?,
             returns: returns.map(|ty| self.ty(ty)).collect::<Result<_, _>>()?,
+            variadic,
         })
     }
     fn ty(&mut self, id: TypeId) -> Result<u32, String> {
@@ -178,9 +182,11 @@ impl Writer<'_> {
                 element: self.ty(element)?,
             },
             TypeKind::Defined { underlying } => Kind::Defined(self.ty(underlying)?),
-            TypeKind::Function(s) => {
-                Kind::Function(self.signature(s.parameters.into_iter(), s.returns.into_iter())?)
-            }
+            TypeKind::Function(s) => Kind::Function(self.signature(
+                s.parameters.into_iter(),
+                s.returns.into_iter(),
+                s.variadic,
+            )?),
             TypeKind::Struct(s) => {
                 let mut fields = Vec::new();
                 for field in s.fields {
@@ -214,6 +220,7 @@ impl Writer<'_> {
                             signature: self.signature(
                                 method.signature.parameters.into_iter(),
                                 method.signature.returns.into_iter(),
+                                method.signature.variadic,
                             )?,
                         })
                     })

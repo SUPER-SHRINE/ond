@@ -168,6 +168,7 @@ pub(super) fn collect(
                     })
                     .flatten();
                     let signature = FunctionType {
+                        variadic: function.signature.variadic,
                         parameters: function
                             .signature
                             .parameters
@@ -410,7 +411,8 @@ impl Collected {
                     signature(
                         project,
                         &function.signature.parameters,
-                        &function.signature.returns
+                        &function.signature.returns,
+                        function.signature.variadic,
                     )?
                 ));
             }
@@ -477,6 +479,7 @@ impl Collected {
                                 project,
                                 &function.signature.parameters,
                                 &function.signature.returns,
+                                function.signature.variadic,
                             )?;
                             let owner =
                                 if name.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
@@ -559,7 +562,8 @@ impl Collected {
                                 .returns
                                 .iter()
                                 .map(|id| ids[*id as usize])
-                                .collect::<Vec<_>>()
+                                .collect::<Vec<_>>(),
+                            function.variadic,
                         )?
                     ),
                     Export::Constant(value) => {

@@ -388,6 +388,10 @@ fn find_declared_name_in_block(block: &ast::Block, offset: usize) -> Option<&ast
                         .as_deref()
                         .and_then(|branch| find_declared_name_in_stmt(branch, offset))
                 }),
+            ast::Stmt::Switch(stmt) => stmt
+                .clauses
+                .iter()
+                .find_map(|clause| find_declared_name_in_block(&clause.body, offset)),
             ast::Stmt::For(statement) => {
                 let header = match &statement.kind {
                     ast::ForKind::ThreeClause { init, post, .. } => init
@@ -457,6 +461,9 @@ fn find_short_in_block<'a>(
                     .as_deref()
                     .and_then(|stmt| find_short_in_stmt(stmt, function, offset, scope_depth + 1))
             }),
+        ast::Stmt::Switch(stmt) => stmt.clauses.iter().find_map(|clause| {
+            find_short_in_block(&clause.body, function, offset, scope_depth + 1)
+        }),
         ast::Stmt::For(stmt) => {
             let header = if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 init.as_deref()
@@ -793,6 +800,15 @@ fn find_in_stmt<'a>(
                     .as_deref()
                     .and_then(|stmt| find_in_stmt(stmt, offset, function))
             }),
+        ast::Stmt::Switch(stmt) => find_in_expr(&stmt.subject, offset, context).or_else(|| {
+            stmt.clauses.iter().find_map(|clause| {
+                clause
+                    .labels
+                    .iter()
+                    .find_map(|label| find_in_expr(label, offset, context))
+                    .or_else(|| find_in_block(&clause.body, offset, function))
+            })
+        }),
         ast::Stmt::For(stmt) => {
             let header = match &stmt.kind {
                 ast::ForKind::Infinite => None,
@@ -816,7 +832,10 @@ fn find_in_stmt<'a>(
             };
             header.or_else(|| find_in_block(&stmt.body, offset, function))
         }
-        ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => None,
+        ast::Stmt::Break(_)
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
+        | ast::Stmt::Trap { .. } => None,
     }
 }
 
@@ -1336,6 +1355,11 @@ fn collect_visible_in_current_stmt(
                 }
             }
         }
+        ast::Stmt::Switch(stmt) => {
+            if let Some(body) = crate::util::switch_body_at(stmt, offset) {
+                collect_visible_in_block(body, offset, scope_depth + 1, locals);
+            }
+        }
         ast::Stmt::For(stmt) => {
             if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 if let Some(init) = init.as_deref() {
@@ -1560,9 +1584,10 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Return(stmt) => stmt.span,
         ast::Stmt::Defer(stmt) => stmt.span,
         ast::Stmt::Trap { span, .. } => *span,
-        ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
+        ast::Stmt::Break(span) | ast::Stmt::Continue(span) | ast::Stmt::Fallthrough(span) => *span,
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
+        ast::Stmt::Switch(stmt) => stmt.span,
     }
 }

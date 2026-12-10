@@ -154,6 +154,7 @@ fn lower_body_using(
     variant: LoweringVariant,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
     let signature = mir::FunctionType {
+        variadic: false,
         parameters: f
             .parameters
             .iter()

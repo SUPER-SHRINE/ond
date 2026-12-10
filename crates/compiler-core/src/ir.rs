@@ -118,6 +118,7 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct Signature {
         pub params: Vec<Field>,
+        pub variadic: bool,
         pub results: Vec<Type>,
         pub span: Span,
     }
@@ -126,6 +127,7 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct TypeSignature {
         pub params: Vec<TypeParameter>,
+        pub variadic: bool,
         pub results: Vec<Type>,
         pub span: Span,
     }
@@ -168,6 +170,22 @@ pub mod ast {
         Block(Block),
         If(IfStmt),
         For(ForStmt),
+        Switch(SwitchStmt),
+        Fallthrough(Span),
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct SwitchStmt {
+        pub subject: Expr,
+        pub clauses: Vec<SwitchClause>,
+        pub span: Span,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct SwitchClause {
+        /// An empty label list denotes `default`.
+        pub labels: Vec<Expr>,
+        pub body: Block,
     }
 
     #[derive(Debug, Clone)]
@@ -588,6 +606,7 @@ pub mod hir {
     #[derive(Debug, Clone)]
     pub struct Signature {
         pub parameters: Vec<Parameter>,
+        pub variadic: bool,
         pub returns: Vec<TypeId>,
         pub span: crate::source::Span,
     }
@@ -595,6 +614,7 @@ pub mod hir {
     impl Signature {
         pub fn function_type(&self) -> FunctionType {
             FunctionType {
+                variadic: self.variadic,
                 parameters: self
                     .parameters
                     .iter()
@@ -697,8 +717,20 @@ pub mod hir {
             post: Block,
             span: Span,
         },
+        Switch {
+            subject: Expr,
+            clauses: Vec<SwitchClause>,
+            span: Span,
+        },
         Break(Span),
         Continue(Span),
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct SwitchClause {
+        pub labels: Vec<Expr>,
+        pub body: Block,
+        pub fallthrough: Option<Span>,
     }
 
     #[derive(Debug, Clone)]

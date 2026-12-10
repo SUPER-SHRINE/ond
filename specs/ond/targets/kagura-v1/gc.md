@@ -1,7 +1,7 @@
 # Kagura v1のGC
 <!-- ond-spec-id: targets/kagura-v1/gc -->
 
-本書はtarget `kagura-v1`、ABI `ond-kagura-v4`、[成果物Contract revision 13](../../artifacts.md#版識別と互換条件)のmanaged storageとGC metadataを定義する。\
+本書はtarget `kagura-v1`、ABI `ond-kagura-v4`、[成果物Contract revision 14](../../artifacts.md#版識別と互換条件)のmanaged storageとGC metadataを定義する。\
 確保の結果と参照先の生存期間は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)に従う。
 
 ## 回収とsafepoint

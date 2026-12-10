@@ -7,7 +7,7 @@ use crate::{
     diagnostic::Diagnostics,
     ir::{ast, hir},
     project::PackageId,
-    semantic::{TypeId, TypeKind},
+    semantic::{FunctionType, TypeId, TypeKind},
     source::Span,
 };
 
@@ -310,37 +310,14 @@ impl BodyLowerer<'_> {
         let Some(TypeKind::Function(signature)) = self.types.underlying_kind(callee.ty) else {
             return self.fail(callee.span, "called expression is not a function");
         };
-        let signature = signature.clone();
-        if args.len() != signature.parameters.len() {
-            return self.fail(
-                *span,
-                format!(
-                    "function expects {} arguments, found {}",
-                    signature.parameters.len(),
-                    args.len()
-                ),
-            );
-        }
-        let mut arguments = Vec::new();
-        for (index, (argument, ty)) in args.iter().zip(&signature.parameters).enumerate() {
-            let Some(value) = self.lower_value(argument, Some(*ty)) else {
-                if let Some(diagnostic) = &mut self.failure {
-                    diagnostic.message = format!(
-                        "argument {} type mismatch or invalid expression: {}",
-                        index + 1,
-                        diagnostic.message
-                    );
-                }
-                return None;
-            };
-            arguments.push(value);
-        }
-        Some(hir::Call {
-            callee: Box::new(callee),
-            signature,
-            arguments,
-            span: *span,
-        })
+        self.build_call(
+            callee,
+            signature.clone(),
+            Vec::new(),
+            args,
+            *span,
+            "function",
+        )
     }
 
     fn path_starts_with_value(&self, path: &ast::Path) -> bool {
@@ -397,7 +374,14 @@ impl BodyLowerer<'_> {
                 ty: self.types.function(abi_signature, span),
                 span,
             };
-            return Some(self.build_method_call(callee, method.signature, Vec::new(), args, span));
+            return Some(self.build_call(
+                callee,
+                method.signature,
+                Vec::new(),
+                args,
+                span,
+                "method",
+            ));
         }
 
         let rooted_pointer = matches!(self.types.kind(receiver.ty), Some(TypeKind::Pointer(_)));
@@ -487,29 +471,32 @@ impl BodyLowerer<'_> {
             ty: self.types.function(signature.clone(), span),
             span,
         };
-        Some(self.build_method_call(callee, signature, vec![receiver], args, span))
+        Some(self.build_call(callee, signature, vec![receiver], args, span, "method"))
     }
 
-    fn build_method_call(
+    fn build_call(
         &mut self,
         callee: hir::Expr,
-        signature: crate::semantic::FunctionType,
+        signature: FunctionType,
         mut arguments: Vec<hir::Expr>,
         args: &[ast::Expr],
         span: Span,
+        kind: &str,
     ) -> Option<hir::Call> {
         let expected = &signature.parameters[arguments.len()..];
-        if args.len() != expected.len() {
+        let fixed_count = expected.len() - usize::from(signature.variadic);
+        if args.len() < fixed_count || (!signature.variadic && args.len() != fixed_count) {
+            let at_least = if signature.variadic { "at least " } else { "" };
             return self.fail(
                 span,
                 format!(
-                    "method expects {} arguments, found {}",
-                    expected.len(),
+                    "{kind} expects {at_least}{fixed_count} arguments, found {}",
                     args.len()
                 ),
             );
         }
-        for (index, (argument, parameter)) in args.iter().zip(expected).enumerate() {
+        let (fixed, tail) = args.split_at(fixed_count);
+        for (index, (argument, parameter)) in fixed.iter().zip(expected).enumerate() {
             let Some(value) = self.lower_value(argument, Some(*parameter)) else {
                 if let Some(diagnostic) = &mut self.failure {
                     diagnostic.message = format!(
@@ -521,6 +508,44 @@ impl BodyLowerer<'_> {
                 return None;
             };
             arguments.push(value);
+        }
+        if signature.variadic {
+            let ty = expected[fixed_count];
+            let element = self.slice_element(ty, span)?;
+            let packed = if let [ast::Expr::Spread(value, _)] = tail {
+                let value = self.lower_value(value, None)?;
+                if self.slice_element(value.ty, value.span)? != element {
+                    return self.fail(
+                        value.span,
+                        "variadic spread requires identical slice element types",
+                    );
+                }
+                if value.ty == ty {
+                    value
+                } else {
+                    let span = value.span;
+                    hir::Expr {
+                        kind: hir::ExprKind::Cast {
+                            value: Box::new(value),
+                        },
+                        ty,
+                        span,
+                    }
+                }
+            } else {
+                if let Some(spread) = tail.iter().find(|arg| matches!(arg, ast::Expr::Spread(..))) {
+                    return self.fail(
+                        spread.span(),
+                        "variadic arguments require elements or one final spread",
+                    );
+                }
+                let values = tail
+                    .iter()
+                    .map(|value| self.lower_value(value, Some(element)))
+                    .collect::<Option<_>>()?;
+                self.pack_slice(ty, element, values, span)?
+            };
+            arguments.push(packed);
         }
         Some(hir::Call {
             callee: Box::new(callee),

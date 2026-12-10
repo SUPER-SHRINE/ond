@@ -70,7 +70,7 @@ func split(ptr: *u8, length: i32) -> (*u8, i32) {
 - `return` の値の個数と型は関数宣言に一致しなければならない
 - 複数の戻り値は同数の左辺へ宣言または代入できる
 
-関数型は parameter 型と戻り値型を含む。
+関数型はparameter型列、戻り値型列、および可変長parameterの有無を含む。
 
 ```ond
 var callback: func(i32) -> i32 = update
@@ -84,6 +84,15 @@ var namedCallback: func(value: i32) -> i32 = update
   - 上記の `callback` と `namedCallback` は同じ型である
 - 戻り値がない型は arrow を省略し、複数戻り値は `-> (R1, R2)` と書く
 - assignment と引数渡しでは signature が完全に一致しなければならない
+
+### 可変長parameter
+<!-- ond-spec-id: functions/variadic-parameters -->
+
+名前付き関数、method、[関数literal](./expressions.md#関数リテラル)は、末尾のparameterを`values: ...T`として宣言できる。\
+関数型と[interfaceのmethod要件](./types.md#interface)では、対応するparameterを`...T`または`values: ...T`と書く。\
+このparameterがあるsignatureを可変長とし、その末尾のparameter型と本体でのbindingの型を`[]T`とする。\
+先行するparameterは固定parameterとし、可変長parameterを持たないsignatureではすべてのparameterが固定となる。\
+各callの引数は[静的引数検査](./static-checking.md#関数呼出し)に従い、末尾の値は[実行時の受渡し規則](./runtime-behavior.md#関数呼出し)で構成する。
 
 ## 構文と静的条件の対応
 <!-- ond-spec-id: syntax/grammar-notes -->

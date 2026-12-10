@@ -8,11 +8,20 @@ impl BodyLowerer<'_> {
         block: &ast::Block,
         returns: &[crate::semantic::TypeId],
     ) -> Option<hir::Block> {
+        self.scoped_statements(&block.statements, block.span, returns)
+    }
+
+    pub(super) fn scoped_statements(
+        &mut self,
+        statements: &[ast::Stmt],
+        span: crate::source::Span,
+        returns: &[crate::semantic::TypeId],
+    ) -> Option<hir::Block> {
         let names = self.names.clone();
         let constants = self.constants.clone();
         let poisoned_names = self.poisoned_names.clone();
         let scope = std::mem::take(&mut self.scope_names);
-        let result = self.lower_block(block, returns);
+        let result = self.lower_statements(statements, span, returns);
         self.names = names;
         self.constants = constants;
         self.poisoned_names = poisoned_names;
@@ -37,8 +46,17 @@ impl BodyLowerer<'_> {
         block: &ast::Block,
         returns: &[crate::semantic::TypeId],
     ) -> Option<hir::Block> {
+        self.lower_statements(&block.statements, block.span, returns)
+    }
+
+    fn lower_statements(
+        &mut self,
+        source: &[ast::Stmt],
+        span: crate::source::Span,
+        returns: &[crate::semantic::TypeId],
+    ) -> Option<hir::Block> {
         let mut statements = Vec::new();
-        for statement in &block.statements {
+        for statement in source {
             let names = self.names.clone();
             let constants = self.constants.clone();
             let scope_names = self.scope_names.clone();
@@ -509,6 +527,13 @@ impl BodyLowerer<'_> {
                     ast::Stmt::Break(span) | ast::Stmt::Continue(span) => {
                         return self.fail(*span, "break/continue requires an enclosing loop");
                     }
+                    ast::Stmt::Switch(stmt) => statements.push(self.lower_switch(stmt, returns)?),
+                    ast::Stmt::Fallthrough(span) => {
+                        return self.fail(
+                            *span,
+                            "fallthrough must be the final statement of a non-final switch clause",
+                        );
+                    }
                 }
                 Some(())
             })();
@@ -531,10 +556,7 @@ impl BodyLowerer<'_> {
                 poison_declared_names(statement, &mut self.poisoned_names);
             }
         }
-        Some(hir::Block {
-            statements,
-            span: block.span,
-        })
+        Some(hir::Block { statements, span })
     }
 }
 
@@ -574,5 +596,7 @@ fn statement_span(statement: &ast::Stmt) -> crate::source::Span {
         ast::Stmt::Block(statement) | ast::Stmt::Unsafe(statement) => statement.span,
         ast::Stmt::If(statement) => statement.span,
         ast::Stmt::For(statement) => statement.span,
+        ast::Stmt::Switch(statement) => statement.span,
+        ast::Stmt::Fallthrough(span) => *span,
     }
 }

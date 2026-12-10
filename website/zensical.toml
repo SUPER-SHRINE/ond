@@ -89,6 +89,7 @@ nav = [
       ] },
       { "制御フロー" = [
         { "if" = "docs/manual/language-tour/control-flow/if.md" },
+        { "switch" = "docs/manual/language-tour/control-flow/switch.md" },
         { "for" = "docs/manual/language-tour/control-flow/for.md" },
         { "break" = "docs/manual/language-tour/control-flow/break.md" },
         { "continue" = "docs/manual/language-tour/control-flow/continue.md" },
@@ -233,6 +234,7 @@ nav = [
       "specs/ond/conformance/cases/static-diagnostics.md",
       "specs/ond/conformance/cases/static-evaluation.md",
       "specs/ond/conformance/cases/static-flow.md",
+      "specs/ond/conformance/cases/variadic-and-switch.md",
       "specs/ond/conformance/cases/static-name-duplicates.md",
       "specs/ond/conformance/cases/static-names.md",
       "specs/ond/conformance/cases/static-precedence.md",

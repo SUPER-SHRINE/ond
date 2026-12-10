@@ -84,6 +84,7 @@ fn adapter(
             })
             .collect(),
         returns: method.signature.returns.clone(),
+        variadic: method.signature.variadic,
         span,
     };
     let locals = signature

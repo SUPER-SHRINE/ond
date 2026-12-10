@@ -3,6 +3,7 @@ mod closures;
 mod composition;
 mod inline_asm;
 mod memory;
+mod switch;
 use crate::{
     FrontendError,
     ir::{ast, hir},
@@ -657,6 +658,13 @@ impl FunctionBuilder<'_> {
                 }
                 hir::Stmt::Continue(span) => {
                     self.jump(self.loops.last()?.1, *span);
+                }
+                hir::Stmt::Switch {
+                    subject,
+                    clauses,
+                    span,
+                } => {
+                    self.lower_switch(subject, clauses, *span)?;
                 }
             }
         }

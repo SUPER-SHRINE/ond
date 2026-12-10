@@ -722,7 +722,10 @@ impl BodyLowerer<'_> {
                 return self.constant_use(value, expected, *span);
             }
             ast::Expr::Spread(_, span) => {
-                return self.fail(*span, "spread requires append(slice, other...)");
+                return self.fail(
+                    *span,
+                    "spread requires a variadic argument or append(slice, other...)",
+                );
             }
             ast::Expr::Composite { ty, elements, span } => {
                 let value = self.lower_composite(ty, elements, *span)?;

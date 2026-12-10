@@ -71,7 +71,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 公開fieldの名前はpackageに依存しない
 - 配列型は長さと要素型、slice型は要素型、managed reference型とraw pointer型はそれぞれ同じconstructorを用い、かつ参照先の型が一致する場合に同一となる
   - 推論長配列も長さ確定後は同じ規則を使う
-- 関数型の同一性はparameter型の列と戻り値型の列により定まる
+- 関数型はparameter型の列、戻り値型の列、[可変長parameter](./declarations.md#可変長parameter)の有無がすべて一致するときに同一となる
 - 無名のinterface型の同一性は[interfaceのmethod集合](#interface)のkeyと対応するsignatureで定まる
 - 要素型・field型・参照先型・parameter型・戻り値型の比較では、defined typeの区別を維持する
   - 比較する各構成型に宣言固有identityを適用する
@@ -292,7 +292,7 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 
 interface型は1個以上のmethod要件を持つ。\
 各method要件のkeyはmethod名と、名前が非公開の場合はその宣言の論理package pathで構成する。\
-signatureはreceiverを含まないparameter型の列と戻り値型の列とし、同一性は[型同一性](#型同一性)に従う。\
+signatureはreceiverを含まないparameter型の列、戻り値型の列、可変長parameterの有無で構成し、同一性は[型同一性](#型同一性)に従う。\
 呼出し側から選択できるmethod要件には[methodの可視性](#method)を適用する。
 
 interfaceのmethod集合は、直接書いたmethod要件と、構成するinterfaceのmethod集合の和集合とする。\
@@ -306,8 +306,8 @@ interface値をoperandに取る比較は、片方をinterface型の式、もう�
 `==`はinterface値がnilのときにtrue、`!=`はその反転を返す。
 
 interface selectorは呼出しのcalleeとして使い、指定したmethod要件のsignatureを引数と戻り値に適用する。\
-receiverと引数は[関数呼出しの評価順](./runtime-behavior.md#式の評価)で一度ずつ評価する。\
-引数の評価を終えた時点で、先に評価したreceiverがnilならtrapで停止する。\
+receiverと引数には[関数呼出しの評価順と受渡し](./runtime-behavior.md#関数呼出し)を適用する。\
+引数の準備を終えた時点で、先に評価したreceiverがnilならtrapで停止する。\
 それ以外はreceiverのstorageから選択された実装を呼び出す。
 
 ### Concrete型のmethod集合
