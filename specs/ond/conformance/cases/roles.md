@@ -2,7 +2,7 @@
 <!-- ond-spec-id: conformance/cases/roles -->
 
 要件は`ROLE-01`〜`ROLE-10`とし、各節で対応する規範と観測操作を指定する。\
-適用版はOnd Language v1、Contract revision 8、target kagura-v1、ABI ond-kagura-v2である。\
+適用版はOnd Language v1、Contract revision 9、target kagura-v1、ABI ond-kagura-v2である。\
 各行は独立したprojectで、既存cacheと依存projectは、そのcaseが指定する場合だけ置く。\
 入力はUTF-8、LF区切り、末尾LFありとし、`<br>`はLF、HTML entityは元の文字へ復号する。\
 特記しないcompile操作はproject rootで`ond compile .`を実行し、成功はexit 0、source/config入力の失敗はexit 1と原因診断を比較する。\
@@ -206,7 +206,8 @@ Coreの各caseは既定manifestを使い、`package main`、次表の入力、`f
 | ROLE-04.overlap-name | <code>role Debug {func f(){}}; role Debug, Development {func f(){}}</code> | reject、実効対象集合の交差 |
 | ROLE-04.no-binding-union | <code>role Debug {func f(){}}; role Development {func f(){}}; role Debug, Development {func call(){f()}}</code> | reject、異なるfを合成できない |
 | ROLE-04.inherited-body | <code>role Debug {func only(){ };func call(){only()}}</code> | accept、call本体はDebug文脈 |
-| ROLE-04.definition-context | <code>role Debug {func only(){}}; func generic[T](v:T){only()}; role Debug {func call(){generic[i32](1)}}</code> | reject、generic定義は通常文脈 |
+| ROLE-04.definition-context | <code>role Debug {func only(){}}; func ordinary(v:i32){only()}; role Debug {func call(){ordinary(1)}}</code> | reject、ordinaryの定義は通常文脈 |
+| ROLE-04.definition-context.unused-function | <code>role Debug {func only(){}}; func unused(value:i32){only()}</code> | reject、未使用のunusedの本体を通常文脈で検査し、onlyが未解決 |
 | ROLE-04.local-hidden | <code>func f(){role Debug {var x:i32=1}; x=2}</code> | reject、xのblock外参照 |
 | ROLE-04.local-shadow | <code>func f(){var x:i32=1; role Debug {var x:i32=2; x=3}; x=4}</code> | accept、内外のxは別binding |
 | ROLE-04.common-no-override | <code>func f(){}; role Debug {func f(){}}</code> | reject、Debugでも共通宣言fが存在し、追加宣言は上書きできない |
@@ -256,14 +257,14 @@ game/main.ond全文:
 package main
 import "library"
 var Result: i32
-func main(){ Result = library.Value[i32](7) }
+func main(){ Result = library.Value(7) }
 ```
 
 library/lib.ond全文:
 
 ```ond
 package library
-func Value[T](x:T) -> i32 {
+func Value(x:i32) -> i32 {
     role Internal { return 11 }
     return 22
 }
@@ -273,9 +274,9 @@ func Value[T](x:T) -> i32 {
 
 | Case ID | 操作・入力差分 | 期待結果 |
 | --- | --- | --- |
-| ROLE-02.dependency-primary | gameを`--role Debug`でcompile | accept、Result=22、libraryはrole未指定の構成、generic本体のInternal blockは非選択 |
+| ROLE-02.dependency-primary | gameを`--role Debug`でcompile | accept、Result=22、libraryはrole未指定の構成、Valueの本体のInternal blockは非選択 |
 | ROLE-02.dependency-independent | gameの指定をReleaseに変更 | accept、Result=22、libraryはrole未指定の構成を維持 |
-| ROLE-02.dependency-added-role | gameのproject tableへfinal=true、support entryへrole="Internal"を追加しgameをDebugでcompile | accept、Result=11、libraryの選択Internal、generic本体のInternal blockを選択 |
+| ROLE-02.dependency-added-role | gameのproject tableへfinal=true、support entryへrole="Internal"を追加しgameをDebugでcompile | accept、Result=11、libraryの選択Internal、Valueの本体のInternal blockを選択 |
 | ROLE-02.library-option | libraryで`ond compile . --role Public` | exit 2、libraryへの指定 |
 
 ## Hashとcacheの失効
@@ -290,7 +291,7 @@ cache操作では同じcompilerを用い、各行の最初はcacheなしでcompi
 | ROLE-07.selected-hash | 同じsourceをrole未指定・Debug・Releaseの3構成でcompile | generationが等しくてもroles.selectedがnull・Debug・Releaseと異なるため、各構成のPackageBuildInput bytesとpackage build_idが異なる |
 | ROLE-07.role-input | DebugのPackageBuildInputをcanonical化 | roles fieldは`{"names":["Debug","Development","Release"],"selected":"Debug"}`、他のfieldは公開入力規則から構成 |
 | ROLE-07.primary-input | 指定なしのPackageBuildInputをcanonical化 | roles fieldは`{"names":["Debug","Development","Release"],"selected":null}` |
-| ROLE-07.unconfigured-hash | [HASH-01.package-empty](./package-hash.md#hash-01package-empty)を実行 | roles fieldを省略し、既定の完全入力540 bytesと指定SHA-256を維持 |
+| ROLE-07.unconfigured-hash | [HASH-01.package-empty](./package-hash.md#hash-01package-empty)を実行 | roles fieldを省略し、既定の完全入力525 bytesと指定SHA-256を維持 |
 | ROLE-07.dependency-role-reset | 前節のdependency-added-roleでwarm後、gameのsupport.roleを削除 | 依存をrole未指定の構成へ戻し、本体解析とbuild_idを失効させ、Resultは11から22へ変化 |
 | ROLE-07.configuration | 既定入力をwarm後、namesへShippingを追加 | 役割宣言集合を含む入力と索引を再計算し、以前の一致を前提にfrontendを省略しない |
 | ROLE-07.raw-source | Releaseでcompileし、非選択のDebug role blockの空白だけを編集 | SourceHashは原文全bytesの変更を反映し、変化前のhashを再利用しない |
@@ -326,7 +327,7 @@ runner/main.ond全文:
 package main
 import "child"
 var Result: i32
-func main() { Result = child.Value[i32](7) }
+func main() { Result = child.Value(7) }
 ```
 
 child/ond.toml全文:
@@ -342,7 +343,7 @@ child/lib.ond全文:
 
 ```ond
 package child
-func Value[T](x:T) -> i32 {
+func Value(x:i32) -> i32 {
     role Inspect { return helper() }
     return 10
 }
@@ -377,7 +378,7 @@ ROLE-09.roleless-targetとroleless-defaultのchild/lib.ond全文:
 
 ```ond
 package child
-func Value[T](x:T) -> i32 { return 10 }
+func Value(x:i32) -> i32 { return 10 }
 ```
 
 ROLE-09.unimported-edgeのrunner/main.ond全文:
@@ -439,7 +440,7 @@ package main
 import "child"
 import "runner/local"
 var Result: i32
-func main() { Result = child.Value[i32](7) + local.Read() }
+func main() { Result = child.Value(7) + local.Read() }
 ```
 
 期待はaccept、childの選択Inspect、main実行後のResult=25である。
@@ -469,7 +470,7 @@ package main
 import "child"
 import "bridge"
 var Result: i32
-func main() { Result = child.Value[i32](7) + bridge.Read() }
+func main() { Result = child.Value(7) + bridge.Read() }
 ```
 
 bridge/ond.toml全文:
@@ -486,7 +487,7 @@ bridge/lib.ond全文:
 ```ond
 package bridge
 import "child"
-func Read() -> i32 { return child.Value[i32](1) }
+func Read() -> i32 { return child.Value(1) }
 ```
 
 | Case ID | 入力差分 | 期待結果 |
@@ -543,7 +544,7 @@ other/lib.ond全文:
 ```ond
 package other
 import "child"
-func Read() -> i32 { return child.Value[i32](2) }
+func Read() -> i32 { return child.Value(2) }
 ```
 
 期待はaccept、runner --left→ bridge --leaf→ childとrunner --right→ other --leaf→ childがともにrole未指定の構成となり、main実行後Result=20を得る。
@@ -558,7 +559,7 @@ LSPではrunner/main.ondの`child.Value`のdot直後をカーソル位置とし�
 
 | Case ID | 操作列 | 期待結果 |
 | --- | --- | --- |
-| ROLE-09.selected-api | 変更なしでcompile、main実行、LSP補完 | accept、childはInspect、Result=20、共通候補ValueとCommonApiに加えInspectApiを含む、Valueの具体化はInspect blockでhelperを解決 |
+| ROLE-09.selected-api | 変更なしでcompile、main実行、LSP補完 | accept、childはInspect、Result=20、共通候補ValueとCommonApiに加えInspectApiを含む、Valueの本体はInspect blockでhelperを解決 |
 | ROLE-07.dependency-selected-input | 上のcompileでchildのPackageBuildInputをcanonical化 | rolesは`{"names":["Inspect"],"selected":"Inspect"}`、source hashは原文bytesから構成 |
 | ROLE-07.edge-role-invalidation | warm後、runnerのchild.role fieldを削除して再compile・main実行・LSP補完 | accept、childのroles.selectedはnull、Result=10、候補ValueとCommonApiを維持しInspectApiを含まない、旧role解析・診断・索引を失効させ、childと参照元のbuild_idを再計算 |
 | ROLE-07.final-invalidation | warm後、runner.finalだけfalseへ変更して再compile | exit 1、現在のchild entryに非finalのrole明示違反を診断、以前の成功成果物を保持 |

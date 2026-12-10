@@ -658,6 +658,14 @@ impl Context<'_> {
                 to,
                 behavior,
             } => {
+                if layout::aggregate(&self.p.types, *to) {
+                    return self.copy_slots(
+                        self.frame.value(*value),
+                        self.frame.value(i.results[0]),
+                        *to,
+                        i.span,
+                    );
+                }
                 self.numeric_cast(*value, *to, *behavior, i.span)?;
             }
             I::Call {

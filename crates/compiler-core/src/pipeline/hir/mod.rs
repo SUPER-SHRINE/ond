@@ -7,13 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod aggregate_layout;
 mod body;
-mod body_names;
 mod cache;
 pub use cache::SemanticCache;
 mod control_flow;
 pub(crate) mod generation;
-mod generic_functions;
-mod generic_paths;
 mod identity;
 #[cfg(test)]
 mod identity_tests;
@@ -21,13 +18,11 @@ mod operators;
 mod types;
 mod validation;
 use body::{BodyLowerer, lower_typed_body};
-use body_names::validate_generic_body_names;
 use control_flow::{block_can_complete_normally, return_diagnostics};
-use generic_functions::instantiate_generic_functions;
-use operators::{canonical_generic_operator_symbol, canonical_operator_symbol};
+use operators::canonical_operator_symbol;
 use types::{
-    TypePackage, collect_type_universe, generic_method_receiver, method_receiver_name,
-    resolve_all_defined_types, resolve_defined_type, resolve_method_signature, resolve_signature,
+    TypePackage, collect_type_universe, method_receiver_name, resolve_all_defined_types,
+    resolve_defined_type, resolve_method_signature, resolve_signature,
 };
 use validation::report_duplicate_top_level;
 
@@ -78,7 +73,6 @@ fn lower_context_with_generation(
         diagnostics.extend(early_return_diagnostics);
         return Err(FrontendError::new(diagnostics.into_vec()));
     }
-    diagnostics.extend(validate_generic_body_names(loaded, ast));
     if selected.is_some() {
         diagnostics.extend(validation::duplicate_declarations(ast));
     }
@@ -330,14 +324,6 @@ fn lower_context_with_generation(
                                 &spec.name.name,
                                 spec.name.span,
                             );
-                            let declaration = type_universe
-                                .iter()
-                                .find(|package| package.id == source_package.id)
-                                .and_then(|package| package.declarations.get(&spec.name.name))
-                                .expect("collected type declaration must be available");
-                            if !declaration.type_params.is_empty() {
-                                continue;
-                            }
                             if let Some(ty) = resolve_defined_type(
                                 source_package.id,
                                 &spec.name.name,
@@ -364,73 +350,18 @@ fn lower_context_with_generation(
                             ));
                             continue;
                         };
-                        let Some(type_declaration) = type_universe
+                        if !type_universe
                             .iter()
                             .find(|candidate| candidate.id == source_package.id)
-                            .and_then(|candidate| candidate.declarations.get(receiver_name))
-                        else {
+                            .is_some_and(|candidate| {
+                                candidate.declarations.contains_key(receiver_name)
+                            })
+                        {
                             diagnostics.push(Diagnostic::error(
                                 receiver.span,
                                 "operator receiver type must be declared in the same package",
                             ));
                             continue;
-                        };
-                        if type_declaration.type_params.is_empty() {
-                            if matches!(&receiver.ty, ast::Type::Apply { .. })
-                                || matches!(&receiver.ty, ast::Type::Pointer(inner, _) if matches!(inner.as_ref(), ast::Type::Apply { .. }))
-                            {
-                                diagnostics.push(Diagnostic::error(
-                                    receiver.span,
-                                    "non-generic operator receiver cannot have type arguments",
-                                ));
-                                continue;
-                            }
-                        } else {
-                            let Some(generic) = generic_method_receiver(receiver) else {
-                                diagnostics.push(Diagnostic::error(receiver.span, "generic operator receiver must apply fresh type parameter names to a local generic type"));
-                                continue;
-                            };
-                            if generic.parameters.len() != type_declaration.type_params.len() {
-                                diagnostics.push(Diagnostic::error(receiver.span, format!("generic operator receiver expects {} type parameters, found {}", type_declaration.type_params.len(), generic.parameters.len())));
-                                continue;
-                            }
-                            let mut names = BTreeSet::new();
-                            if generic.parameters.iter().any(|parameter| {
-                                parameter.name == "_"
-                                    || matches!(
-                                        parameter.name.as_str(),
-                                        "bool"
-                                            | "u8"
-                                            | "i8"
-                                            | "u16"
-                                            | "i16"
-                                            | "u32"
-                                            | "i32"
-                                            | "f32"
-                                            | "u64"
-                                            | "i64"
-                                            | "f64"
-                                            | "q16"
-                                            | "q32"
-                                    )
-                                    || type_universe
-                                        .iter()
-                                        .find(|candidate| candidate.id == source_package.id)
-                                        .is_some_and(|package| {
-                                            package.declarations.get(&parameter.name).is_some_and(
-                                                |declaration| {
-                                                    package.visible_from(
-                                                        declaration.span,
-                                                        parameter.span,
-                                                    )
-                                                },
-                                            )
-                                        })
-                                    || !names.insert(parameter.name.clone())
-                            }) {
-                                diagnostics.push(Diagnostic::error(receiver.span, "generic operator receiver type parameters must be fresh, distinct non-blank identifiers"));
-                                continue;
-                            }
                         }
                         let key = (
                             receiver_name.to_string(),
@@ -442,67 +373,6 @@ fn lower_context_with_generation(
                                 decl.span,
                                 "duplicate operator declaration for the same receiver and arity",
                             ));
-                            continue;
-                        }
-                        if !decl.type_params.is_empty() {
-                            let parameter_count = decl.signature.params.len();
-                            let valid_arity = match decl.name {
-                                ast::OperatorName::Add | ast::OperatorName::Sub => {
-                                    matches!(parameter_count, 1 | 2)
-                                }
-                                ast::OperatorName::Mul
-                                | ast::OperatorName::Div
-                                | ast::OperatorName::Rem
-                                | ast::OperatorName::Index => parameter_count == 2,
-                                ast::OperatorName::IndexSet => parameter_count == 3,
-                                ast::OperatorName::Len => parameter_count == 1,
-                            };
-                            if !valid_arity {
-                                diagnostics.push(Diagnostic::error(
-                                    decl.signature.span,
-                                    "operator has an invalid parameter count",
-                                ));
-                                continue;
-                            }
-                            let valid_returns = if decl.name == ast::OperatorName::IndexSet {
-                                decl.signature.results.is_empty()
-                            } else {
-                                decl.signature.results.len() == 1
-                            };
-                            if !valid_returns {
-                                diagnostics.push(Diagnostic::error(
-                                    decl.signature.span,
-                                    "operator must return exactly one value (`[]=` returns none)",
-                                ));
-                                continue;
-                            }
-                            let placeholders =
-                                vec![crate::semantic::TypeId::U8; decl.type_params.len()];
-                            let validation_source = types::substitute_signature(
-                                &decl.signature,
-                                &decl.type_params,
-                                &placeholders,
-                            );
-                            // Placeholder instances are only for declaration checks.
-                            let mut validation_types = types.clone();
-                            let Some(validation_signature) = resolve_signature(
-                                source_package.id,
-                                &validation_source,
-                                &type_universe,
-                                &mut validation_types,
-                                &mut diagnostics,
-                            ) else {
-                                continue;
-                            };
-                            if decl.name == ast::OperatorName::Len
-                                && validation_signature.returns != [crate::semantic::TypeId::U32]
-                            {
-                                diagnostics.push(Diagnostic::error(
-                                    decl.signature.span,
-                                    "operator len must return u32",
-                                ));
-                                continue;
-                            }
                             continue;
                         }
                         let Some(signature) = resolve_signature(
@@ -596,13 +466,6 @@ fn lower_context_with_generation(
                                 ));
                                 continue;
                             }
-                            if !decl.type_params.is_empty() {
-                                diagnostics.push(Diagnostic::error(
-                                    decl.name.span,
-                                    "methods cannot declare their own type parameters",
-                                ));
-                                continue;
-                            }
                             let Some((receiver_name, _)) = method_receiver_name(receiver) else {
                                 diagnostics.push(Diagnostic::error(
                                     receiver.span,
@@ -610,144 +473,31 @@ fn lower_context_with_generation(
                                 ));
                                 continue;
                             };
-                            let Some(declaration) = type_universe
+                            if !type_universe
                                 .iter()
                                 .find(|candidate| candidate.id == source_package.id)
-                                .and_then(|candidate| candidate.declarations.get(receiver_name))
-                            else {
+                                .is_some_and(|candidate| {
+                                    candidate.declarations.contains_key(receiver_name)
+                                })
+                            {
                                 diagnostics.push(Diagnostic::error(
                                     receiver.span,
                                     "method receiver type must be declared in the same package",
                                 ));
                                 continue;
-                            };
-                            let generic_receiver = if declaration.type_params.is_empty() {
-                                if generic_method_receiver(receiver).is_some() {
-                                    diagnostics.push(Diagnostic::error(
-                                        receiver.span,
-                                        "non-generic method receiver cannot have type arguments",
-                                    ));
-                                    continue;
-                                }
-                                None
-                            } else {
-                                let Some(generic) = generic_method_receiver(receiver) else {
-                                    diagnostics.push(Diagnostic::error(
-                                        receiver.span,
-                                        "generic method receiver must apply fresh type parameter names to a local generic type",
-                                    ));
-                                    continue;
-                                };
-                                if generic.name != receiver_name
-                                    || generic.parameters.len() != declaration.type_params.len()
-                                {
-                                    diagnostics.push(Diagnostic::error(
-                                        receiver.span,
-                                        format!(
-                                            "generic method receiver expects {} type parameters, found {}",
-                                            declaration.type_params.len(),
-                                            generic.parameters.len()
-                                        ),
-                                    ));
-                                    continue;
-                                }
-                                let mut names = BTreeSet::new();
-                                if let Some(parameter) =
-                                    generic.parameters.iter().find(|parameter| {
-                                        parameter.name == "_"
-                                            || matches!(
-                                                parameter.name.as_str(),
-                                                "bool"
-                                                    | "u8"
-                                                    | "i8"
-                                                    | "u16"
-                                                    | "i16"
-                                                    | "u32"
-                                                    | "i32"
-                                                    | "f32"
-                                                    | "u64"
-                                                    | "i64"
-                                                    | "f64"
-                                                    | "q16"
-                                                    | "q32"
-                                            )
-                                            || type_universe
-                                                .iter()
-                                                .find(|candidate| candidate.id == source_package.id)
-                                                .is_some_and(|package| {
-                                                    package
-                                                        .declarations
-                                                        .get(&parameter.name)
-                                                        .is_some_and(|declaration| {
-                                                            package.visible_from(
-                                                                declaration.span,
-                                                                parameter.span,
-                                                            )
-                                                        })
-                                                })
-                                            || !names.insert(parameter.name.clone())
-                                    })
-                                {
-                                    diagnostics.push(Diagnostic::error(
-                                        parameter.span,
-                                        "generic method receiver type parameters must be fresh, distinct non-blank identifiers",
-                                    ));
-                                    continue;
-                                }
-                                Some(generic)
-                            };
-                            let validation_arguments = generic_receiver.as_ref().map(|generic| {
-                                vec![crate::semantic::TypeId::U8; generic.parameters.len()]
-                            });
-                            let validation_receiver = validation_arguments.as_ref().map_or_else(
-                                || (**receiver).clone(),
-                                |arguments| {
-                                    let substitutions = generic_receiver
-                                        .as_ref()
-                                        .expect("generic receiver is present")
-                                        .parameters
-                                        .iter()
-                                        .map(|parameter| parameter.name.as_str())
-                                        .zip(arguments.iter().copied())
-                                        .collect();
-                                    ast::Field {
-                                        name: receiver.name.clone(),
-                                        ty: types::substitute_type(&receiver.ty, &substitutions),
-                                        span: receiver.span,
-                                    }
-                                },
-                            );
-                            let validation_signature_source =
-                                validation_arguments.as_ref().map_or_else(
-                                    || decl.signature.clone(),
-                                    |arguments| {
-                                        types::substitute_signature(
-                                            &decl.signature,
-                                            &generic_receiver
-                                                .as_ref()
-                                                .expect("generic receiver is present")
-                                                .parameters,
-                                            arguments,
-                                        )
-                                    },
-                                );
-                            // Keep artificial generic arguments out of the real
-                            // type table, including receiver and parameter types.
-                            let mut placeholder_types =
-                                generic_receiver.as_ref().map(|_| types.clone());
-                            let validation_types = placeholder_types.as_mut().unwrap_or(&mut types);
-                            let Some(validation_signature) = resolve_method_signature(
+                            }
+                            let Some(signature) = resolve_method_signature(
                                 source_package.id,
-                                &validation_receiver,
-                                &validation_signature_source,
+                                receiver,
+                                &decl.signature,
                                 &type_universe,
-                                validation_types,
+                                &mut types,
                                 &mut diagnostics,
                             ) else {
                                 continue;
                             };
-                            let receiver_type = validation_signature.parameters[0].ty;
-                            let receiver_base_type = match validation_types.kind(receiver_type) {
+                            let receiver_type = signature.parameters[0].ty;
+                            let receiver_base_type = match types.kind(receiver_type) {
                                 Some(crate::semantic::TypeKind::Pointer(pointee)) => *pointee,
                                 _ => receiver_type,
                             };
@@ -763,7 +513,7 @@ fn lower_context_with_generation(
                                 continue;
                             }
                             if let Some(crate::semantic::TypeKind::Struct(structure)) =
-                                validation_types.underlying_kind(receiver_base_type)
+                                types.underlying_kind(receiver_base_type)
                                 && structure
                                     .fields
                                     .iter()
@@ -786,51 +536,40 @@ fn lower_context_with_generation(
                                     format!("missing return in method `{}`", decl.name.name),
                                 ));
                             }
-                            if generic_receiver.is_some() {
-                                continue;
-                            }
-                            if let Some(signature) = resolve_method_signature(
+                            let Some((body, function_statics)) = lower_typed_body(
                                 source_package.id,
-                                receiver,
-                                &decl.signature,
+                                &signature,
+                                &decl.body,
                                 &type_universe,
                                 &mut types,
+                                &loaded.sources,
                                 &mut diagnostics,
-                            ) {
-                                let Some((body, function_statics)) = lower_typed_body(
-                                    source_package.id,
-                                    &signature,
-                                    &decl.body,
-                                    &type_universe,
-                                    &mut types,
-                                    &loaded.sources,
-                                    &mut diagnostics,
-                                ) else {
-                                    continue;
-                                };
-                                for item in function_statics {
-                                    if !statics.iter().any(|existing: &hir::Static| {
-                                        existing.symbol == item.symbol
-                                    }) {
-                                        statics.push(item);
-                                    }
+                            ) else {
+                                continue;
+                            };
+                            for item in function_statics {
+                                if !statics
+                                    .iter()
+                                    .any(|existing: &hir::Static| existing.symbol == item.symbol)
+                                {
+                                    statics.push(item);
                                 }
-                                items.push(hir::Item::Func(hir::FuncItem {
-                                    name: decl.name.name.clone(),
-                                    receiver: signature
-                                        .parameters
-                                        .first()
-                                        .map(|parameter| parameter.ty),
-                                    signature,
-                                    body,
-                                    span: decl.span,
-                                    canonical_name: canonical_method_symbol(
-                                        &package.logical_path,
-                                        receiver_name,
-                                        &decl.name.name,
-                                    ),
-                                }));
                             }
+                            items.push(hir::Item::Func(hir::FuncItem {
+                                name: decl.name.name.clone(),
+                                receiver: signature
+                                    .parameters
+                                    .first()
+                                    .map(|parameter| parameter.ty),
+                                signature,
+                                body,
+                                span: decl.span,
+                                canonical_name: canonical_method_symbol(
+                                    &package.logical_path,
+                                    receiver_name,
+                                    &decl.name.name,
+                                ),
+                            }));
                             continue;
                         }
                         if decl.name.name == "_" {
@@ -846,9 +585,6 @@ fn lower_context_with_generation(
                             &decl.name.name,
                             decl.name.span,
                         );
-                        if !decl.type_params.is_empty() {
-                            continue;
-                        }
                         if !decl.signature.results.is_empty()
                             && block_can_complete_normally(&decl.body)
                         {
@@ -935,14 +671,7 @@ fn lower_context_with_generation(
         });
     }
 
-    instantiate_generic_functions(
-        &type_universe,
-        &mut types,
-        &mut packages,
-        &loaded.sources,
-        &mut diagnostics,
-    );
-    aggregate_layout::validate(&mut types, &type_universe, &mut diagnostics);
+    aggregate_layout::validate(&mut types, &mut diagnostics);
 
     validation::validate_project(loaded, ast, selected, &packages, &symbols, &mut diagnostics);
 
@@ -974,25 +703,6 @@ fn canonical_symbol_name(package_path: &str, identifier: &str) -> String {
     }
 }
 
-pub(in crate::pipeline::hir) fn canonical_generic_symbol(
-    package_path: &str,
-    name: &str,
-    arguments: &[crate::semantic::TypeId],
-    types: &crate::semantic::TypeTable,
-    universe: &[TypePackage],
-) -> String {
-    let package = if package_path == "." {
-        "main"
-    } else {
-        package_path
-    };
-    let arguments = identity::arguments(arguments, types, universe);
-    format!(
-        "{}:{package}.\u{1f}generic.{name}.{arguments};",
-        package.len()
-    )
-}
-
 pub(super) fn canonical_method_symbol(package_path: &str, receiver: &str, method: &str) -> String {
     let package = if package_path == "." {
         "main"
@@ -1000,26 +710,6 @@ pub(super) fn canonical_method_symbol(package_path: &str, receiver: &str, method
         package_path
     };
     format!("{package}.\u{1f}method.{receiver}.{method}")
-}
-
-fn canonical_generic_method_symbol(
-    package_path: &str,
-    receiver: &str,
-    method: &str,
-    arguments: &[crate::semantic::TypeId],
-    types: &crate::semantic::TypeTable,
-    universe: &[TypePackage],
-) -> String {
-    let package = if package_path == "." {
-        "main"
-    } else {
-        package_path
-    };
-    let arguments = identity::arguments(arguments, types, universe);
-    format!(
-        "{}:{package}.\u{1f}generic_method.{receiver}.{method}.{arguments};",
-        package.len()
-    )
 }
 
 fn constant_is_string_literal(

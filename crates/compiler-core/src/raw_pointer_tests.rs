@@ -55,18 +55,21 @@ func main() {
 }
 
 #[test]
-fn raw_pointer_type_arguments_remain_types_in_calls_and_function_values() {
+fn raw_pointer_types_in_calls_and_function_values() {
     compile(
         r#"package main
-func address[T](x: u32) -> raw *T {unsafe {return x as raw *T}}
-func identity[T](x: T) -> T {return x}
+func address(x: u32) -> raw *u32 {unsafe {return x as raw *u32}}
+func identity(x: raw *u32) -> raw *u32 {return x}
+func legacyPointer(x: *raw *u32) -> *raw *u32 {return x}
+func nestedPointer(x: raw *raw *u32) -> raw *raw *u32 {return x}
+func arrayPointer(x: raw *[2]u32) -> raw *[2]u32 {return x}
 func main() {
-    var p: raw *u32 = address[u32](0)
-    var q: raw *u32 = identity[raw *u32](p)
+    var p: raw *u32 = address(0)
+    var q: raw *u32 = identity(p)
     _ = q
-    var legacy: func(*raw *u32) -> *raw *u32 = identity[*raw *u32]
-    var nested: func(raw *raw *u32) -> raw *raw *u32 = identity[raw *raw *u32]
-    var array: func(raw *[2]u32) -> raw *[2]u32 = identity[raw *[2]u32]
+    var legacy: func(*raw *u32) -> *raw *u32 = legacyPointer
+    var nested: func(raw *raw *u32) -> raw *raw *u32 = nestedPointer
+    var array: func(raw *[2]u32) -> raw *[2]u32 = arrayPointer
     _ = legacy
     _ = nested
     _ = array
@@ -75,8 +78,8 @@ func main() {
         None,
     )
     .unwrap();
-    let outside = "package main\nfunc drop[T](x: u32) {_ = x as raw *T}\nfunc main() {}\n";
-    let error = compile(outside, None).expect_err("raw cast outside unsafe in an unused generic");
+    let outside = "package main\nfunc drop(x: u32) {_ = x as raw *u32}\nfunc main() {}\n";
+    let error = compile(outside, None).expect_err("raw cast outside unsafe in an unused function");
     assert!(error.to_string().contains("requires an `unsafe` block"));
 }
 

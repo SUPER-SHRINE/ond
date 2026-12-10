@@ -1896,9 +1896,9 @@ mod tests {
     }
 
     #[test]
-    fn imported_generic_named_pointer_keeps_type_argument_package() {
+    fn imported_named_pointer_keeps_its_declaring_package() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-imported-generic-pointer-{}-{}",
+            "ond-lsp-imported-pointer-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
@@ -1906,11 +1906,11 @@ mod tests {
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         std::fs::write(
             root.join("runtime/api.ond"),
-            "package runtime\ntype P[T] *T\ntype S struct {}\nfunc (s: S) Foreign() {}\ntype Cell[T] struct { value: T }\ntype CellPointer[T] *Cell[T]\nfunc (cell: Cell[T]) Get() -> T { return cell.value }\n",
+            "package runtime\ntype P *S\ntype S struct { A: u32 }\nfunc (s: S) Foreign() {}\ntype Cell struct { value: S }\ntype CellPointer *Cell\nfunc (cell: Cell) Get() -> S { return cell.value }\n",
         )
         .unwrap();
         let path = root.join("main.ond");
-        let source = "package main\nimport \"members/runtime\"\ntype S struct {}\nfunc (s: S) Value() {}\nfunc main() { var p: runtime.P[S]; p. }\n";
+        let source = "package main\nimport \"members/runtime\"\ntype S struct { A: u32 }\nfunc (s: S) Value() {}\nfunc main() { var p: runtime.P; p. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -1923,15 +1923,15 @@ mod tests {
         let character = line.rfind('.').unwrap() as u32 + 1;
         let completions = state.completions(&uri, 4, character).unwrap();
         assert!(
-            completions.iter().any(|item| item["label"] == "Value"),
+            completions.iter().any(|item| item["label"] == "Foreign"),
             "{completions:?}"
         );
         assert!(
-            completions.iter().all(|item| item["label"] != "Foreign"),
+            completions.iter().all(|item| item["label"] != "Value"),
             "{completions:?}"
         );
 
-        let source = "package main\nimport \"members/runtime\"\ntype S struct { A: u32 }\nfunc main() { var p: runtime.CellPointer[S]; p.Get(). }\n";
+        let source = "package main\nimport \"members/runtime\"\ntype S struct { A: u32 }\nfunc main() { var p: runtime.CellPointer; p.Get(). }\n";
         state
             .change_document(
                 uri.clone(),
@@ -2117,16 +2117,16 @@ mod tests {
     }
 
     #[test]
-    fn generic_struct_completion_uses_applied_type_arguments() {
+    fn struct_completion_displays_method_and_field_types() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-struct-members-{}-{}",
+            "ond-lsp-concrete-struct-members-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"methods\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List[T] struct { item:T }\nfunc (value: List[T]) Get(index: u32) -> T { var result:T; return result }\nfunc (value: List[T]) Set(index: u32, item:T) {}\nfunc use(values: List[u16]) { values. }\n";
+        let source = "package main\ntype List struct { item:u16 }\nfunc (value: List) Get(index: u32) -> u16 { var result:u16; return result }\nfunc (value: List) Set(index: u32, item:u16) {}\nfunc use(values: List) { values. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2145,22 +2145,22 @@ mod tests {
             vec!["item", "Get", "Set"]
         );
         assert_eq!(completions[0]["detail"], "item: u16");
-        assert_eq!(completions[1]["detail"], "Get(index: u32) -> T");
-        assert_eq!(completions[2]["detail"], "Set(index: u32, item: T)");
+        assert_eq!(completions[1]["detail"], "Get(index: u32) -> u16");
+        assert_eq!(completions[2]["detail"], "Set(index: u32, item: u16)");
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn member_completion_includes_private_generic_fields_and_methods_in_same_package() {
+    fn member_completion_includes_private_fields_and_methods_in_same_package() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-private-generic-members-{}-{}",
+            "ond-lsp-private-concrete-members-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype Inner struct { hidden: u32 }\ntype Box[T] struct { Value: T; value: T }\nfunc (box: *Box[T]) Read() -> T { return box.value }\nfunc (box: *Box[T]) read() -> T { return box.value }\nfunc use(box: *Box[Inner]) { _ = box.Read(); _ = box.value.hidden }\n";
+        let valid = "package main\ntype Inner struct { hidden: u32 }\ntype Box struct { Value: Inner; value: Inner }\nfunc (box: *Box) Read() -> Inner { return box.value }\nfunc (box: *Box) read() -> Inner { return box.value }\nfunc use(box: *Box) { _ = box.Read(); _ = box.value.hidden }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2217,16 +2217,16 @@ mod tests {
     }
 
     #[test]
-    fn member_completion_infers_explicit_generic_function_result() {
+    fn member_completion_infers_function_result() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-call-result-{}-{}",
+            "ond-lsp-concrete-call-result-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype List[T] struct { length: u32; first: T }\nfunc (list: *List[T]) push(value: T) {}\nfunc NewList[T](length: u32, capacity: u32) -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[u32](1, 1); _ = l.length }\n";
+        let valid = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return new(List) }\nfunc f() { l := NewList(1, 1); _ = l.length }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2259,15 +2259,15 @@ mod tests {
     }
 
     #[test]
-    fn single_file_member_completion_infers_explicit_generic_function_result() {
+    fn single_file_member_completion_infers_function_result() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-single-file-generic-call-result-{}-{}",
+            "ond-lsp-single-file-concrete-call-result-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List[T] struct { length: u32; first: T }\nfunc (list: *List[T]) push(value: T) {}\nfunc NewList[T](length: u32, capacity: u32) -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[u32](1, 1); l. }\n";
+        let source = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return new(List) }\nfunc f() { l := NewList(1, 1); l. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2412,7 +2412,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"operators\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype Box[T] struct { Value: T; value: T }\nfunc (box: Box[T]) Read() -> T { return box.value }\noperator (left: Box[T]) + (right: Box[T]) -> Box[T] { return left }\n";
+        let valid = "package main\ntype Box struct { Value: u32; value: u32 }\nfunc (box: Box) Read() -> u32 { return box.value }\noperator (left: Box) + (right: Box) -> Box { return left }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2481,16 +2481,16 @@ mod tests {
     }
 
     #[test]
-    fn member_completion_chains_from_generic_function_results() {
+    fn member_completion_chains_from_function_results() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-result-chain-{}-{}",
+            "ond-lsp-concrete-result-chain-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"chains\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype Box[T] struct { Value: T; value: T }\nfunc (box: Box[T]) Read() -> T { return box.value }\nfunc NewBox[T]() -> Box[T] { return Box[T]{} }\nfunc f() { NewBox[u32](). }\n";
+        let source = "package main\ntype Box struct { Value: u32; value: u32 }\nfunc (box: Box) Read() -> u32 { return box.value }\nfunc NewBox() -> Box { return Box{} }\nfunc f() { NewBox(). }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2511,16 +2511,16 @@ mod tests {
     }
 
     #[test]
-    fn member_completion_chains_from_implicitly_dereferenced_generic_method_results() {
+    fn member_completion_chains_from_implicitly_dereferenced_method_results() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-method-result-chain-{}-{}",
+            "ond-lsp-concrete-method-result-chain-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"chains\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List[T] struct {}\nfunc (list: List[T]) Pop() -> T { trap \"empty\" }\ntype Num u32\nfunc (value: Num) toStr() -> *u8 { return nil }\nfunc NewList[T]() -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[Num](); l.Pop(). }\n";
+        let source = "package main\ntype List struct {}\nfunc (list: List) Pop() -> Num { trap \"empty\" }\ntype Num u32\nfunc (value: Num) toStr() -> *u8 { return nil }\nfunc NewList() -> *List { return new(List) }\nfunc f() { l := NewList(); l.Pop(). }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2605,11 +2605,11 @@ mod tests {
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         std::fs::write(
             root.join("shared/lib.ond"),
-            "package shared\ntype Inner struct { Visible: u16; hidden: u16 }\ntype Pair struct { Left: u32; Child: Inner; hidden: u32 }\ntype Box[T] struct { Visible: T; hidden: T }\nfunc NewPair() -> Pair { return Pair{} }\n",
+            "package shared\ntype Inner struct { Visible: u16; hidden: u16 }\ntype Pair struct { Left: u32; Child: Inner; hidden: u32 }\ntype Box struct { Visible: u32; hidden: u32 }\nfunc NewPair() -> Pair { return Pair{} }\n",
         )
         .unwrap();
         let path = root.join("main.ond");
-        let source = "package main\nimport \"members/shared\"\nfunc explicit(value: shared.Pair) { value.Left = 1 }\nfunc composite() { value := shared.Pair{}; value.Left = 1 }\nfunc allocated() { value := new(shared.Pair); value.Left = 1 }\nfunc factory() { value := shared.NewPair(); value.Left = 1 }\nfunc nested(value: shared.Pair) { value.Child.Visible = 1 }\nfunc generic(value: shared.Box[u32]) { value.Visible = 1 }\n";
+        let source = "package main\nimport \"members/shared\"\nfunc explicit(value: shared.Pair) { value.Left = 1 }\nfunc composite() { value := shared.Pair{}; value.Left = 1 }\nfunc allocated() { value := new(shared.Pair); value.Left = 1 }\nfunc factory() { value := shared.NewPair(); value.Left = 1 }\nfunc nested(value: shared.Pair) { value.Child.Visible = 1 }\nfunc boxValue(value: shared.Box) { value.Visible = 1 }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2642,8 +2642,8 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(labels, vec!["Visible"], "{completions:?}");
 
-        let generic = source.lines().nth(7).unwrap();
-        let character = generic.rfind('.').unwrap() as u32 + 1;
+        let box_value = source.lines().nth(7).unwrap();
+        let character = box_value.rfind('.').unwrap() as u32 + 1;
         let completions = state.completions(&uri, 7, character).unwrap();
         let labels = completions
             .iter()
@@ -2664,11 +2664,11 @@ mod tests {
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         std::fs::write(
             root.join("shared/lib.ond"),
-            "package shared\ntype Item struct { Visible: u32; hidden: u32 }\nfunc (item: Item) Read() -> u32 { return item.Visible }\nfunc (item: Item) read() -> u32 { return item.hidden }\ntype Box[T] struct { Value: T; hidden: T }\nfunc (box: *Box[T]) Get() -> T { return box.Value }\nfunc (box: *Box[T]) get() -> T { return box.hidden }\n",
+            "package shared\ntype Item struct { Visible: u32; hidden: u32 }\nfunc (item: Item) Read() -> u32 { return item.Visible }\nfunc (item: Item) read() -> u32 { return item.hidden }\ntype Box struct { Value: u32; hidden: u32 }\nfunc (box: *Box) Get() -> u32 { return box.Value }\nfunc (box: *Box) get() -> u32 { return box.hidden }\n",
         )
         .unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\nimport \"members/shared\"\nfunc plain(value: shared.Item) { _ = value.Read() }\nfunc generic(value: *shared.Box[u16]) { _ = value.Get() }\n";
+        let valid = "package main\nimport \"members/shared\"\nfunc plain(value: shared.Item) { _ = value.Read() }\nfunc boxValue(value: *shared.Box) { _ = value.Get() }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2944,7 +2944,7 @@ mod tests {
         std::fs::write(&path, baseline).unwrap();
         std::fs::write(
             root.join("collection/span/api.ond"),
-            "package span\ntype Span[T] struct { value: T }\nfunc Init[T](value: T) -> Span[T] { return Span[T]{value: value} }\nfunc New[T](value: T) -> *Span[T] { return nil }\nfunc hidden() {}\n",
+            "package span\ntype Span struct { value: u32 }\nfunc Init(value: u32) -> Span { return Span{value: value} }\nfunc New(value: u32) -> *Span { return nil }\nfunc hidden() {}\n",
         )
         .unwrap();
         std::fs::write(

@@ -1,7 +1,7 @@
 //! Source-derived generation inputs, independent of lowered instructions and storage.
-use super::types::{GenericSpecialization, TypePackage, method_receiver_name};
+use super::types::{TypePackage, method_receiver_name};
 use crate::{
-    export::identity::{nominal, quote, sequence, signature, type_expr},
+    export::identity::{nominal, quote, signature, type_expr},
     ir::{ast, hir},
     project::PackageId,
     semantic::{FunctionType, TypeId, TypeKind},
@@ -19,12 +19,11 @@ pub struct GenerationInputs {
 pub(super) struct Collector {
     pub(super) enabled: bool,
     pub(super) nodes: Vec<Node>,
-    pub(super) values: Vec<(Span, Option<String>, hir::Expr)>,
+    pub(super) values: Vec<(Span, hir::Expr)>,
     pub(super) types: BTreeSet<TypeId>,
 }
 pub(super) struct Node {
     pub(super) span: Span,
-    pub(super) caller: Option<String>,
     pub(super) ty: TypeId,
     pub(super) skipped: bool,
     pub(super) static_value: bool,
@@ -52,16 +51,12 @@ enum Declaration {
 struct Owner {
     package: PackageId,
     declaration: Declaration,
-    receiver_arguments: Vec<TypeId>,
-    type_arguments: Vec<TypeId>,
 }
 struct Function {
     owner: Owner,
-    symbol: String,
     signature: FunctionType,
     receiver: Option<TypeId>,
     span: Span,
-    generic: bool,
 }
 struct Value {
     owner: Owner,
@@ -142,54 +137,24 @@ pub(super) fn collect(
                     roots.extend(item.globals.iter().flatten().map(|global| global.ty))
                 }
                 hir::Item::Func(function) => {
-                    let specialization = source
-                        .specializations
-                        .borrow()
-                        .get(&function.canonical_name)
-                        .cloned();
-                    let mut owner = Owner {
-                        package: package.id,
-                        declaration: Declaration::Function(function.name.clone()),
-                        receiver_arguments: Vec::new(),
-                        type_arguments: Vec::new(),
-                    };
-                    let generic = specialization.is_some();
-                    match specialization {
-                        Some(GenericSpecialization::Function { name, arguments }) => {
-                            owner.declaration = Declaration::Function(name);
-                            owner.type_arguments = arguments;
-                        }
-                        Some(GenericSpecialization::Method {
-                            declaration,
-                            arguments,
-                        }) => {
-                            owner.declaration = function_declaration(&source.methods[declaration]);
-                            owner.receiver_arguments = arguments;
-                        }
-                        Some(GenericSpecialization::Operator {
-                            declaration,
-                            arguments,
-                        }) => {
-                            owner.declaration =
-                                operator_declaration(&source.operators[declaration]);
-                            owner.receiver_arguments = arguments;
-                        }
-                        None => {
-                            for decl in source_ast.files.iter().flat_map(|file| &file.decls) {
-                                match decl {
-                                    ast::TopLevelDecl::Func(decl) if decl.span == function.span => {
-                                        owner.declaration = function_declaration(decl)
-                                    }
-                                    ast::TopLevelDecl::Operator(decl)
-                                        if decl.span == function.span =>
-                                    {
-                                        owner.declaration = operator_declaration(decl)
-                                    }
-                                    _ => {}
-                                }
+                    let declaration = source_ast
+                        .files
+                        .iter()
+                        .flat_map(|file| &file.decls)
+                        .find_map(|decl| match decl {
+                            ast::TopLevelDecl::Func(decl) if decl.span == function.span => {
+                                Some(function_declaration(decl))
                             }
-                        }
-                    }
+                            ast::TopLevelDecl::Operator(decl) if decl.span == function.span => {
+                                Some(operator_declaration(decl))
+                            }
+                            _ => None,
+                        })
+                        .expect("lowered function source declaration");
+                    let owner = Owner {
+                        package: package.id,
+                        declaration,
+                    };
                     let receiver = matches!(
                         owner.declaration,
                         Declaration::Method { .. } | Declaration::Operator { .. }
@@ -223,11 +188,9 @@ pub(super) fn collect(
                     );
                     collected.functions.push(Function {
                         owner,
-                        symbol: function.canonical_name.clone(),
                         signature,
                         receiver,
                         span: function.span,
-                        generic,
                     });
                 }
             }
@@ -242,8 +205,6 @@ pub(super) fn collect(
                                 Owner {
                                     package: package.id,
                                     declaration: Declaration::Constant(name.name.clone()),
-                                    receiver_arguments: Vec::new(),
-                                    type_arguments: Vec::new(),
                                 },
                             ));
                         }
@@ -257,8 +218,6 @@ pub(super) fn collect(
                                 Owner {
                                     package: package.id,
                                     declaration: Declaration::Global(name.name.clone()),
-                                    receiver_arguments: Vec::new(),
-                                    type_arguments: Vec::new(),
                                 },
                             ));
                         }
@@ -282,11 +241,7 @@ pub(super) fn collect(
             let owner = collected
                 .functions
                 .iter()
-                .find(|function| {
-                    contains(function.span, node.span)
-                        && (node.caller.as_deref() == Some(function.symbol.as_str())
-                            || node.caller.is_none() && !function.generic)
-                })
+                .find(|function| contains(function.span, node.span))
                 .map(|function| function.owner.clone())
                 .or_else(|| {
                     regions
@@ -298,10 +253,8 @@ pub(super) fn collect(
                 .values
                 .iter()
                 .rev()
-                .find(|(span, caller, value)| {
-                    *span == node.span && *caller == node.caller && value.ty == node.ty
-                })
-                .map(|(_, _, value)| value.clone())
+                .find(|(span, value)| *span == node.span && value.ty == node.ty)
+                .map(|(_, value)| value.clone())
                 .or_else(|| node.value.clone());
             if let (Some(owner), Some(value)) = (owner, value) {
                 collected.values.push(Value {
@@ -361,11 +314,7 @@ impl Owner {
                 quote(token)
             ),
         };
-        Ok(format!(
-            "{{\"declaration\":{declaration},\"receiver_arguments\":{},\"type_arguments\":{}}}",
-            sequence(project, &self.receiver_arguments)?,
-            sequence(project, &self.type_arguments)?
-        ))
+        Ok(declaration)
     }
 }
 
@@ -476,10 +425,7 @@ impl Collected {
                     }
                     TypeKind::Defined { underlying } => {
                         pending.push(*underlying);
-                        if let Some(instance) = project.types.generic_instance(id) {
-                            pending.extend(&instance.arguments);
-                        }
-                        let identity = nominal(project, id)?.1;
+                        let identity = nominal(project, id)?;
                         let mut methods = Vec::new();
                         for function in &self.functions {
                             let Some(receiver) = function.receiver else {
@@ -506,23 +452,28 @@ impl Collected {
                                     .iter()
                                     .chain(&function.signature.returns),
                             );
-                            pending.extend(
-                                function
-                                    .owner
-                                    .receiver_arguments
-                                    .iter()
-                                    .chain(&function.owner.type_arguments),
-                            );
-                            methods.push((name.clone(),function.owner.json(project)?,format!("{{\"identity\":{},\"name\":{},\"pointer_receiver\":{pointer},\"signature\":{}}}", function.owner.json(project)?,quote(name),signature(project,&function.signature.parameters,&function.signature.returns)?)));
+                            let identity = function.owner.json(project)?;
+                            let signature = signature(
+                                project,
+                                &function.signature.parameters,
+                                &function.signature.returns,
+                            )?;
+                            methods.push((
+                                name,
+                                format!(
+                                    "{{\"identity\":{identity},\"name\":{},\"pointer_receiver\":{pointer},\"signature\":{signature}}}",
+                                    quote(name),
+                                ),
+                            ));
                         }
-                        methods.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+                        methods.sort_by_key(|(name, _)| *name);
                         nominals.insert(
                             identity.clone(),
                             format!(
                                 "{{\"identity\":{identity},\"methods\":[{}],\"underlying\":{}}}",
                                 methods
                                     .into_iter()
-                                    .map(|(_, _, value)| value)
+                                    .map(|(_, value)| value)
                                     .collect::<Vec<_>>()
                                     .join(","),
                                 type_expr(project, *underlying)?
@@ -552,21 +503,6 @@ impl Collected {
                     ));
                 }
             }
-            let instances = functions
-                .iter()
-                .filter(|function| function.generic)
-                .map(|function| {
-                    Ok(format!(
-                        "{{\"identity\":{},\"signature\":{}}}",
-                        function.owner.json(project)?,
-                        signature(
-                            project,
-                            &function.signature.parameters,
-                            &function.signature.returns
-                        )?
-                    ))
-                })
-                .collect::<Result<Vec<_>, String>>()?;
             let mut exports = Vec::new();
             for (name, export) in &interface.exports {
                 use ond_interface::Export;
@@ -599,7 +535,7 @@ impl Collected {
                 };
                 exports.push(format!("{}:{value}", quote(name)));
             }
-            packages.insert(package.logical_path.clone(),format!("{{\"constants\":{},\"instances\":{},\"interface\":{{\"exports\":{{{}}},\"package\":{}}},\"nominals\":[{}],\"types\":{}}}",json_set(constants),json_set(instances),exports.join(","),quote(&package.logical_path),nominals.into_values().collect::<Vec<_>>().join(","),json_set(types)));
+            packages.insert(package.logical_path.clone(),format!("{{\"constants\":{},\"interface\":{{\"exports\":{{{}}},\"package\":{}}},\"nominals\":[{}],\"types\":{}}}",json_set(constants),exports.join(","),quote(&package.logical_path),nominals.into_values().collect::<Vec<_>>().join(","),json_set(types)));
         }
         Ok(GenerationInputs { packages })
     }

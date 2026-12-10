@@ -14,7 +14,6 @@ const VARIABLE_TOKEN_TYPE: u32 = 4;
 const RECEIVER_TOKEN_TYPE: u32 = 5;
 const METHOD_TOKEN_TYPE: u32 = 6;
 const PARAMETER_TOKEN_TYPE: u32 = 7;
-const TYPE_PARAMETER_TOKEN_TYPE: u32 = 8;
 const READONLY_TOKEN_MODIFIER: u32 = 1;
 const DECLARATION_TOKEN_MODIFIER: u32 = 1 << 1;
 
@@ -199,7 +198,6 @@ pub(crate) fn builtin_call_at(text: &str, offset: usize) -> Option<(BuiltinInfo,
 enum SemanticStyle {
     Namespace,
     Type,
-    TypeParameter,
     Function,
     Method,
     Parameter,
@@ -214,7 +212,6 @@ impl SemanticStyle {
         match self {
             Self::Namespace => NAMESPACE_TOKEN_TYPE,
             Self::Type => TYPE_TOKEN_TYPE,
-            Self::TypeParameter => TYPE_PARAMETER_TOKEN_TYPE,
             Self::Function => FUNCTION_TOKEN_TYPE,
             Self::Method => METHOD_TOKEN_TYPE,
             Self::Parameter => PARAMETER_TOKEN_TYPE,
@@ -311,12 +308,6 @@ fn collect_indexed_const_decl(
 fn collect_indexed_type(ty: &ast::Type, styles: &mut HashMap<String, Option<SemanticStyle>>) {
     match ty {
         ast::Type::Named(_) => {}
-        ast::Type::Apply { arguments, .. } => {
-            for argument in arguments {
-                collect_indexed_type(argument, styles);
-            }
-        }
-        ast::Type::Resolved(_, _) => {}
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
             collect_indexed_type(inner, styles)
         }
@@ -428,16 +419,14 @@ fn collect_top_level_decl(
                     declarations.insert(name.span, SemanticStyle::Variable);
                 }
                 if let Some(ty) = &spec.ty {
-                    collect_type(ty, declarations, &BTreeSet::new());
+                    collect_type(ty, declarations);
                 }
             }
         }
         ast::TopLevelDecl::Type(decl) => {
             for spec in &decl.specs {
                 declarations.insert(spec.name.span, SemanticStyle::Type);
-                let type_parameters =
-                    collect_type_parameter_declarations(&spec.type_params, declarations);
-                collect_type(&spec.ty, declarations, &type_parameters);
+                collect_type(&spec.ty, declarations);
             }
         }
         ast::TopLevelDecl::Func(decl) => {
@@ -449,76 +438,34 @@ fn collect_top_level_decl(
                     SemanticStyle::Function
                 },
             );
-            let mut type_parameters =
-                collect_type_parameter_declarations(&decl.type_params, declarations);
             if let Some(receiver) = &decl.receiver {
-                collect_receiver_type_parameters(&receiver.ty, declarations, &mut type_parameters);
                 declarations.insert(receiver.name.span, SemanticStyle::Receiver);
-                collect_type(&receiver.ty, declarations, &type_parameters);
+                collect_type(&receiver.ty, declarations);
             }
             for param in &decl.signature.params {
                 declarations.insert(param.name.span, SemanticStyle::Parameter);
-                collect_type(&param.ty, declarations, &type_parameters);
+                collect_type(&param.ty, declarations);
             }
             for result in &decl.signature.results {
-                collect_type(result, declarations, &type_parameters);
+                collect_type(result, declarations);
             }
-            collect_block(&decl.body, declarations, &type_parameters);
+            collect_block(&decl.body, declarations);
         }
         ast::TopLevelDecl::Operator(decl) => {
-            let type_parameters =
-                collect_type_parameter_declarations(&decl.type_params, declarations);
             if let Some(receiver) = decl.signature.params.first() {
                 declarations.insert(receiver.name.span, SemanticStyle::Receiver);
-                collect_type(&receiver.ty, declarations, &type_parameters);
+                collect_type(&receiver.ty, declarations);
             }
             for param in decl.signature.params.iter().skip(1) {
                 declarations.insert(param.name.span, SemanticStyle::Parameter);
-                collect_type(&param.ty, declarations, &type_parameters);
+                collect_type(&param.ty, declarations);
             }
             for result in &decl.signature.results {
-                collect_type(result, declarations, &type_parameters);
+                collect_type(result, declarations);
             }
-            collect_block(&decl.body, declarations, &type_parameters);
+            collect_block(&decl.body, declarations);
         }
     }
-}
-
-fn collect_receiver_type_parameters(
-    receiver: &ast::Type,
-    declarations: &mut HashMap<Span, SemanticStyle>,
-    type_parameters: &mut BTreeSet<String>,
-) {
-    let receiver = match receiver {
-        ast::Type::Pointer(inner, _) => inner.as_ref(),
-        receiver => receiver,
-    };
-    let ast::Type::Apply { arguments, .. } = receiver else {
-        return;
-    };
-    for argument in arguments {
-        let ast::Type::Named(path) = argument else {
-            continue;
-        };
-        let [name] = path.segments.as_slice() else {
-            continue;
-        };
-        declarations.insert(name.span, SemanticStyle::TypeParameter);
-        type_parameters.insert(name.name.clone());
-    }
-}
-
-fn collect_type_parameter_declarations(
-    parameters: &[ast::Ident],
-    declarations: &mut HashMap<Span, SemanticStyle>,
-) -> BTreeSet<String> {
-    parameters
-        .iter()
-        .map(|parameter| {
-            declarations.insert(parameter.span, SemanticStyle::TypeParameter);
-            parameter.name.clone()
-        })
-        .collect()
 }
 
 fn collect_const_decl(decl: &ast::ConstDecl, declarations: &mut HashMap<Span, SemanticStyle>) {
@@ -527,45 +474,22 @@ fn collect_const_decl(decl: &ast::ConstDecl, declarations: &mut HashMap<Span, Se
             declarations.insert(name.span, SemanticStyle::Constant);
         }
         if let Some(ty) = &spec.ty {
-            collect_type(ty, declarations, &BTreeSet::new());
+            collect_type(ty, declarations);
         }
     }
 }
 
-fn collect_type(
-    ty: &ast::Type,
-    declarations: &mut HashMap<Span, SemanticStyle>,
-    type_parameters: &BTreeSet<String>,
-) {
+fn collect_type(ty: &ast::Type, declarations: &mut HashMap<Span, SemanticStyle>) {
     match ty {
-        ast::Type::Named(path) => {
-            for segment in &path.segments {
-                if type_parameters.contains(&segment.name) {
-                    declarations.insert(segment.span, SemanticStyle::TypeParameter);
-                }
-            }
-        }
-        ast::Type::Apply {
-            base, arguments, ..
-        } => {
-            for segment in &base.segments {
-                if type_parameters.contains(&segment.name) {
-                    declarations.insert(segment.span, SemanticStyle::TypeParameter);
-                }
-            }
-            for argument in arguments {
-                collect_type(argument, declarations, type_parameters);
-            }
-        }
-        ast::Type::Resolved(_, _) => {}
+        ast::Type::Named(_) => {}
         ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
-            collect_type(inner, declarations, type_parameters)
+            collect_type(inner, declarations)
         }
-        ast::Type::Array { element, .. } => collect_type(element, declarations, type_parameters),
+        ast::Type::Array { element, .. } => collect_type(element, declarations),
         ast::Type::Struct { fields, .. } => {
             for field in fields {
                 declarations.insert(field.name.span, SemanticStyle::Field);
-                collect_type(&field.ty, declarations, type_parameters);
+                collect_type(&field.ty, declarations);
             }
         }
         ast::Type::Func { signature, .. } => {
@@ -573,30 +497,22 @@ fn collect_type(
                 if let Some(name) = &param.name {
                     declarations.insert(name.span, SemanticStyle::Parameter);
                 }
-                collect_type(&param.ty, declarations, type_parameters);
+                collect_type(&param.ty, declarations);
             }
             for result in &signature.results {
-                collect_type(result, declarations, type_parameters);
+                collect_type(result, declarations);
             }
         }
     }
 }
 
-fn collect_block(
-    block: &ast::Block,
-    declarations: &mut HashMap<Span, SemanticStyle>,
-    type_parameters: &BTreeSet<String>,
-) {
+fn collect_block(block: &ast::Block, declarations: &mut HashMap<Span, SemanticStyle>) {
     for stmt in &block.statements {
-        collect_stmt(stmt, declarations, type_parameters);
+        collect_stmt(stmt, declarations);
     }
 }
 
-fn collect_stmt(
-    stmt: &ast::Stmt,
-    declarations: &mut HashMap<Span, SemanticStyle>,
-    type_parameters: &BTreeSet<String>,
-) {
+fn collect_stmt(stmt: &ast::Stmt, declarations: &mut HashMap<Span, SemanticStyle>) {
     match stmt {
         ast::Stmt::InlineAssembly(_) => {}
         ast::Stmt::Const(decl) => collect_const_decl(decl, declarations),
@@ -606,7 +522,7 @@ fn collect_stmt(
                     declarations.insert(name.span, SemanticStyle::Variable);
                 }
                 if let Some(ty) = &spec.ty {
-                    collect_type(ty, declarations, type_parameters);
+                    collect_type(ty, declarations);
                 }
             }
         }
@@ -615,29 +531,27 @@ fn collect_stmt(
                 declarations.insert(name.span, SemanticStyle::Variable);
             }
         }
-        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
-            collect_block(block, declarations, type_parameters)
-        }
-        ast::Stmt::Defer(stmt) => collect_block(&stmt.block, declarations, type_parameters),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => collect_block(block, declarations),
+        ast::Stmt::Defer(stmt) => collect_block(&stmt.block, declarations),
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
-                collect_stmt(init, declarations, type_parameters);
+                collect_stmt(init, declarations);
             }
-            collect_block(&stmt.then_block, declarations, type_parameters);
+            collect_block(&stmt.then_block, declarations);
             if let Some(other) = stmt.else_branch.as_deref() {
-                collect_stmt(other, declarations, type_parameters);
+                collect_stmt(other, declarations);
             }
         }
         ast::Stmt::For(stmt) => {
             if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 if let Some(init) = init.as_deref() {
-                    collect_stmt(init, declarations, type_parameters);
+                    collect_stmt(init, declarations);
                 }
                 if let Some(post) = post.as_deref() {
-                    collect_stmt(post, declarations, type_parameters);
+                    collect_stmt(post, declarations);
                 }
             }
-            collect_block(&stmt.body, declarations, type_parameters);
+            collect_block(&stmt.body, declarations);
         }
         ast::Stmt::Assign(_)
         | ast::Stmt::Expr(_)
@@ -885,8 +799,8 @@ mod tests {
     }
 
     #[test]
-    fn classifies_generic_function_declaration_and_call_separately() {
-        let source = "package main\nfunc NewList[T](value: T) -> T { return value }\nfunc main() { value := NewList[u32](1); _ = value }\n";
+    fn classifies_function_declaration_and_call_separately() {
+        let source = "package main\nfunc NewList(value: u32) -> u32 { return value }\nfunc main() { value := NewList(1); _ = value }\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,
@@ -898,22 +812,21 @@ mod tests {
     }
 
     #[test]
-    fn highlights_alloc_type_arguments_as_type_parameters() {
-        let source =
-            "package main\nfunc Allocate[T](count: u32) -> *T { return alloc[T](count) }\n";
+    fn highlights_alloc_element_type() {
+        let source = "package main\ntype Element u32\nfunc Allocate(count: u32) -> *Element { return alloc[Element](count) }\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,
             &project_semantic_tokens(source, &project, &package, &file),
         );
 
-        assert!(decoded.contains(&("T", 8, 2)), "{decoded:?}");
-        assert!(decoded.contains(&("T", 8, 0)), "{decoded:?}");
+        assert!(decoded.contains(&("Element", 1, 2)), "{decoded:?}");
+        assert!(decoded.contains(&("Element", 1, 0)), "{decoded:?}");
     }
 
     #[test]
-    fn distinguishes_methods_parameters_variables_and_type_parameters() {
-        let source = "package main\ntype Box[T] struct { value: T }\nfunc (box: *Box[T]) Read(fallback: T) -> T { local := fallback; _ = box; return local }\noperator (box: *Box[T]) [](index: u32) -> *T { _ = index; return &box.value }\n";
+    fn distinguishes_methods_parameters_variables_and_types() {
+        let source = "package main\ntype Box struct { value: u32 }\nfunc (box: *Box) Read(fallback: u32) -> u32 { local := fallback; _ = box; return local }\noperator (box: *Box) [](index: u32) -> *u32 { _ = index; return &box.value }\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,
@@ -927,9 +840,9 @@ mod tests {
         assert!(
             decoded
                 .iter()
-                .filter(|(name, token_type, _)| name == &"T" && *token_type == 8)
+                .filter(|(name, token_type, _)| name == &"Box" && *token_type == 1)
                 .count()
-                >= 7,
+                == 3,
             "{decoded:?}"
         );
     }

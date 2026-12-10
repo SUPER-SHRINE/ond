@@ -83,7 +83,6 @@
   - 通常の関数名とmethod名はそれぞれのnamespaceで一意とする
 - 宣言kind、receiverを含むoperand数、result型列は次の成立条件を満たす
   - 使用の有無によらず宣言時に検査し、不成立ならcompile errorとする
-  - generic宣言も型argumentに依存しない個数・signature条件を宣言時に検査し、本体の検査時点は[generic規則](./types.md#型parameter)に従う
 
 | kind | receiverを含むoperand数 | result型列 |
 | --- | ---: | --- |
@@ -115,9 +114,5 @@ custom indexの代入とcompound assignmentは[代入規則](./statements.md#静
   - operator は import alias を介した明示参照なしに解決候補となる
 - operator候補はreceiver基底の名前付き型を宣言したpackageだけから選ぶ
   - 呼出し元fileがそのpackageを直接importしているか、別package経由で値を得たか、import aliasを使うかには依存しない
-- generic operatorは `operator (self: List[T]) [](index: u32) -> T` のように宣言する
-  - receiver型引数は宣言型parameterと個数が一致するfreshで相異なる名前とし、これらがoperator内の型parameterを導入する
-  - 使用時の型argumentはreceiverから決まる
 - 呼出し時のreceiverだけはmethodと同様に1段の暗黙参照化または参照外しを許す
   - pointer receiverへ値を渡すにはaddressableな値が必要であり、残りのoperandは型の完全一致を要する
-  - 型引数ごとに静的関数へ具体化する

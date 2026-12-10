@@ -19,11 +19,8 @@
 ## 式
 <!-- ond-spec-id: language/v1-expressions-conditions -->
 
-- generic関数callはnamed functionに明示的な型argumentを付けて `Identity[u32](value)` と書く
-  - 宣言型parameterと個数が一致する型argument列を明示する
-  - `TypeApplication`はgeneric関数名へ適用し、型argumentを`Type`として解釈する
-  - 例は`Identity[*u8](pointer)`である
-  - 同じtoken列になり得る`callbacks[index]()`は`callbacks`がgeneric関数名なら型適用、それ以外は通常のindex accessとcallとして解釈する
+- `Index`の角括弧内は式として検査する。`callbacks[index]()`はindex accessで得た値を呼び出す。
+- `AllocExpr`の角括弧内は型として検査し、引数と結果には[allocの成立条件](./builtins.md#2-alloc)を適用する。
 
 ## 文
 <!-- ond-spec-id: language/v1-statements-conditions -->

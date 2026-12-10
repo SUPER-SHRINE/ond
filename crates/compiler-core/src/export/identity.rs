@@ -37,45 +37,24 @@ pub(crate) fn sequence(project: &hir::Project, types: &[TypeId]) -> Result<Strin
     ))
 }
 
-pub(crate) fn nominal(project: &hir::Project, id: TypeId) -> Result<(String, String), String> {
-    let definition = project.types.get(id).ok_or("missing nominal type")?;
-    let (declaration, arguments) = if let Some(instance) = project.types.generic_instance(id) {
-        (
-            instance.declaration.as_str(),
-            sequence(project, &instance.arguments)?,
-        )
-    } else {
-        (
-            definition
-                .name
-                .as_deref()
-                .ok_or("nominal type has no name")?,
-            "[]".into(),
-        )
-    };
+pub(crate) fn nominal(project: &hir::Project, id: TypeId) -> Result<String, String> {
+    let declaration = nominal_name(project, id)?;
     let (package, name) = declaration
         .rsplit_once('.')
         .ok_or("nominal type has no package")?;
-    Ok((
-        declaration.into(),
-        format!(
-            "{{\"arguments\":{arguments},\"name\":{},\"package\":{}}}",
-            quote(name),
-            quote(package)
-        ),
+    Ok(format!(
+        "{{\"name\":{},\"package\":{}}}",
+        quote(name),
+        quote(package)
     ))
 }
 
 pub(super) fn nominal_name(project: &hir::Project, id: TypeId) -> Result<String, String> {
-    let (declaration, _) = nominal(project, id)?;
-    if let Some(instance) = project.types.generic_instance(id) {
-        Ok(format!(
-            "{declaration}{}",
-            sequence(project, &instance.arguments)?
-        ))
-    } else {
-        Ok(declaration)
-    }
+    project
+        .types
+        .get(id)
+        .and_then(|definition| definition.name.clone())
+        .ok_or_else(|| "nominal type has no name".into())
 }
 
 pub(crate) fn signature(
@@ -106,7 +85,7 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
         TypeKind::F64 => quote("F64"),
         TypeKind::Q16 => quote("Q16"),
         TypeKind::Q32 => quote("Q32"),
-        TypeKind::Defined { .. } => format!("{{\"Defined\":{}}}", nominal(project, id)?.1),
+        TypeKind::Defined { .. } => format!("{{\"Defined\":{}}}", nominal(project, id)?),
         TypeKind::Pointer(inner) => format!("{{\"Pointer\":{}}}", type_expr(project, *inner)?),
         TypeKind::RawPointer(inner) => {
             format!("{{\"RawPointer\":{}}}", type_expr(project, *inner)?)

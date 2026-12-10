@@ -27,7 +27,7 @@ fn reject(
             && span.start < span.end
             // R11はbindingが原因位置であり、その中のtokenを指してよい。
             && (token.is_none() || (span.start <= start && span.end >= end))
-            // 周囲のasm全体だけを指すgeneric構文診断では原因を示していない。
+            // 周囲のasm全体だけを指す汎用の構文診断では原因を示していない。
             && span.start >= context_start
             && span.end <= context_start + context.len()
             && reasons.iter().all(|alternatives| alternatives.iter().any(|word| message.contains(word)))
@@ -213,14 +213,14 @@ fn asm_rejects_noncanonical_external_zero_and_multiline_instruction() {
 }
 
 #[test]
-fn asm_unused_generic_body_still_checks_type_independent_constraints() {
-    let outside = "package main\nfunc unused[T]() { asm {} }\nfunc main() {}\n";
-    let error = compile(outside, None).expect_err("asm must be in unsafe in generic definitions");
+fn asm_unused_function_body_still_checks_type_independent_constraints() {
+    let outside = "package main\nfunc unused() { asm {} }\nfunc main() {}\n";
+    let error = compile(outside, None).expect_err("asm must be in unsafe in function definitions");
     assert!(error.to_string().contains("requires an `unsafe` block"));
-    let source = "package main\nfunc unused[T](){unsafe { asm{ADD r1,r2,r0,0} }}\nfunc main(){}\n";
+    let source = "package main\nfunc unused(){unsafe { asm{ADD r1,r2,r0,0} }}\nfunc main(){}\n";
     assert!(
         compile(source, None).is_err(),
-        "unused generic must reject an undefined scratch register"
+        "unused function must reject an undefined scratch register"
     );
 }
 
@@ -381,7 +381,7 @@ fn asm_reports_each_duplicate_binding_cause_once() {
         assert_eq!(
             error.diagnostics().len(),
             1,
-            "one cause must not gain a generic recovery error: {error:?}"
+            "one cause must not gain an additional recovery error: {error:?}"
         );
         assert_eq!(
             error

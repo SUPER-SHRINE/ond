@@ -9,7 +9,7 @@ pub mod link;
 pub mod object;
 pub use ond_interface as interface;
 
-pub const REVISION: u32 = 8;
+pub const REVISION: u32 = 9;
 pub const TARGET: &str = "kagura-v1";
 pub const ABI: &str = "ond-kagura-v2";
 
@@ -31,6 +31,12 @@ impl Default for Contract {
 }
 impl Contract {
     pub fn validate(&self) -> Result<(), String> {
+        if self.revision < REVISION && self.target == TARGET {
+            return Err(format!(
+                "unsupported Ond contract revision {} (expected {REVISION}); rebuild with the current compiler",
+                self.revision
+            ));
+        }
         if self != &Self::default() {
             return Err(format!("unsupported Ond contract: {self:?}"));
         }

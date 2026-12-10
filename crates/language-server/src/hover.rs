@@ -569,9 +569,6 @@ impl SpecSpan for ast::ConstSpec {
 fn format_type(ty: &ast::Type, source: &SourceFile) -> String {
     match ty {
         ast::Type::Named(path) => source.slice(path.span).to_string(),
-        ast::Type::Apply { span, .. } | ast::Type::Resolved(_, span) => {
-            source.slice(*span).to_string()
-        }
         ast::Type::Pointer(inner, _) => format!("*{}", format_type(inner, source)),
         ast::Type::RawPointer(inner, _) => format!("raw *{}", format_type(inner, source)),
         ast::Type::Array { span, .. } => source.slice(*span).trim().to_string(),
@@ -845,22 +842,23 @@ mod tests {
     }
 
     #[test]
-    fn resolves_method_hover_for_an_inferred_generic_receiver() {
-        let text = "package main\ntype List[T] struct { length: u32 }\nfunc (list: *List[T]) push(value: T) {}\nfunc NewList[T]() -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[u32](); l.push(1) }\n";
+    fn resolves_method_hover_for_an_inferred_receiver() {
+        let text = "package main\ntype List struct { length: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList() -> *List { return new(List) }\nfunc f() { l := NewList(); l.push(1) }\n";
 
-        let method = hover_at(text, "push", 1).expect("generic method hover");
+        let method = hover_at(text, "push", 1).expect("method hover");
         assert!(
             method["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("func (list: *List[T]) push(value: T)")
+                .contains("func (list: *List) push(value: u32)")
         );
     }
 
     #[test]
-    fn resolves_imported_method_hover_for_an_inferred_generic_receiver() {
-        let library_text = "package model\ntype Box[T] struct {}\nfunc (box: *Box[T]) Read() -> T { trap \"unused\" }\nfunc NewBox[T]() -> *Box[T] { return new(Box[T]) }\n";
-        let usage_text = "package main\nimport \"model\"\nfunc f() { box := model.NewBox[u32](); _ = box.Read() }\n";
+    fn resolves_imported_method_hover_for_an_inferred_receiver() {
+        let library_text = "package model\ntype Box struct {}\nfunc (box: *Box) Read() -> u32 { trap \"unused\" }\nfunc NewBox() -> *Box { return new(Box) }\n";
+        let usage_text =
+            "package main\nimport \"model\"\nfunc f() { box := model.NewBox(); _ = box.Read() }\n";
         let mut sources = SourceDb::default();
         let library_id = sources.add_file(PathBuf::from("model/model.ond"), library_text.into());
         let usage_id = sources.add_file(PathBuf::from("main.ond"), usage_text.into());
@@ -888,19 +886,19 @@ mod tests {
         };
 
         let method = hover_for_project(&project, &main_package, &usage, &sources, &position)
-            .expect("imported generic method hover");
+            .expect("imported method hover");
         assert!(
             method["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("func (box: *Box[T]) Read() -> T")
+                .contains("func (box: *Box) Read() -> u32")
         );
     }
 
     #[test]
-    fn resolves_method_hover_through_an_imported_generic_named_pointer() {
-        let library_text = "package runtime\ntype Cell[T] struct { value: T }\ntype P[T] *Cell[T]\nfunc (cell: Cell[T]) Get() -> T { return cell.value }\n";
-        let usage_text = "package main\nimport \"runtime\"\ntype S struct {}\nfunc f() { var p: runtime.P[S]; p.Get() }\n";
+    fn resolves_method_hover_through_an_imported_named_pointer() {
+        let library_text = "package runtime\ntype Cell struct { value: u32 }\ntype P *Cell\nfunc (cell: Cell) Get() -> u32 { return cell.value }\n";
+        let usage_text = "package main\nimport \"runtime\"\ntype S struct {}\nfunc f() { var p: runtime.P; p.Get() }\n";
         let mut sources = SourceDb::default();
         let library_id = sources.add_file(PathBuf::from("runtime/api.ond"), library_text.into());
         let usage_id = sources.add_file(PathBuf::from("main.ond"), usage_text.into());
@@ -928,12 +926,12 @@ mod tests {
         };
 
         let method = hover_for_project(&project, &main_package, &usage, &sources, &position)
-            .expect("imported generic named pointer method hover");
+            .expect("imported named pointer method hover");
         assert!(
             method["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("func (cell: Cell[T]) Get() -> T")
+                .contains("func (cell: Cell) Get() -> u32")
         );
     }
 
@@ -954,19 +952,20 @@ mod tests {
     }
 
     #[test]
-    fn resolves_generic_struct_field_hover_with_the_applied_type() {
-        let text = "package main\ntype Box[T] struct { value: T // stored value\n}\nfunc NewBox[T]() -> *Box[T] { return new(Box[T]) }\nfunc f() { box := NewBox[u32](); _ = box.value }\n";
+    fn resolves_struct_field_hover_with_inferred_type() {
+        let text = "package main\ntype Box struct { value: u32 // stored value\n}\nfunc NewBox() -> *Box { return new(Box) }\nfunc f() { box := NewBox(); _ = box.value }\n";
 
-        let field = hover_at(text, "value", 2).expect("generic field hover");
+        let field = hover_at(text, "value", 2).expect("field hover");
         let value = field["contents"]["value"].as_str().unwrap();
         assert!(value.contains("value: u32"));
         assert!(value.contains("stored value"));
     }
 
     #[test]
-    fn resolves_imported_generic_struct_field_hover() {
-        let library_text = "package model\ntype Box[T] struct { Value: T // exported value\n}\nfunc NewBox[T]() -> *Box[T] { return new(Box[T]) }\n";
-        let usage_text = "package main\nimport \"model\"\nfunc f() { box := model.NewBox[u16](); _ = box.Value }\n";
+    fn resolves_imported_struct_field_hover() {
+        let library_text = "package model\ntype Box struct { Value: u16 // exported value\n}\nfunc NewBox() -> *Box { return new(Box) }\n";
+        let usage_text =
+            "package main\nimport \"model\"\nfunc f() { box := model.NewBox(); _ = box.Value }\n";
         let mut sources = SourceDb::default();
         let library_id = sources.add_file(PathBuf::from("model/model.ond"), library_text.into());
         let usage_id = sources.add_file(PathBuf::from("main.ond"), usage_text.into());
@@ -994,7 +993,7 @@ mod tests {
         };
 
         let field = hover_for_project(&project, &main_package, &usage, &sources, &position)
-            .expect("imported generic field hover");
+            .expect("imported field hover");
         let value = field["contents"]["value"].as_str().unwrap();
         assert!(value.contains("Value: u16"));
         assert!(value.contains("exported value"));
@@ -1002,7 +1001,7 @@ mod tests {
 
     #[test]
     fn displays_declared_and_inferred_local_variable_types() {
-        let text = "package main\ntype List[T] struct {}\nfunc NewList[T]() -> *List[T] { return new(List[T]) }\nfunc f(parameter: u16) { var explicit: u32; inferred := NewList[u32](); _ = parameter; _ = explicit; _ = inferred }\n";
+        let text = "package main\ntype List struct {}\nfunc NewList() -> *List { return new(List) }\nfunc f(parameter: u16) { var explicit: u32; inferred := NewList(); _ = parameter; _ = explicit; _ = inferred }\n";
 
         let parameter = hover_at(text, "parameter", 1).expect("parameter type hover");
         assert!(
@@ -1023,13 +1022,13 @@ mod tests {
             inferred["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("inferred: *List[u32]")
+                .contains("inferred: *List")
         );
     }
 
     #[test]
     fn displays_operator_parameter_types_at_declarations_and_uses() {
-        let text = "package main\ntype List[T] struct {}\noperator (list: *List[T]) [](index: u32) -> *T { _ = index; trap \"unused\" }\n";
+        let text = "package main\ntype List struct {}\noperator (list: *List) [](index: u32) -> *u32 { _ = index; trap \"unused\" }\n";
 
         for occurrence in [0, 1] {
             let index = hover_at(text, "index", occurrence).expect("operator parameter hover");
@@ -1050,6 +1049,18 @@ mod tests {
         let value = count["contents"]["value"].as_str().unwrap();
         assert!(value.contains("var count: i32"));
         assert!(value.contains("current count"));
+    }
+
+    #[test]
+    fn resolves_contextual_raw_as_an_index_operand_in_qualified_calls() {
+        let text = "package main\nvar h:struct{calls:[1]func()->u32}\nfunc test(raw:u32,i:u32){ _=h.calls[raw*i]() }\n";
+        let result = hover_at(text, "raw", 1).expect("indexed call operand hover");
+        assert!(
+            result["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("raw: u32")
+        );
     }
 
     fn hover(text: &str, line: u32, character: u32) -> String {

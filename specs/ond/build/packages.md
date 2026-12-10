@@ -135,7 +135,7 @@ absolute path、`..` componentを含むignore入力はerrorとなる。\
 
 1 packageにつき1個のUTF-8 JSON `.ondpkg`を生成し、CompilationManifestが各fileを参照する。\
 section dataはBase64文字列、他のfieldは通常のJSONである。\
-依存sourceを含むproject全体で[role検査範囲](../language/v1/roles.md#検査範囲とimport)に従って型と名前を検査し、具体化したgeneric宣言も通常の型・関数成果物に含める。\
+依存sourceを含むproject全体で[role検査範囲](../language/v1/roles.md#検査範囲とimport)に従って型と名前を検査する。\
 公開interfaceは成果物local型番号とnominal名を使い、[interface schema](../artifacts.md#公開interface)に従う。
 
 cache再利用と`frontend_ran`の意味は[cache契約](./cache.md)、実行入口は[初期化とエントリ](../language/v1/execution.md#初期化とエントリ)に従う。

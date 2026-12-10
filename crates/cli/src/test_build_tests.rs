@@ -2,8 +2,8 @@
 use super::*;
 use crate::memory_vm;
 
-const MAIN: &str = "package main\nvar Result:u32\nfunc main(){var value:Device;_=value.secret;Result=TestArgument(TestResult())+TestGeneric[u32](2)+value.TestMethod()+Collect()}\n";
-const TEST: &str = "package main\ntype Device struct{secret:u32}\nfunc TestArgument(x:u32)->u32{return x}\nfunc TestResult()->u32{return 1}\nfunc TestGeneric[T](x:T)->T{return x}\nfunc(x:Device) TestMethod()->u32{return x.secret+3}\nfunc privateHelper()->u32{return 4}\n";
+const MAIN: &str = "package main\nvar Result:u32\nfunc main(){var value:Device;_=value.secret;Result=TestArgument(TestResult())+TestValue(2)+value.TestMethod()+Collect()}\n";
+const TEST: &str = "package main\ntype Device struct{secret:u32}\nfunc TestArgument(x:u32)->u32{return x}\nfunc TestResult()->u32{return 1}\nfunc TestValue(x:u32)->u32{return x}\nfunc(x:Device) TestMethod()->u32{return x.secret+3}\nfunc privateHelper()->u32{return 4}\n";
 const FEATURE: &str = "package main\nfunc Collect()->u32{return privateHelper()}\n";
 fn source_project() -> Fixture {
     let f = Fixture::new();
@@ -44,7 +44,7 @@ fn pkg01_source_files_have_complete_public_hash_input() {
     .map(
         |(path, text)| serde_json::json!({"path":path,"content_hash":cache::hash(text.as_bytes())}),
     );
-    let input = serde_json::json!({"contract":{"revision":8,"target":"kagura-v1","abi":"ond-kagura-v2"},"compiler_id":id,"manifest_hash":cache::hash(b"[project]\nname = \"p\"\n"),"package":"p","sources":sources,"dependencies":{},"generation":generation});
+    let input = serde_json::json!({"contract":{"revision":9,"target":"kagura-v1","abi":"ond-kagura-v2"},"compiler_id":id,"manifest_hash":cache::hash(b"[project]\nname = \"p\"\n"),"package":"p","sources":sources,"dependencies":{},"generation":generation});
     let result = compile(f.request(), &id).unwrap();
     assert_eq!(
         result.manifest.packages[0].build_id,
@@ -134,10 +134,10 @@ fn suffix_sources_in_dependencies_export_ordinary_api_and_preserve_private_scope
         "[project]\nname=\"p\"\n[dependencies]\nlib={path=\"library\"}\n",
     );
     f.put("library/ond.toml", "[project]\nname=\"lib\"\n");
-    f.put("library/test.ond", "package lib\nfunc private()->u32{return 7}\nfunc TestValue(x:u32)->u32{return private()+x}\nfunc TestId[T](x:T)->T{return x}\n");
+    f.put("library/test.ond", "package lib\nfunc private()->u32{return 7}\nfunc TestValue(x:u32)->u32{return private()+x}\nfunc TestId(x:u32)->u32{return x}\n");
     f.put(
         "library/extra_test.ond",
-        "package lib\nfunc Value()->u32{return TestId[u32](TestValue(2))}\n",
+        "package lib\nfunc Value()->u32{return TestId(TestValue(2))}\n",
     );
     f.put(
         "main.ond",
@@ -221,7 +221,7 @@ fn obsolete_cached_artifact_is_regenerated_but_explicit_old_revision_is_rejected
     let cold = compile(f.request(), &id).unwrap();
     let reference = &cold.manifest.packages[0];
     let mut artifact = cache::read_artifact(reference).unwrap();
-    artifact.contract.revision = 6;
+    artifact.contract.revision = 8;
     // cache索引の参照先も旧形式へ対応づけ、checksumだけの拒否と区別する。
     let old = cache::publish(reference.path.parent().unwrap(), &artifact).unwrap();
     for entry in fs::read_dir(reference.path.parent().unwrap()).unwrap() {
@@ -246,6 +246,16 @@ fn obsolete_cached_artifact_is_regenerated_but_explicit_old_revision_is_rejected
     assert!(recovered.frontend_ran);
     assert!(recovered.rebuilt.contains(&".".into()));
     let mut explicit = recovered.manifest;
-    explicit.contract.revision = 6;
-    assert!(link_with_debug(request_link(explicit)).is_err());
+    explicit.contract.revision = 8;
+    let mut explicit_artifact = explicit.clone();
+    explicit_artifact.contract.revision = ond_protocol::REVISION;
+    explicit_artifact.packages[0] = old;
+    for manifest in [explicit, explicit_artifact] {
+        assert!(
+            link_with_debug(request_link(manifest))
+                .unwrap_err()
+                .iter()
+                .any(|error| error.contains("rebuild with the current compiler"))
+        );
+    }
 }

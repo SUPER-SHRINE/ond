@@ -53,10 +53,9 @@
 | ID | 要件の要約 | 規範定義元 | 対応するcase入力・期待 |
 | --- | --- | --- | --- |
 | TYPE-01 | 構造型同一性、位置独立、非公開fieldのpackage区別 | [TYPE-01の定義元](../language/v1/types.md#型同一性) | [anonymous_structs_match_across_files_and_function_signaturesの入力・期待](./implementation-index.md#既存回帰と要件) |
-| TYPE-02 | defined型の区別、同じunderlyingへの明示変換 | [TYPE-02の定義元](../language/v1/types.md#型同一性) | [defined_structs_stay_distinct_but_matching_underlying_casts_workの入力・期待](./implementation-index.md#既存回帰と要件) |
+| TYPE-02 | defined型の区別、同じunderlying typeを持つ型間の明示変換とpackage境界 | [TYPE-02の定義元](../language/v1/types.md#型同一性) | [同一package](./cases/regression-observations.md#defined_structs_stay_distinct_but_matching_underlying_casts_work)、[異なるpackage](./cases/regression-observations.md#異なるpackageの型の明示変換) |
 | TYPE-03 | 配列長・参照先・関数parameter/result列の一致 | [TYPE-03の定義元](../language/v1/types.md#型同一性) | [nested_arrays_pointers_and_function_parameter_names_are_structuralの入力・期待](./implementation-index.md#既存回帰と要件) |
 | TYPE-04 | 直接再帰拒否、pointer経由再帰受理 | [TYPE-04の定義元](../language/v1/types.md#型) | [recursive_pointer_elements_are_checked_after_resolutionの入力・期待](./implementation-index.md#既存回帰と要件) |
-| TYPE-05 | generic具体化経路で同じ宣言へ戻る型argument列 | [TYPE-05の定義元](../language/v1/types.md#型parameter) | [interface-values](./cases/interface-values.md) |
 | CAST-01 | 型不一致の暗黙変換拒否 | [CAST-01の定義元](../language/v1/types.md#型同一性) | [boundaries-conversions](./cases/boundaries-conversions.md) |
 | CAST-02 | 定数整数変換・実行時wrap変換 | [CAST-02の定義元](../language/v1/types.md#型同一性) | [numeric-casts](./cases/numeric-casts.md) |
 | CAST-03 | 数値型間の明示変換、ties-even/trunc、NaN/Inf/範囲外 | [CAST-03の定義元](../language/v1/types.md#型同一性) | [numeric-casts](./cases/numeric-casts.md) |
@@ -138,7 +137,7 @@
 | ID | 要件の要約 | 規範定義元 | 対応するcase入力・期待 |
 | --- | --- | --- | --- |
 | DIAG-01 | source errorを位置付き診断で返し、全検査成功時に成功結果を得る | [DIAG-01の定義元](../language/v1/declarations.md#診断と成功結果) | [static-diagnostics](./cases/static-diagnostics.md)、[diagnostic-causes](./cases/diagnostic-causes.md) |
-| DIAG-02 | Unicode/複数fileの診断位置 | [DIAG-02の定義元](../language/v1/declarations.md#診断と成功結果) | [static-diagnostics](./cases/static-diagnostics.md)、[static-seed](./cases/static-seed.md)、[diagnostic-causes](./cases/diagnostic-causes.md) |
+| DIAG-02 | Unicode/複数fileの診断位置 | [DIAG-02の定義元](../language/v1/declarations.md#診断と成功結果) | [static-diagnostics](./cases/static-diagnostics.md)、[static-seed](./cases/static-seed.md) |
 
 ## 成果物・build・target
 <!-- ond-spec-id: conformance/requirements-artifact-build-target -->

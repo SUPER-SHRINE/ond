@@ -38,7 +38,7 @@ pub fn resolve_field_reference(
     file: &ast::File,
     offset: usize,
 ) -> Option<ResolvedFieldReference> {
-    let (ty, field) = match reference_at(file, offset, Some((project, package)))? {
+    let (ty, field) = match find_reference(file, offset)? {
         Reference::Name {
             path,
             segment: 1,
@@ -98,7 +98,7 @@ pub fn resolve_local_value_reference(
         segment,
         function: Some(function),
         type_position: false,
-    } = reference_at(file, offset, None)?
+    } = find_reference(file, offset)?
     else {
         return None;
     };
@@ -126,7 +126,7 @@ pub fn resolve_reference(
             reference: name.span,
         });
     }
-    let reference = reference_at(file, offset, Some((project, package)))?;
+    let reference = find_reference(file, offset)?;
     match reference {
         Reference::Name {
             path,
@@ -168,7 +168,6 @@ pub fn resolve_reference(
                 reference: field.span,
             })
         }
-        Reference::AmbiguousIndex { .. } => unreachable!("bracket interpretation is resolved"),
     }
 }
 
@@ -258,99 +257,13 @@ fn implicit_method_dereference_type<'a>(
             }
             _ => None,
         },
-        ast::Type::Apply {
-            base, arguments, ..
-        } => match base.segments.as_slice() {
-            [name] => {
-                let spec = find_type_spec(package, &name.name)?;
-                let ty = substitute_type_spec(spec, arguments)?;
-                implicit_method_dereference_type(project, package, file, &ty, depth + 1)
-            }
-            [alias, name] => {
-                let import_path = import_path_for_alias(file, &alias.name)?;
-                let imported = project
-                    .packages
-                    .iter()
-                    .find(|candidate| candidate.logical_path == import_path)?;
-                let spec = find_type_spec(imported, &name.name)?;
-                let ty = substitute_imported_type_spec(spec, arguments, alias)?;
-                implicit_method_dereference_type(project, package, file, &ty, depth + 1)
-            }
-            _ => None,
-        },
         _ => None,
-    }
-}
-
-fn substitute_imported_type_spec(
-    spec: &ast::TypeSpec,
-    arguments: &[ast::Type],
-    alias: &ast::Ident,
-) -> Option<ast::Type> {
-    if spec.type_params.len() != arguments.len() {
-        return None;
-    }
-    let substitutions = spec
-        .type_params
-        .iter()
-        .zip(arguments)
-        .map(|(parameter, argument)| (parameter.name.as_str(), argument))
-        .collect::<BTreeMap<_, _>>();
-    let ty = qualify_imported_spec_type(&spec.ty, alias, &spec.type_params);
-    Some(substitute_type(&ty, &substitutions))
-}
-
-fn qualify_imported_spec_type(
-    ty: &ast::Type,
-    alias: &ast::Ident,
-    type_params: &[ast::Ident],
-) -> ast::Type {
-    match ty {
-        ast::Type::Named(path)
-            if path.segments.len() == 1
-                && type_params
-                    .iter()
-                    .any(|parameter| parameter.name == path.segments[0].name) =>
-        {
-            ty.clone()
-        }
-        ast::Type::Pointer(inner, span) => ast::Type::Pointer(
-            Box::new(qualify_imported_spec_type(inner, alias, type_params)),
-            *span,
-        ),
-        ast::Type::RawPointer(inner, span) => ast::Type::RawPointer(
-            Box::new(qualify_imported_spec_type(inner, alias, type_params)),
-            *span,
-        ),
-        ast::Type::Array { len, element, span } => ast::Type::Array {
-            len: len.clone(),
-            element: Box::new(qualify_imported_spec_type(element, alias, type_params)),
-            span: *span,
-        },
-        ast::Type::Apply {
-            base,
-            arguments,
-            span,
-        } if base.segments.len() == 1 => {
-            let mut base = base.clone();
-            base.segments.insert(0, alias.clone());
-            ast::Type::Apply {
-                base,
-                arguments: arguments
-                    .iter()
-                    .map(|argument| qualify_imported_spec_type(argument, alias, type_params))
-                    .collect(),
-                span: *span,
-            }
-        }
-        _ => qualify_imported_type(ty.clone(), alias),
     }
 }
 
 fn method_receiver_path(ty: &ast::Type, pointer_depth: usize) -> Option<(&ast::Path, usize)> {
     match ty {
         ast::Type::Named(path) => Some((path, pointer_depth)),
-        ast::Type::Apply { base, .. } => Some((base, pointer_depth)),
         ast::Type::Pointer(inner, _) => method_receiver_path(inner, pointer_depth + 1),
         _ => None,
     }
@@ -393,15 +306,9 @@ fn method_in_package(
 fn exact_receiver_name(ty: &ast::Type) -> Option<(&str, bool)> {
     match ty {
         ast::Type::Named(path) if path.segments.len() == 1 => Some((&path.segments[0].name, false)),
-        ast::Type::Apply { base, .. } if base.segments.len() == 1 => {
-            Some((&base.segments[0].name, false))
-        }
         ast::Type::Pointer(inner, _) => match inner.as_ref() {
             ast::Type::Named(path) if path.segments.len() == 1 => {
                 Some((&path.segments[0].name, true))
-            }
-            ast::Type::Apply { base, .. } if base.segments.len() == 1 => {
-                Some((&base.segments[0].name, true))
             }
             _ => None,
         },
@@ -611,77 +518,6 @@ enum Reference<'a> {
         ty: &'a ast::Type,
         field: &'a ast::Ident,
     },
-    AmbiguousIndex {
-        base: &'a ast::Path,
-        index: &'a ast::Expr,
-        argument: &'a ast::Type,
-        function: Option<CompletionScope<'a>>,
-    },
-}
-
-fn reference_at<'a>(
-    file: &'a ast::File,
-    offset: usize,
-    context: Option<(&ast::Project, &ast::Package)>,
-) -> Option<Reference<'a>> {
-    let mut reference = find_reference(file, offset)?;
-    while let Reference::AmbiguousIndex {
-        base,
-        index,
-        argument,
-        function,
-    } = reference
-    {
-        let root = base.segments.first()?;
-        reference = if has_local_binding(function, &root.name, root.span.start)
-            || bracket_base_is_global(base, file, context)
-        {
-            find_in_expr(index, offset, function)?
-        } else {
-            find_in_type(argument, offset, function)?
-        };
-    }
-    Some(reference)
-}
-
-fn bracket_base_is_global(
-    base: &ast::Path,
-    file: &ast::File,
-    context: Option<(&ast::Project, &ast::Package)>,
-) -> bool {
-    let (files, name) = match base.segments.as_slice() {
-        [name] => (
-            context.map_or(std::slice::from_ref(file), |(_, pkg)| pkg.files.as_slice()),
-            name,
-        ),
-        [alias, name] => {
-            let Some(package) = context.and_then(|(project, _)| {
-                let path = import_path_for_alias(file, &alias.name)?;
-                project
-                    .packages
-                    .iter()
-                    .find(|package| package.logical_path == path)
-            }) else {
-                return false;
-            };
-            (package.files.as_slice(), name)
-        }
-        _ => return false,
-    };
-    files
-        .iter()
-        .flat_map(|file| &file.decls)
-        .any(|decl| match decl {
-            ast::TopLevelDecl::Var(decl) => decl
-                .specs
-                .iter()
-                .any(|spec| spec.names.iter().any(|value| value.name == name.name)),
-            ast::TopLevelDecl::Const(decl) => decl
-                .specs
-                .iter()
-                .any(|spec| spec.names.iter().any(|value| value.name == name.name)),
-            _ => false,
-        })
 }
 
 fn resolve_name(
@@ -699,17 +535,6 @@ fn resolve_name(
         if !type_position && let Some(binding) = local_binding_info(function, &ident.name, offset) {
             return Some(ResolvedReference {
                 target: ResolvedTarget::Declaration(binding.declaration),
-                reference: ident.span,
-            });
-        }
-        if type_position
-            && let Some(parameter) = function
-                .into_iter()
-                .flat_map(CompletionScope::type_params)
-                .find(|parameter| parameter.name == ident.name)
-        {
-            return Some(ResolvedReference {
-                target: ResolvedTarget::Declaration(parameter.span),
                 reference: ident.span,
             });
         }
@@ -1033,36 +858,10 @@ fn find_in_expr<'a>(
                     .find_map(|arg| find_in_expr(arg, offset, function))
             })
         }
-        ast::Expr::TypeApply {
-            base,
-            arguments,
-            index_fallback,
-            ..
-        } => find_in_expr(base, offset, function).or_else(|| {
-            index_fallback
-                .as_deref()
-                .zip(arguments.first())
-                .and_then(|(index, argument)| {
-                    ambiguous_index(base, index, argument, offset, function)
-                })
-                .or_else(|| {
-                    arguments
-                        .iter()
-                        .find_map(|ty| find_in_type(ty, offset, function))
-                })
-        }),
-        ast::Expr::Index {
-            base,
-            index,
-            type_fallback,
-            ..
-        } => find_in_expr(base, offset, function)
-            .or_else(|| {
-                type_fallback
-                    .as_deref()
-                    .and_then(|argument| ambiguous_index(base, index, argument, offset, function))
-            })
-            .or_else(|| find_in_expr(index, offset, function)),
+        ast::Expr::AllocType { ty, .. } => find_in_type(ty, offset, function),
+        ast::Expr::Index { base, index, .. } => {
+            find_in_expr(base, offset, function).or_else(|| find_in_expr(index, offset, function))
+        }
         ast::Expr::Cast { expr, ty, .. } => {
             find_in_expr(expr, offset, function).or_else(|| find_in_type(ty, offset, function))
         }
@@ -1122,49 +921,8 @@ fn resolve_composite_field(
             let imported_ty = find_type(imported, &path.segments[1].name)?;
             resolve_field(imported, imported_ty, name, depth + 1)
         }
-        ast::Type::Apply {
-            base, arguments, ..
-        } if base.segments.len() == 1 => {
-            let spec = find_type_spec(package, &base.segments[0].name)?;
-            let ty = substitute_type_spec(spec, arguments)?;
-            resolve_composite_field(project, package, file, &ty, name, depth + 1)
-        }
-        ast::Type::Apply {
-            base, arguments, ..
-        } if base.segments.len() == 2 => {
-            if !is_exported(&base.segments[1].name) || !is_exported(name) {
-                return None;
-            }
-            let import_path = import_path_for_alias(file, &base.segments[0].name)?;
-            let imported = project
-                .packages
-                .iter()
-                .find(|candidate| candidate.logical_path == import_path)?;
-            let spec = find_type_spec(imported, &base.segments[1].name)?;
-            let ty = substitute_type_spec(spec, arguments)?;
-            let imported_file = imported.files.first()?;
-            resolve_composite_field(project, imported, imported_file, &ty, name, depth + 1)
-        }
         _ => None,
     }
-}
-
-fn ambiguous_index<'a>(
-    base: &'a ast::Expr,
-    index: &'a ast::Expr,
-    argument: &'a ast::Type,
-    offset: usize,
-    function: Option<CompletionScope<'a>>,
-) -> Option<Reference<'a>> {
-    let ast::Expr::Name(base) = base else {
-        return None;
-    };
-    contains(index.span(), offset).then_some(Reference::AmbiguousIndex {
-        base,
-        index,
-        argument,
-        function,
-    })
 }
 
 fn find_in_type<'a>(
@@ -1173,24 +931,6 @@ fn find_in_type<'a>(
     function: Option<CompletionScope<'a>>,
 ) -> Option<Reference<'a>> {
     match ty {
-        ast::Type::Apply {
-            base, arguments, ..
-        } => base
-            .segments
-            .iter()
-            .position(|ident| contains(ident.span, offset))
-            .map(|segment| Reference::Name {
-                path: base,
-                segment,
-                function,
-                type_position: true,
-            })
-            .or_else(|| {
-                arguments
-                    .iter()
-                    .find_map(|argument| find_in_type(argument, offset, function))
-            }),
-        ast::Type::Resolved(_, _) => None,
         ast::Type::Named(path) => path
             .segments
             .iter()
@@ -1284,6 +1024,9 @@ fn call_result_type(
     callee: &ast::Expr,
     limit: usize,
 ) -> Option<ast::Type> {
+    if let ast::Expr::AllocType { ty, span } = callee {
+        return Some(ast::Type::Pointer(Box::new(ty.clone()), *span));
+    }
     let ast::Expr::Name(path) = callee else {
         return None;
     };
@@ -1402,18 +1145,6 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
             element: Box::new(qualify_imported_type(*element, alias)),
             span,
         },
-        ast::Type::Apply {
-            mut base,
-            arguments,
-            span,
-        } if base.segments.len() == 1 => {
-            base.segments.insert(0, alias.clone());
-            ast::Type::Apply {
-                base,
-                arguments,
-                span,
-            }
-        }
         other => other,
     }
 }
@@ -1723,122 +1454,7 @@ fn field_type_in_project(
             )?;
             Some(qualify_imported_type(ty, &path.segments[0]))
         }
-        ast::Type::Apply {
-            base, arguments, ..
-        } if base.segments.len() == 1 => {
-            let spec = find_type_spec(package, &base.segments[0].name)?;
-            let ty = substitute_type_spec(spec, arguments)?;
-            field_type_in_project(project, package, file, &ty, name, depth + 1)
-        }
-        ast::Type::Apply {
-            base, arguments, ..
-        } if base.segments.len() == 2 => {
-            let import_path = import_path_for_alias(file, &base.segments[0].name)?;
-            let imported = project
-                .packages
-                .iter()
-                .find(|candidate| candidate.logical_path == import_path)?;
-            let spec = find_type_spec(imported, &base.segments[1].name)?;
-            let ty = substitute_type_spec(spec, arguments)?;
-            let imported_file = imported.files.first()?;
-            let ty = field_type_in_project(project, imported, imported_file, &ty, name, depth + 1)?;
-            Some(qualify_imported_type(ty, &base.segments[0]))
-        }
         _ => None,
-    }
-}
-
-fn find_type_spec<'a>(package: &'a ast::Package, name: &str) -> Option<&'a ast::TypeSpec> {
-    package.files.iter().find_map(|file| {
-        file.decls.iter().find_map(|decl| {
-            let ast::TopLevelDecl::Type(decl) = decl else {
-                return None;
-            };
-            decl.specs.iter().find(|spec| spec.name.name == name)
-        })
-    })
-}
-
-fn substitute_type_spec(spec: &ast::TypeSpec, arguments: &[ast::Type]) -> Option<ast::Type> {
-    if spec.type_params.len() != arguments.len() {
-        return None;
-    }
-    let substitutions = spec
-        .type_params
-        .iter()
-        .zip(arguments)
-        .map(|(parameter, argument)| (parameter.name.as_str(), argument))
-        .collect::<BTreeMap<_, _>>();
-    Some(substitute_type(&spec.ty, &substitutions))
-}
-
-fn substitute_type(ty: &ast::Type, substitutions: &BTreeMap<&str, &ast::Type>) -> ast::Type {
-    match ty {
-        ast::Type::Named(path) if path.segments.len() == 1 => substitutions
-            .get(path.segments[0].name.as_str())
-            .map_or_else(|| ty.clone(), |ty| (*ty).clone()),
-        ast::Type::Named(_) | ast::Type::Resolved(_, _) => ty.clone(),
-        ast::Type::Apply {
-            base,
-            arguments,
-            span,
-        } => ast::Type::Apply {
-            base: base.clone(),
-            arguments: arguments
-                .iter()
-                .map(|argument| substitute_type(argument, substitutions))
-                .collect(),
-            span: *span,
-        },
-        ast::Type::Pointer(inner, span) => {
-            ast::Type::Pointer(Box::new(substitute_type(inner, substitutions)), *span)
-        }
-        ast::Type::RawPointer(inner, span) => {
-            ast::Type::RawPointer(Box::new(substitute_type(inner, substitutions)), *span)
-        }
-        ast::Type::Array { len, element, span } => ast::Type::Array {
-            len: len.clone(),
-            element: Box::new(substitute_type(element, substitutions)),
-            span: *span,
-        },
-        ast::Type::Struct { fields, span } => ast::Type::Struct {
-            fields: fields
-                .iter()
-                .map(|field| ast::Field {
-                    name: field.name.clone(),
-                    ty: substitute_type(&field.ty, substitutions),
-                    span: field.span,
-                })
-                .collect(),
-            span: *span,
-        },
-        ast::Type::Func { signature, span } => ast::Type::Func {
-            signature: substitute_type_signature(signature, substitutions),
-            span: *span,
-        },
-    }
-}
-
-fn substitute_type_signature(
-    signature: &ast::TypeSignature,
-    substitutions: &BTreeMap<&str, &ast::Type>,
-) -> ast::TypeSignature {
-    ast::TypeSignature {
-        params: signature
-            .params
-            .iter()
-            .map(|parameter| ast::TypeParameter {
-                name: parameter.name.clone(),
-                ty: substitute_type(&parameter.ty, substitutions),
-                span: parameter.span,
-            })
-            .collect(),
-        results: signature
-            .results
-            .iter()
-            .map(|result| substitute_type(result, substitutions))
-            .collect(),
-        span: signature.span,
     }
 }
 

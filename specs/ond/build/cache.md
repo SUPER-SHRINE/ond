@@ -7,7 +7,7 @@
 PackageArtifactとmanifestのfieldは[成果物schema](../artifacts.md#packageartifactとcompilationmanifest)に従う。
 
 package build_id、content_hash、image build_idは以下の公開識別子規則に従う。\
-再利用の可否はsource、設定、依存、具体化した意味型・定数値と公開interfaceを反映する。
+再利用の可否はsource、設定、依存、確定した意味型・定数値と公開interfaceを反映する。
 
 ### Canonical JSON
 <!-- ond-spec-id: build/canonical-json -->
@@ -42,7 +42,7 @@ package build_idは次のPackageBuildInputをcanonical JSON化したbytesのSHA-
 | PackageBuildInput | `contract: Contract`, `compiler_id: string`, `manifest_hash: string`, `package: string`, `sources: SourceHash[]`, `dependencies: map<string,string>`, `generation: Generation`, 条件付き`roles: RoleBuildInput` |
 | RoleBuildInput | `names: string[]`, `selected: string or null` |
 | SourceHash | `path: string`, `content_hash: string` |
-| Generation | `instances: Instance[]`, `types: TypeExpr[]`, `nominals: Nominal[]`, `constants: OwnedConstant[]`, `interface: NormalizedInterface` |
+| Generation | `types: TypeExpr[]`, `nominals: Nominal[]`, `constants: OwnedConstant[]`, `interface: NormalizedInterface` |
 
 manifest_hashは全packageに共通して今回compileするproject rootのond.tomlの全file bytesのSHA-256、SourceHash.content_hashはsource fileの全bytesのSHA-256とする。\
 BOMと改行を含む入力bytesを保持し、pathはpackageを構成するsource directory（依存packageもそのpackage directory）からの相対pathを`/`で区切る。\
@@ -56,11 +56,11 @@ roles以外の既存入力とcanonical JSON規則を維持し、roles table省�
 異なる選択roleは選択後の生成集合が同じ場合も異なるPackageBuildInputとなる。\
 roles fieldはhash計算用であり、PackageArtifact、Object、CompilationManifest、Contractのfield集合と版識別は[成果物schema](../artifacts.md#版識別と互換条件)に従う。
 
-### 意味型・具体化・定数の正規化
+### 意味型と定数の正規化
 <!-- ond-spec-id: build/normalized-generation -->
 
 本節のsource、宣言、式、importの母集団は、各所属projectで[role選択](../language/v1/roles.md#対象集合と選択)を行った後の集合とする。\
-全nongeneric宣言、全source式とruntime conditionの両branchという記述も、この母集団内へ適用する。\
+全宣言、全source式とruntime conditionの両branchという記述も、この母集団内へ適用する。\
 source hashは選択前の原文全bytesを対象とし、非選択部分の編集もsource内容の変更として扱う。
 
 TypeExprは次の外部tag表現とし、構成要素の順序を型同一性の規則に対応づける。\
@@ -79,17 +79,15 @@ primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`�
 | --- | --- |
 | NormalizedSignature | `parameters: TypeExpr[]`, `returns: TypeExpr[]` |
 | NormalizedField | `name: string`, `ty: TypeExpr`, `private_owner: string or null` |
-| NominalId | `package: string`, `name: string`, `arguments: TypeExpr[]` |
+| NominalId | `package: string`, `name: string` |
 | Nominal | `identity: NominalId`, `underlying: TypeExpr`, `methods: NormalizedMethod[]` |
-| NormalizedMethod | `name: string`, `signature: NormalizedSignature`, `pointer_receiver: bool`, `identity: InstanceId` |
-| InstanceId | `declaration: DeclarationId`, `receiver_arguments: TypeExpr[]`, `type_arguments: TypeExpr[]` |
-| Instance | `identity: InstanceId`, `signature: NormalizedSignature` |
-| OwnedConstant | `owner: InstanceId`, `value: NormalizedValue` |
+| NormalizedMethod | `name: string`, `signature: NormalizedSignature`, `pointer_receiver: bool`, `identity: DeclarationId` |
+| OwnedConstant | `owner: DeclarationId`, `value: NormalizedValue` |
 | NormalizedValue | `ty: TypeExpr`, `kind: NormalizedValueKind` |
 | NormalizedInterface | `package: string`, `exports: map<string,NormalizedExport>` |
 
 DeclarationIdは次の単一keyの外部tag objectである。\
-Pは論理package path、N/M/receiverはsource宣言名とする。
+packageは論理package path、nameとreceiverはsource宣言名とする。
 
 | variant | payload field |
 | --- | --- |
@@ -99,27 +97,21 @@ Pは論理package path、N/M/receiverはsource宣言名とする。
 | Global、Constant | `package: string`, `name: string` |
 
 operator tokenとreceiverを含むoperand_countは[operator宣言](../language/v1/expressions.md#user-defined-operator)に従う。\
-NominalId.argumentsは型宣言の型parameter順とし、nongeneric型では空arrayとする。\
-Functionのreceiver_argumentsは空、type_argumentsはtop-level generic関数の型適用で明示した型argumentを宣言順に並べた列とする。\
-Method/Operatorのreceiver_argumentsはreceiver基底型の具体的な型argumentを宣言順に並べ、type_argumentsは空arrayとする。\
-Global/Constantとnongeneric Functionは両argument列を空arrayとする。\
 signature.parametersはreceiverを除くsource-visible列である。
 
-Generation.instancesは今回compileに含まれる全source packageの、静的検査対象となる全nongeneric宣言内のsource使用を根とする。\
-generic function/method/operatorの使用から[型parameterの具体化経路の成立条件](../language/v1/types.md#型parameter)に従って本体内の使用へ推移閉包を取り、宣言owner packageごとに各InstanceIdを1個収録する。\
-Generation.typesの母集団は当該packageの全nongeneric宣言とinstancesの全具体化とし、その宣言型、function signature自体のFunction型、parameter/result、receiver、field、local宣言、各source式に確定した型を集合として収録する。\
-この集合をPointer/RawPointerの参照先、Arrayの要素、Functionのparameter/result、Structのfield、Definedの型argumentとunderlyingの構成型へ再帰的に閉じる。\
+Generation.typesの母集団は当該packageの全宣言とし、その宣言型、function signature自体のFunction型、parameter/result、receiver、field、local宣言、各source式に確定した型を集合として収録する。\
+この集合をPointer/RawPointerの参照先、Arrayの要素、Functionのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
 言語の明示変換とreceiver調整後の型も含める。\
 型構文内の配列長式は確定したArray.lengthにだけ反映し、その式のoperand/演算結果型は独立したtypes要素へ加えない。\
 NominalIdを参照する位置ではunderlyingを展開せず、Generation.nominalsへsignature、本体型、公開interfaceから到達するnominalの閉包を各identityにつき1個収録する。\
 すべての名前付き型はDefined参照で表し、underlyingはNominal表だけで展開する。\
-nongeneric宣言型それ自体とそこで使う構成型もtypes/nominalsへ収録し、type宣言内の配列長等は型構造に含めてconstantsへ重複収録しない。\
+宣言型それ自体とそこで使う構成型もtypes/nominalsへ収録し、type宣言内の配列長等は型構造に含めてconstantsへ重複収録しない。\
 これによりpointer経由の再帰も有限な参照で表す。\
-nominalのmethodsは、その型の公開nongeneric methodと公開generic methodの収録済み具体化をname順、同名ならidentityのcanonical JSON bytes辞書順に並べ、物理symbol名をNormalizedMethod.identityへ置換する。
+nominalのmethodsは、その型の公開methodをname順に並べ、物理symbol名をNormalizedMethod.identityへ置換する。
 
-Generation.constantsは全nongeneric function/method/operator/global/const宣言とinstancesの具体化を母集団とし、次のsource値抽出で得る最大の定数部分式と静的aggregate/文字列実体を、ownerと型付き確定値の組として収録する。\
+Generation.constantsは全function/method/operator/global/const宣言を母集団とし、次のsource値抽出で得る最大の定数部分式と静的aggregate/文字列実体を、ownerと型付き確定値の組として収録する。\
 型構文内の配列長式を除くsource値式の親子関係を用い、他の値式を親に持たない各式を根とする。\
-callのcallee/argumentはcall式の子、各operandは演算式の子として再帰し、未使用nongeneric宣言の本体とruntime conditionの両branchも含める。\
+callのcallee/argumentはcall式の子、各operandは演算式の子として再帰し、未使用の宣言の本体とruntime conditionの両branchも含める。\
 ここで定数部分式とは、元の型文脈を保ってconst initializerへ用いたときに言語のconst適格性を満たすsource式である。\
 式全体が定数ならその型付き値を1個収録し、定数でない式はsourceのoperandへ再帰して同じ処理を行う。\
 したがって`x+1`の`1`は収録し、`(1+2)*3`は結果`9`だけを収録する。\
@@ -127,10 +119,9 @@ callのcallee/argumentはcall式の子、各operandは演算式の子として�
 同じ値評価経路にあるnestedの定数aggregateと文字列literalは静的実体として追加し、途中のscalar定数部分式は最大式へまとめる。\
 静的実体もこの経路で到達したsourceだけから収録し、hashのための追加の値評価を行わない。\
 型専用の配列長は型構造へ含め、型抽出は名前・型検査の対象全体に適用する。\
-package-level global/constのownerはGlobal/Constant DeclarationIdを持ち両argument列が空のInstanceIdとし、instances列への所属を要求しない。\
-function/method/operator本体の値と静的実体はそのInstanceIdをownerとする。
+ownerには値と静的実体を含むfunction、method、operator、global、constのDeclarationIdを使う。
 
-NormalizedInterface.exportsのbinding集合は[公開interface](../artifacts.md#公開interface)と同じ非generic公開宣言集合とする。\
+NormalizedInterface.exportsのbinding集合は[公開interface](../artifacts.md#公開interface)と同じ公開宣言集合とする。\
 NormalizedExportは同節のExportと同じ外部tagを使い、TypeRefをTypeExpr、ValueをNormalizedValueへ置換する。\
 NormalizedValueKindはwire ValueKindと同じunit/scalar variantを持ち、Compositeだけ`{"Composite":[[u32,NormalizedValue],...]}`として再帰する。\
 Compositeの対はindex昇順、zero valueの要素は省略し、全要素がzeroならkindを`"Zero"`に統一する。\
@@ -140,14 +131,14 @@ scalar payloadと型の整合は[型付きwire Value](../artifacts.md#公開inte
 
 Generationの各集合列はelementのcanonical JSON bytesのbyte辞書順に並べ、同一elementを重複収録しない。\
 nominalsはidentityのcanonical bytes順とする。\
-signature、struct fields、配列要素、型argumentの列順はそれぞれの意味順を保つ。\
-内部型番号、source位置、要求回数、物理的なstorage共有、registerやbranch/slot offsetの定数は正規化入力へ加えない。
+signature、struct fields、配列要素の列順はそれぞれの意味順を保つ。\
+内部型番号、source位置、物理的なstorage共有、registerやbranch/slot offsetの定数は正規化入力へ加えない。
 
 ### 再利用と公開
 <!-- ond-spec-id: build/cache-publication -->
 
 全artifactの参照先、checksum、package集合、依存関係を検証できた場合だけfrontendを省略できる。\
-sourceが変われば具体化集合、型構造、確定値を再確認し、package build_idが変化したObjectを生成する。\
+sourceが変われば型構造と確定値を再確認し、package build_idが変化したObjectを生成する。\
 壊れた索引・checksum不一致・不適合なcacheはmissとして再生成し、明示link入力の破損または不一致はlink errorとなる。\
 compile失敗時は以前の成功成果物を保持し、公開するfileは同じdirectory内の一時fileの書込み完了後renameする。
 
@@ -164,7 +155,7 @@ source読込、構文解析、依存graph収集はcompileごとに行う。\
 一つでも不一致ならproject全体に型付きfrontendを実行し、Object生成は再計算したpackage build_idの変化に応じて行う。\
 `frontend_ran`は型付きfrontendを実行したことを示す。
 
-検査はcold/warm、diamond依存、実装だけの変更、generic具体化の追加、sourceの追加・削除・rename、manifest/compiler変更、仮想sourceとの衝突を入力として再利用範囲を照合する。\
+検査はcold/warm、diamond依存、実装だけの変更、sourceの追加・削除・rename、manifest/compiler変更、仮想sourceとの衝突を入力として再利用範囲を照合する。\
 壊れたcacheからの再生成、明示link入力の破損error、fresh linkとのimage一致、診断位置、既存出力の保持も外部の観測結果である。
 
 ## process内意味解析キャッシュ
@@ -187,7 +178,7 @@ Object生成の永続キャッシュは[パッケージ成果物・独立コン�
 
 各参照環境には[role可視性](../language/v1/roles.md#名前解決とscope)を併せて適用し、依存境界は[project境界規則](./roles.md#project境界)に従う。
 
-function、method、operatorの呼出しとgeneric宣言の特殊化では、定義元の参照環境を維持する。\
+function、method、operatorの本体は定義元の参照環境で検査する。\
 型、constant、globalの解決にも同じ規則を使う。
 
 ### 同一性と失効
@@ -195,7 +186,7 @@ function、method、operatorの呼出しとgeneric宣言の特殊化では、定
 
 再利用の判定にはsourceの内容とidentity、および参照するsourceの依存関係を用いる。\
 同じ内容と参照環境を再利用条件とする。\
-依存関係には型、constant、generic定義と同一packageのprivate declarationを含め、それらすべての内容と参照環境の一致を再利用条件とする。
+依存関係には型、constant、参照先の関数、同一packageのprivate declarationを含め、それらすべての内容と参照環境の一致を再利用条件とする。
 
 参照環境のfinal・role設定、依存edgeの明示roleと解決した選択role、source位置のrole文脈の変更は[role cache入力](./roles.md#cache入力)に従って失効へ反映する。\
 永続cache、frontend省略を判断する索引、LSPの名前索引と失敗診断にも同じ一致条件を適用する。

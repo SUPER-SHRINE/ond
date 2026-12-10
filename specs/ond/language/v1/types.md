@@ -55,59 +55,8 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 演算は[custom優先・builtin継承の解決規則](./expressions.md#user-defined-operator)に従う
 - assignment、argument、returnは要求型との同一性を成立条件とする
   - defined typeとunderlying typeの値を渡す場合もこの条件で検査する
-- defined type とその underlying type、または同一の underlying type を持つ defined type の間は `value as T` で明示変換できる
 - direct recursive type は compile error とし、pointer を介した recursive type は許可する
 - struct field の先頭が ASCII 大文字なら他 package から参照でき、それ以外は宣言 package 内だけから参照できる
-
-### 型parameter
-<!-- ond-spec-id: type-system/type-parameters -->
-
-型とtop-level関数は、明示的な型parameterを持てる。\
-generic型のmethodは、receiverの型argument位置でmethod内の型parameterを宣言する。
-
-```ond
-type Box[T] struct { value: T }
-
-func Identity[T](value: T) -> T {
-    return value
-}
-
-func (box: *Box[Element]) Set(value: Element) {
-    box.value = value
-}
-
-box := Box[u32]{value: Identity[u32](7)}
-```
-
-- 型parameterは型を表すidentifierであり、同じ宣言内で相異なる名前を持つ
-- generic型とtop-level関数の使用時は型parameter数と一致する型argument列を明示する
-  - generic methodは具体的なreceiver型から型argumentを推論する
-- generic型は型argument列ごとに具体化する
-  - 同じ宣言と同じ型argument列は同じdefined typeを表し、異なる型argument列は異なるdefined typeを表す
-- generic関数も型argument列ごとに具体化し、通常の静的関数callとして実行する
-  - function pointer値に使うgeneric関数は型argumentを明示して具体化する
-- 各generic型・関数・method・operatorの使用を根とする具体化の経路で、同じsource宣言を再び要求する型argument列が、その経路で最初に要求した列と同一であることを成立条件とする
-  - methodとoperatorでは具体的なreceiver型から定まる型argument列を比較する
-  - 直接再帰と相互再帰に同じ条件を適用し、不成立な要求はcompile errorとする
-  - 異なる使用を根とする経路はそれぞれ検査し、独立した型argument列の具体化を受理する
-- 経路内の新たな要求は、具体化した宣言のunderlying type・signature・本体に明記されたgeneric型適用・generic関数適用、または具体的なreceiverから選択されるgeneric method・operatorの使用へ型argumentを代入して生じる要求である
-  - 呼出しを伴わないgeneric関数値の型適用も含める
-  - 明記された型適用が別の型適用の型argument内にある場合も、要求元の経路で成立条件を検査する
-  - 成立した型argumentの構成型と、使用側から渡された型argumentの構成型は通常の型条件で検査し、その構成型のgeneric型定義の検査は独立した要求を根とする
-  - 型parameterを型として参照するfield・parameter・resultは、使用側から渡された構成型を検査する経路として扱う
-- 宣言名と型parameter listの間には空白を入れない
-  - `type Box[T] ...` はgeneric型宣言、`type Buffer [N]u8` は長さ`N`の配列をunderlying typeとする通常の型宣言である
-- packageを跨ぐ参照には通常の公開規則を適用する
-  - 宣言名と、外部から直接参照するfieldなどはASCII大文字で始める
-- generic methodのreceiverは、generic型の各型argument位置へfreshで相異なる識別子を1個ずつ書き、それらがmethod内の型parameterを導入する
-  - receiver側の型parameter名は元の型宣言と独立して選べる
-- `operator`宣言の型parameterは[operator規則](./expressions.md#user-defined-operator)に従う
-- generic関数、generic method、generic operatorの本体は、型argumentに依存しない値名と字句scopeを宣言時に検査する
-  - 一度も具体化されない宣言でも未定義名はcompile errorとする
-- generic関数、generic method、generic operatorの型argumentに依存する本体エラーは、失敗した定義内の式を主位置、具体化を要求した使用箇所と入れ子の具体化箇所を関連位置として報告する
-  - 同じ具体化の同じ定義エラーを複数箇所が要求した場合は、1個の診断に各使用箇所を関連位置として付ける
-  - 独立した別の具体化失敗は続けて検査する
-- generic型のunderlying typeを具体化して初めて判明するエラーは、その適用型を要求した箇所を主位置、失敗したgeneric型定義を関連位置として報告する
 
 ### 型同一性
 <!-- ond-spec-id: type-system/type-identity -->
@@ -138,6 +87,12 @@ box := Box[u32]{value: Identity[u32](7)}
 浮動小数点型のリテラルは[浮動小数点規則](./runtime-behavior.md#floating-point-arithmetic)、固定小数点型のリテラルは[固定小数点規則](./runtime-behavior.md#fixed-point-arithmetic)に従う。
 
 型変換は `value as T` と書く。\
+対象となる型の最外層がdefined typeである間は、その型宣言のunderlying typeを辿る。\
+変換元と変換先で得た型が上記の同一性を満たす場合は明示変換が成立し、変換先の型で変換元と同じ値を得る。\
+この変換はスカラー値の格納bitsを保ち、配列の要素とstructのfieldの値を変換結果へコピーする。\
+この条件は異なるpackageで宣言した型にも適用する。構成型に含まれるdefined typeの宣言identityと非公開fieldの所属packageは、型同一性の比較に含める。\
+raw pointer型が関わる変換には[unsafeと変換の条件](./static-checking.md#型)を適用する。
+
 次の変換には明示的な型変換が必要である。
 
 - 異なる数値型（整数、浮動小数点、固定小数点）の間
@@ -149,7 +104,6 @@ box := Box[u32]{value: Identity[u32](7)}
 実行時の整数間変換は、source型の幅と符号で解釈した数学的整数値vに対し、変換先の幅Mのbit patternをv mod 2^M（0以上2^M未満）とする。\
 結果値はこのbit patternを変換先型の符号で解釈し、[整数表現](./runtime-behavior.md#integer-arithmetic)に従う。\
 整数間以外の数値変換には次の規則を適用する。\
-同じunderlying型同士の変換は値の格納bitsを保持する。\
 異なるunderlying型を持つ数値defined type間の変換には、sourceと変換先のunderlying型の規則を適用する。
 
 | 変換先 | source値 | 結果と成立条件 |
@@ -249,15 +203,10 @@ methodはnamed typeに結び付いた通常関数の糖衣構文である。
 type Counter struct { value: i32 }
 func (counter: Counter) Value() -> i32 { return counter.value }
 func (counter: *Counter) Add(amount: i32) { counter.value += amount }
-
-type Box[T] struct { value: T }
-func (box: *Box[Element]) Set(value: Element) { box.value = value }
 ```
 
-- receiverは `T`、`*T`、generic型の `T[P1, ...]`、または `*T[P1, ...]` で、`T`を宣言したpackage内でだけ宣言できる
+- receiverは `T` または `*T` で、`T`を宣言したpackage内でだけ宣言できる
   - `T`のunderlying typeはstructに限らない
-- generic methodの型parameterはreceiverの具体型から位置ごとに推論し、その型argument列ごとに静的関数へ具体化する
-  - method本体の値名と字句scopeは宣言時に検査し、型argumentに依存する型検査は具体化時に行う
 - value receiverは値をcopyし、pointer receiverはpointer値を渡す
   - method呼出しでは完全一致、addressableなreceiverの1段のaddress取得、pointer receiverの1段の参照外しの順で候補を選ぶ
   - 通常のfieldアクセスと明示変換はそれぞれの規則で解決する

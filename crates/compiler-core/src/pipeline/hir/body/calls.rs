@@ -7,7 +7,6 @@ use crate::{
     semantic::{TypeId, TypeKind},
     source::Span,
 };
-use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct ResolvedMethodCandidate {
     pub(super) package_id: PackageId,
@@ -27,8 +26,8 @@ impl BodyLowerer<'_> {
         for receiver in self.operator_receivers(receiver) {
             let mut actual = known.to_vec();
             actual[0] = Some(receiver.ty);
-            for (package_id, _, _, declaration) in &declarations {
-                if let Some((signature, _)) =
+            for (package_id, _, declaration) in &declarations {
+                if let Some(signature) =
                     self.resolve_operator_candidate(*package_id, declaration, &actual)
                 {
                     return Some(
@@ -81,8 +80,8 @@ impl BodyLowerer<'_> {
                 .iter()
                 .map(|argument| Some(argument.ty))
                 .collect::<Vec<_>>();
-            for (package_id, logical_path, declaration_index, declaration) in &declarations {
-                let Some((signature, type_arguments)) =
+            for (package_id, logical_path, declaration) in &declarations {
+                let Some(signature) =
                     self.resolve_operator_candidate(*package_id, declaration, &known)
                 else {
                     continue;
@@ -102,39 +101,13 @@ impl BodyLowerer<'_> {
                 }
                 let function_type = signature.function_type();
                 let ty = self.types.function(function_type.clone(), span);
-                let symbol = if let Some(type_arguments) = type_arguments {
-                    let symbol = super::super::canonical_generic_operator_symbol(
-                        logical_path,
-                        name,
-                        &parameters,
-                        &type_arguments,
-                        self.types,
-                        self.universe,
-                    );
-                    self.universe
-                        .iter()
-                        .find(|p| p.id == *package_id)
-                        .expect("operator owner must exist")
-                        .specializations
-                        .borrow_mut()
-                        .insert(
-                            symbol.clone(),
-                            super::super::types::GenericSpecialization::Operator {
-                                declaration: *declaration_index,
-                                arguments: type_arguments,
-                            },
-                        );
-                    self.record_generic_request(&symbol, span);
-                    symbol
-                } else {
-                    super::super::canonical_operator_symbol(
-                        logical_path,
-                        name,
-                        &parameters,
-                        self.types,
-                        self.universe,
-                    )
-                };
+                let symbol = super::super::canonical_operator_symbol(
+                    logical_path,
+                    name,
+                    &parameters,
+                    self.types,
+                    self.universe,
+                );
                 self.record_generation_type(actual_arguments[0].ty);
                 return Some(Some(hir::Call {
                     callee: Box::new(hir::Expr {
@@ -157,31 +130,25 @@ impl BodyLowerer<'_> {
         receiver: TypeId,
         arity: usize,
         span: Span,
-    ) -> Vec<(PackageId, String, usize, ast::OperatorDecl)> {
+    ) -> Vec<(PackageId, String, ast::OperatorDecl)> {
         if matches!(name, ast::OperatorName::Index | ast::OperatorName::IndexSet)
             && self.types.is_raw_pointer(receiver)
         {
             return Vec::new();
         }
         let mut base = receiver;
-        while self.types.generic_instance(base).is_none()
-            && self
-                .types
-                .get(base)
-                .and_then(|ty| ty.name.as_ref())
-                .is_none()
+        while self
+            .types
+            .get(base)
+            .and_then(|ty| ty.name.as_ref())
+            .is_none()
         {
             let Some(TypeKind::Pointer(pointee)) = self.types.kind(base) else {
                 return Vec::new();
             };
             base = *pointee;
         }
-        let declaration = self
-            .types
-            .generic_instance(base)
-            .map(|instance| instance.declaration.clone())
-            .or_else(|| self.types.get(base)?.name.clone());
-        let Some(declaration) = declaration else {
+        let Some(declaration) = self.types.get(base).and_then(|ty| ty.name.as_ref()) else {
             return Vec::new();
         };
         let Some((package_path, receiver_name)) = declaration.rsplit_once('.') else {
@@ -199,8 +166,7 @@ impl BodyLowerer<'_> {
                 package
                     .operators
                     .iter()
-                    .enumerate()
-                    .filter(move |(_, operator)| {
+                    .filter(move |operator| {
                         (package.visible_from(operator.span, span)
                             || package
                                 .declarations
@@ -217,13 +183,8 @@ impl BodyLowerer<'_> {
                                 .and_then(super::super::types::method_receiver_name)
                                 .is_some_and(|(candidate, _)| candidate == receiver_name)
                     })
-                    .map(move |(index, operator)| {
-                        (
-                            package.id,
-                            package.logical_path.clone(),
-                            index,
-                            operator.clone(),
-                        )
+                    .map(move |operator| {
+                        (package.id, package.logical_path.clone(), operator.clone())
                     })
             })
             .collect()
@@ -234,53 +195,15 @@ impl BodyLowerer<'_> {
         package_id: PackageId,
         declaration: &ast::OperatorDecl,
         known: &[Option<TypeId>],
-    ) -> Option<(hir::Signature, Option<Vec<TypeId>>)> {
+    ) -> Option<hir::Signature> {
         if declaration.signature.params.len() != known.len() {
             return None;
         }
-        let type_arguments = if declaration.type_params.is_empty() {
-            None
-        } else {
-            let mut bindings = BTreeMap::new();
-            let parameter_names = declaration
-                .type_params
-                .iter()
-                .map(|parameter| parameter.name.as_str())
-                .collect::<BTreeSet<_>>();
-            let actual = known[0]?;
-            if !self.infer_operator_type_pattern(
-                package_id,
-                &declaration.signature.params[0].ty,
-                actual,
-                &parameter_names,
-                &mut bindings,
-            ) {
-                return None;
-            }
-            let arguments = declaration
-                .type_params
-                .iter()
-                .map(|parameter| bindings.get(&parameter.name).copied())
-                .collect::<Option<Vec<_>>>()?;
-            Some(arguments)
-        };
-        let source_signature = type_arguments.as_ref().map_or_else(
-            || declaration.signature.clone(),
-            |arguments| {
-                super::super::types::substitute_signature(
-                    &declaration.signature,
-                    &declaration.type_params,
-                    arguments,
-                )
-            },
-        );
         let mut diagnostics = Diagnostics::new();
-        // Candidate resolution can fall back to a builtin. A selected generic
-        // operator is checked when its specialization is lowered.
         let signature = self.types.without_struct_layout_sites(|types| {
             super::super::types::resolve_signature(
                 package_id,
-                &source_signature,
+                &declaration.signature,
                 self.universe,
                 types,
                 &mut diagnostics,
@@ -298,76 +221,7 @@ impl BodyLowerer<'_> {
         {
             return None;
         }
-        Some((signature, type_arguments))
-    }
-
-    fn infer_operator_type_pattern(
-        &self,
-        package_id: PackageId,
-        pattern: &ast::Type,
-        actual: TypeId,
-        parameters: &BTreeSet<&str>,
-        bindings: &mut BTreeMap<String, TypeId>,
-    ) -> bool {
-        match pattern {
-            ast::Type::Named(path) if matches!(path.segments.as_slice(), [name] if parameters.contains(name.name.as_str())) =>
-            {
-                let name = &path.segments[0].name;
-                bindings.get(name).is_none_or(|bound| *bound == actual) && {
-                    bindings.insert(name.clone(), actual);
-                    true
-                }
-            }
-            ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
-                let pointee = match (pattern, self.types.kind(actual)) {
-                    (ast::Type::Pointer(..), Some(TypeKind::Pointer(pointee)))
-                    | (ast::Type::RawPointer(..), Some(TypeKind::RawPointer(pointee))) => *pointee,
-                    _ => return false,
-                };
-                self.infer_operator_type_pattern(package_id, inner, pointee, parameters, bindings)
-            }
-            ast::Type::Apply {
-                base, arguments, ..
-            } => {
-                let Some(instance) = self.types.generic_instance(actual) else {
-                    return false;
-                };
-                let declaration = instance.declaration.clone();
-                let actual_arguments = instance.arguments.clone();
-                if self
-                    .operator_pattern_declaration(package_id, base)
-                    .as_deref()
-                    != Some(declaration.as_str())
-                    || arguments.len() != actual_arguments.len()
-                {
-                    return false;
-                }
-                arguments
-                    .iter()
-                    .zip(actual_arguments)
-                    .all(|(pattern, actual)| {
-                        self.infer_operator_type_pattern(
-                            package_id, pattern, actual, parameters, bindings,
-                        )
-                    })
-            }
-            _ => false,
-        }
-    }
-
-    fn operator_pattern_declaration(
-        &self,
-        package_id: PackageId,
-        base: &ast::Path,
-    ) -> Option<String> {
-        let package = self
-            .universe
-            .iter()
-            .find(|package| package.id == package_id)?;
-        let [name] = base.segments.as_slice() else {
-            return None;
-        };
-        Some(format!("{}.{}", package.logical_path, name.name))
+        Some(signature)
     }
 
     pub(super) fn function_value(
@@ -424,48 +278,9 @@ impl BodyLowerer<'_> {
         let ast::Expr::Call { callee, args, span } = source else {
             return None;
         };
-        if let ast::Expr::TypeApply {
-            base,
-            arguments,
-            index_fallback,
-            span: application_span,
-        } = callee.as_ref()
-        {
-            let ast::Expr::Name(path) = base.as_ref() else {
-                return self.fail(*span, "type arguments require a named function");
-            };
-            if matches!(path.segments.as_slice(), [name] if name.name == "alloc") {
-                if arguments.len() != 1 {
-                    return self.fail(*span, "alloc expects 1 type argument");
-                }
-                let element = self.resolve_type(&arguments[0])?;
-                return self.lower_typed_alloc(element, args, *span);
-            }
-            if self.generic_function_exists(path) {
-                return self.lower_generic_function_call(path, arguments, args, *span);
-            }
-            // `values[index]()` and `Function[Type]()` have the same token
-            // shape.  The parser preserves the latter form; when the name is
-            // not a generic function, call the indexed function value.
-            if let [index] = arguments.as_slice()
-                && let Some(index) = index_fallback
-                    .as_deref()
-                    .cloned()
-                    .or_else(|| super::expressions::type_argument_index(index))
-            {
-                let indexed_call = ast::Expr::Call {
-                    callee: Box::new(ast::Expr::Index {
-                        base: base.clone(),
-                        index: Box::new(index),
-                        type_fallback: None,
-                        span: *application_span,
-                    }),
-                    args: args.clone(),
-                    span: *span,
-                };
-                return self.lower_call(&indexed_call);
-            }
-            return self.fail(*span, "type arguments require a generic function");
+        if let ast::Expr::AllocType { ty, .. } = callee.as_ref() {
+            let element = self.resolve_type(ty)?;
+            return self.lower_typed_alloc(element, args, *span);
         }
         if let Some(name @ ("alloc" | "free")) = self.builtin_name(source) {
             if name == "alloc" {
@@ -530,224 +345,6 @@ impl BodyLowerer<'_> {
         })
     }
 
-    fn lower_generic_function_call(
-        &mut self,
-        path: &ast::Path,
-        type_arguments: &[ast::Type],
-        arguments: &[ast::Expr],
-        span: Span,
-    ) -> Option<hir::Call> {
-        self.generic_function_application(path, type_arguments, Some(arguments), span)
-    }
-
-    pub(super) fn lower_generic_function_value(
-        &mut self,
-        source: &ast::Expr,
-        type_arguments: &[ast::Type],
-        span: Span,
-    ) -> Option<Option<hir::Expr>> {
-        let path = match source {
-            ast::Expr::Name(path) => path.clone(),
-            ast::Expr::Selector { base, field, .. } => {
-                let ast::Expr::Name(path) = base.as_ref() else {
-                    return Some(None);
-                };
-                let mut path = path.clone();
-                path.segments.push(field.clone());
-                path
-            }
-            _ => return Some(None),
-        };
-        if !self.generic_function_exists(&path) {
-            return Some(None);
-        }
-        let call = self.generic_function_application(&path, type_arguments, None, span)?;
-        Some(Some(*call.callee))
-    }
-
-    fn generic_function_application(
-        &mut self,
-        path: &ast::Path,
-        type_arguments: &[ast::Type],
-        arguments: Option<&[ast::Expr]>,
-        span: Span,
-    ) -> Option<hir::Call> {
-        let (package_id, logical_path, declaration) = match path.segments.as_slice() {
-            [name] => {
-                let package = self
-                    .universe
-                    .iter()
-                    .find(|package| package.id == self.package_id)?;
-                let declaration = package.generic_functions.get(&name.name)?.clone();
-                if !package.visible_from(declaration.span, span) {
-                    return self.fail(span, package.visibility_error("function", &name.name));
-                }
-                (package.id, package.logical_path.clone(), declaration)
-            }
-            [qualifier, name] => {
-                if !name
-                    .name
-                    .as_bytes()
-                    .first()
-                    .is_some_and(u8::is_ascii_uppercase)
-                {
-                    return self.fail(span, format!("function `{}` is not exported", name.name));
-                }
-                let package_id = self.imported_package(&qualifier.name, path.span)?;
-                let package = self
-                    .universe
-                    .iter()
-                    .find(|package| package.id == package_id)?;
-                let declaration = package.generic_functions.get(&name.name)?.clone();
-                if !package.visible_from(declaration.span, span) {
-                    return self.fail(span, package.visibility_error("function", &name.name));
-                }
-                (package.id, package.logical_path.clone(), declaration)
-            }
-            _ => return self.fail(span, "invalid generic function name"),
-        };
-        if declaration.type_params.len() != type_arguments.len() {
-            return self.fail(
-                span,
-                format!(
-                    "generic function `{}` expects {} type arguments, got {}",
-                    declaration.name.name,
-                    declaration.type_params.len(),
-                    type_arguments.len()
-                ),
-            );
-        }
-        let concrete_types = type_arguments
-            .iter()
-            .map(|argument| self.resolve_type(argument))
-            .collect::<Option<Vec<_>>>()?;
-        let source_signature = super::super::types::substitute_signature(
-            &declaration.signature,
-            &declaration.type_params,
-            &concrete_types,
-        );
-        let mut diagnostics = Diagnostics::new();
-        let signature = self.types.without_struct_layout_sites(|types| {
-            super::super::types::resolve_signature(
-                package_id,
-                &source_signature,
-                self.universe,
-                types,
-                &mut diagnostics,
-            )
-        });
-        if let Some(diagnostic) = diagnostics.into_vec().into_iter().next() {
-            self.failure = Some(diagnostic);
-            return None;
-        }
-        let signature = signature?;
-        let symbol = super::super::canonical_generic_symbol(
-            &logical_path,
-            &declaration.name.name,
-            &concrete_types,
-            self.types,
-            self.universe,
-        );
-        self.universe
-            .iter()
-            .find(|package| package.id == package_id)?
-            .specializations
-            .borrow_mut()
-            .insert(
-                symbol.clone(),
-                super::super::types::GenericSpecialization::Function {
-                    name: declaration.name.name.clone(),
-                    arguments: concrete_types,
-                },
-            );
-        self.record_generic_request(&symbol, span);
-        if let Some(arguments) = arguments
-            && arguments.len() != signature.parameters.len()
-        {
-            return self.fail(
-                span,
-                format!(
-                    "function expects {} arguments, found {}",
-                    signature.parameters.len(),
-                    arguments.len()
-                ),
-            );
-        }
-        let mut lowered = Vec::new();
-        for (index, (argument, parameter)) in arguments
-            .unwrap_or_default()
-            .iter()
-            .zip(&signature.parameters)
-            .enumerate()
-        {
-            let Some(value) = self.lower_value(argument, Some(parameter.ty)) else {
-                if let Some(diagnostic) = &mut self.failure {
-                    diagnostic.message = format!(
-                        "argument {} type mismatch or invalid expression: {}",
-                        index + 1,
-                        diagnostic.message
-                    );
-                }
-                return None;
-            };
-            lowered.push(value);
-        }
-        let function_type = signature.function_type();
-        let function_ty = self.types.function(function_type.clone(), span);
-        self.record_generation_type(function_ty);
-        Some(hir::Call {
-            callee: Box::new(hir::Expr {
-                kind: hir::ExprKind::Function(symbol),
-                ty: function_ty,
-                span,
-            }),
-            signature: function_type,
-            arguments: lowered,
-            span,
-        })
-    }
-
-    fn generic_function_exists(&self, path: &ast::Path) -> bool {
-        if path.segments.first().is_some_and(|first| {
-            self.names.contains_key(&first.name) || self.constants.contains_key(&first.name)
-        }) {
-            return false;
-        }
-        match path.segments.as_slice() {
-            [name] => {
-                if self.names.contains_key(&name.name) || self.constants.contains_key(&name.name) {
-                    return false;
-                }
-                self.universe
-                    .iter()
-                    .find(|package| package.id == self.package_id)
-                    .is_some_and(|package| {
-                        package
-                            .generic_functions
-                            .get(&name.name)
-                            .is_some_and(|function| package.visible_from(function.span, path.span))
-                    })
-            }
-            [qualifier, name] => self
-                .universe
-                .iter()
-                .find(|package| package.id == self.package_id)
-                .and_then(|package| package.import_from(&qualifier.name, path.span))
-                .and_then(|package_id| {
-                    self.universe
-                        .iter()
-                        .find(|package| package.id == package_id)
-                })
-                .is_some_and(|package| {
-                    package
-                        .generic_functions
-                        .get(&name.name)
-                        .is_some_and(|function| package.visible_from(function.span, path.span))
-                }),
-            _ => false,
-        }
-    }
-
     fn path_starts_with_value(&self, path: &ast::Path) -> bool {
         let Some(first) = path.segments.first() else {
             return false;
@@ -775,9 +372,8 @@ impl BodyLowerer<'_> {
                 package
                     .methods
                     .iter()
-                    .enumerate()
-                    .filter(move |(_, method)| method.name.name == name)
-                    .map(move |(index, method)| (package.id, index, method.clone()))
+                    .filter(move |method| method.name.name == name)
+                    .map(move |method| (package.id, method.clone()))
             })
             .collect::<Vec<_>>();
         if candidates.is_empty() {
@@ -789,24 +385,19 @@ impl BodyLowerer<'_> {
             None => return Some(None),
         };
         let mut matched = None;
-        for (package_id, declaration_index, method) in &candidates {
-            if let Some(candidate) = self.resolve_method_candidate(
-                *package_id,
-                *declaration_index,
-                method,
-                receiver.ty,
-                span,
-            ) {
+        for (package_id, method) in &candidates {
+            if let Some(candidate) =
+                self.resolve_method_candidate(*package_id, method, receiver.ty, span)
+            {
                 matched = Some((candidate, receiver.clone()));
                 break;
             }
         }
         if matched.is_none() {
             for address in [true, false] {
-                for (package_id, declaration_index, method) in &candidates {
+                for (package_id, method) in &candidates {
                     if let Some(candidate) = self.resolve_implicit_method_call_candidate(
                         *package_id,
-                        *declaration_index,
                         method,
                         &receiver,
                         address,
@@ -882,7 +473,7 @@ impl BodyLowerer<'_> {
     fn resolve_implicit_method_call_candidate(
         &mut self,
         package_id: PackageId,
-        declaration_index: usize,
+
         method: &ast::FuncDecl,
         receiver: &hir::Expr,
         address: bool,
@@ -893,7 +484,7 @@ impl BodyLowerer<'_> {
         {
             let pointee = *pointee;
             if let Some(candidate) =
-                self.resolve_method_candidate(package_id, declaration_index, method, pointee, span)
+                self.resolve_method_candidate(package_id, method, pointee, span)
             {
                 return Some((
                     candidate,
@@ -909,8 +500,7 @@ impl BodyLowerer<'_> {
             return None;
         }
         let pointer = self.types.pointer(receiver.ty, receiver.span);
-        let candidate =
-            self.resolve_method_candidate(package_id, declaration_index, method, pointer, span)?;
+        let candidate = self.resolve_method_candidate(package_id, method, pointer, span)?;
         Some((
             candidate,
             hir::Expr {
@@ -924,7 +514,7 @@ impl BodyLowerer<'_> {
     pub(super) fn resolve_method_candidate(
         &mut self,
         package_id: PackageId,
-        declaration_index: usize,
+
         method: &ast::FuncDecl,
         actual_receiver: TypeId,
         caller: Span,
@@ -938,96 +528,24 @@ impl BodyLowerer<'_> {
         let receiver_name = receiver_name.to_string();
         let logical_path = package.logical_path.clone();
         let declaration = package.declarations.get(&receiver_name)?;
-        // A role-limited receiver can reach a generic template through a type argument.
-        // Dependent dispatch retains that receiver declaration's role context.
         if !package.visible_from(method.span, caller)
             && package.visible_from(declaration.span, caller)
         {
             return None;
         }
-        let (receiver_source, signature_source, symbol) = if declaration.type_params.is_empty() {
-            (
-                (**receiver).clone(),
-                method.signature.clone(),
-                super::super::canonical_method_symbol(
-                    &logical_path,
-                    &receiver_name,
-                    &method.name.name,
-                ),
-            )
-        } else {
-            let generic = super::super::types::generic_method_receiver(receiver)?;
-            let applied_receiver = if generic.pointer {
-                match self.types.kind(actual_receiver) {
-                    Some(TypeKind::Pointer(pointee)) => *pointee,
-                    _ => return None,
-                }
-            } else {
-                actual_receiver
-            };
-            let instance = self.types.generic_instance(applied_receiver)?;
-            if instance.declaration != format!("{}.{}", logical_path, receiver_name)
-                || instance.arguments.len() != generic.parameters.len()
-            {
-                return None;
-            }
-            let arguments = instance.arguments.clone();
-            let substitutions = generic
-                .parameters
-                .iter()
-                .map(|parameter| parameter.name.as_str())
-                .zip(arguments.iter().copied())
-                .collect();
-            let symbol = super::super::canonical_generic_method_symbol(
-                &logical_path,
-                &receiver_name,
-                &method.name.name,
-                &arguments,
-                self.types,
-                self.universe,
-            );
-            package.specializations.borrow_mut().insert(
-                symbol.clone(),
-                super::super::types::GenericSpecialization::Method {
-                    declaration: declaration_index,
-                    arguments: arguments.clone(),
-                },
-            );
-            (
-                ast::Field {
-                    name: receiver.name.clone(),
-                    ty: super::super::types::substitute_type(&receiver.ty, &substitutions),
-                    span: receiver.span,
-                },
-                super::super::types::substitute_signature(
-                    &method.signature,
-                    &generic.parameters,
-                    &arguments,
-                ),
-                symbol,
-            )
-        };
+        let symbol =
+            super::super::canonical_method_symbol(&logical_path, &receiver_name, &method.name.name);
         let mut diagnostics = Diagnostics::new();
-        let mut resolve_signature = |types: &mut crate::semantic::TypeTable| {
-            super::super::types::resolve_method_signature(
-                package_id,
-                &receiver_source,
-                &signature_source,
-                self.universe,
-                types,
-                &mut diagnostics,
-            )
-        };
-        let signature = if declaration.type_params.is_empty() {
-            resolve_signature(self.types)
-        } else {
-            self.types.without_struct_layout_sites(resolve_signature)
-        }?;
+        let signature = super::super::types::resolve_method_signature(
+            package_id,
+            receiver,
+            &method.signature,
+            self.universe,
+            self.types,
+            &mut diagnostics,
+        )?;
         if signature.parameters.first().map(|parameter| parameter.ty) != Some(actual_receiver) {
             return None;
-        }
-        if package.specializations.borrow().contains_key(&symbol) {
-            self.record_generic_request(&symbol, caller);
         }
         Some(ResolvedMethodCandidate {
             package_id,

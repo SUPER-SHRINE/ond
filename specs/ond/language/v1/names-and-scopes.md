@@ -34,8 +34,8 @@ project manifestとsource探索は[package build](../../build/packages.md)を定
 - rootで`package main`を宣言したprojectは実行projectとする。実行projectのrootは`main` packageであり、`main.ond`と`func main`を含む
 root直下の全`.ond` fileは`package main`を宣言する。\
 実行projectのroot packageの論理package pathは、そのprojectの`[project].name`を`p`とすると`p`である。\
-この`p`をrootのpackage成果物・公開interface・debug metadata・具体化identityの所属に用いる。\
-通常の非generic関数とglobalのlink symbolのnamespaceは[Link symbol規則](../../artifacts.md#link-symbolの名前と所属)に従う。\
+この`p`をrootのpackage成果物・公開interface・debug metadata・正規化した宣言identityの所属に用いる。\
+通常の関数とglobalのlink symbolのnamespaceは[Link symbol規則](../../artifacts.md#link-symbolの名前と所属)に従う。\
 library projectはrootの`main.ond`と`func main`がなくても編集・依存として利用できる。\
 library rootにsourceがある場合、そのpackage名はproject名と一致する。
 - 1 directory を 1 package とし、directory 内の全 `.ond` file は同じ package 名を宣言しなければならない

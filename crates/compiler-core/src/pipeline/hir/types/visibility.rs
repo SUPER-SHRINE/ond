@@ -12,12 +12,7 @@ impl TypePackage {
             .get(name)
             .map(|(_, value)| value.span())
             .or_else(|| self.globals.get(name).map(|spec| spec.span))
-            .or_else(|| self.functions.get(name).map(|signature| signature.span))
-            .or_else(|| {
-                self.generic_functions
-                    .get(name)
-                    .map(|function| function.span)
-            });
+            .or_else(|| self.functions.get(name).map(|signature| signature.span));
         declaration.is_some_and(|declaration| self.visible_from(declaration, caller))
     }
 

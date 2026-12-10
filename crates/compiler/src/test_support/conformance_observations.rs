@@ -88,14 +88,14 @@ fn num02_u8_runtime_add_reduced_kagura_observation() {
 }
 
 #[test]
-fn source_line_information_is_stable_in_generic_defer_and_short_circuit() {
-    let source = "package main\nfunc generic[T](x:T)->u32{_=x;return thisLine()}\nfunc delayed(){defer {writeWord(thisLine())}}\nfunc main(){}\n";
+fn source_line_information_is_stable_in_functions_defer_and_short_circuit() {
+    let source = "package main\nfunc readLine(x:u8)->u32{_=x;return thisLine()}\nfunc delayed(){defer {writeWord(thisLine())}}\nfunc main(){}\n";
     let mut expected = Vec::new();
     expected.extend(2u32.to_le_bytes());
     expected.extend(3u32.to_le_bytes());
     run_observation(
         source,
-        "writeWord(generic[u8](1));delayed();_=false&&(thisLine()==0)",
+        "writeWord(readLine(1));delayed();_=false&&(thisLine()==0)",
         &expected,
     );
 }
@@ -415,39 +415,6 @@ func main(){}
 }
 
 #[test]
-fn art01_generic_value_kagura_observation() {
-    let source = r###"package main
-import "p/lib"
-func observe()->u32{var b:lib.Box[u8];var f:func(u8)->u8=lib.Identity[u8];return (lib.Identity[u8](1) as u32)+(f(2) as u32)+lib.Identity[u32](4)+(b.Get() as u32)+((b+3) as u32)}
-func main(){}
-"###;
-    let library = r###"package lib
-type Box[T] struct{Value:T}
-type Holder struct{Small:Box[u8];Nested:Box[Box[u8]]}
-func Identity[T](x:T)->T{return x}
-func Unused[T](x:T)->T{return x}
-func (b:Box[T]) Get()->T{return b.Value}
-operator (b:Box[T]) +(rhs:T)->T{return b.Value+rhs}
-"###;
-
-    let root = Fixture::new(source.replace("func main(){}", "func main(){writeWord(observe())}"));
-    fs::write(root.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
-    fs::create_dir(root.0.join("lib")).unwrap();
-    fs::write(root.0.join("lib/lib.ond"), library).unwrap();
-    let image = compile_image(&root.0).expect("ART-01.generic-value compile precondition");
-    let mut machine = LinkedMachine::from_image(&image).unwrap();
-    assert_eq!(
-        machine.run_steps(2_000_000).unwrap(),
-        MachineStatus::Exited(0)
-    );
-    assert_eq!(
-        machine.debug_output(),
-        [10, 0, 0, 0],
-        "ART-01.generic-value"
-    );
-}
-
-#[test]
 fn compound_index_updates_preserve_effect_order_and_fallback() {
     run_observation(
         r###"package main
@@ -555,4 +522,50 @@ func main(){}
         r###"var b,w=observe();writeWord(b);writeWord(w)"###,
         &[1, 0, 0, 0, 3, 0, 0, 0],
     );
+}
+
+#[test]
+fn same_underlying_cross_package_aggregate_casts_preserve_values() {
+    let root = Fixture::new(
+        r#"package main
+import "test/shared"
+type Alias shared.Record
+type WordsA [3]u16
+type WordsB [3]u16
+type EmptyA struct {}
+type EmptyB struct {}
+func observe()->u32 {
+    original:=shared.Make()
+    converted:=original as Alias
+    restored:=converted as shared.Record
+    return restored.Value+shared.Hidden(restored)
+}
+func main() {
+    writeWord(observe())
+    a:=WordsA{3,5,9}
+    b:=a as WordsB
+    writeWord((b[0] as u32)+(b[1] as u32)+(b[2] as u32))
+    var empty:EmptyA
+    _=empty as EmptyB
+}
+"#
+        .into(),
+    );
+    fs::create_dir(root.0.join("shared")).unwrap();
+    fs::write(
+        root.0.join("shared/shared.ond"),
+        r#"package shared
+type Record struct { Value:u32; hidden:u32 }
+func Make()->Record { return Record{Value:7,hidden:11} }
+func Hidden(v:Record)->u32 { return v.hidden }
+"#,
+    )
+    .unwrap();
+    let image = compile_image(&root.0).unwrap();
+    let mut machine = LinkedMachine::from_image(&image).unwrap();
+    assert_eq!(
+        machine.run_steps(2_000_000).unwrap(),
+        MachineStatus::Exited(0)
+    );
+    assert_eq!(machine.debug_output(), [18, 0, 0, 0, 17, 0, 0, 0]);
 }

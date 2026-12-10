@@ -77,22 +77,6 @@ impl Parser {
             ty: receiver_ty,
         };
         self.expect(TokenKind::RParen, "`)`")?;
-        let receiver_base = match &receiver.ty {
-            ast::Type::Pointer(inner, _) => inner.as_ref(),
-            ty => ty,
-        };
-        let type_params = match receiver_base {
-            ast::Type::Apply { arguments, .. } => arguments
-                .iter()
-                .filter_map(|argument| match argument {
-                    ast::Type::Named(path) if path.segments.len() == 1 => {
-                        Some(path.segments[0].clone())
-                    }
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
         let name = match self.current().kind {
             TokenKind::Plus => {
                 self.bump();
@@ -135,7 +119,6 @@ impl Parser {
         let body = self.parse_block()?;
         Ok(ast::OperatorDecl {
             name,
-            type_params,
             signature,
             span: join_spans(start, body.span),
             body,
@@ -269,12 +252,10 @@ impl Parser {
 
     fn parse_type_spec(&mut self) -> Result<ast::TypeSpec, Diagnostics> {
         let name = self.expect_binding_ident()?;
-        let type_params = self.parse_type_parameters(name.span)?;
         let ty = self.parse_type()?;
         Ok(ast::TypeSpec {
             span: join_spans(name.span, type_span(&ty)),
             name,
-            type_params,
             ty,
         })
     }
@@ -293,14 +274,12 @@ impl Parser {
             None
         };
         let name = self.expect_binding_ident()?;
-        let type_params = self.parse_type_parameters(name.span)?;
         let signature = self.parse_signature()?;
         let body = self.parse_block()?;
         Ok(ast::FuncDecl {
             span: join_spans(start, body.span),
             receiver,
             name,
-            type_params,
             signature,
             body,
         })
@@ -317,29 +296,7 @@ impl Parser {
                 let span = join_spans(start, type_span(&inner));
                 Ok(ast::Type::RawPointer(Box::new(inner), span))
             }
-            TokenKind::Identifier => {
-                let path = self.parse_path()?;
-                if self.at(TokenKind::LBracket) {
-                    let start = path.span;
-                    self.bump();
-                    let mut arguments = Vec::new();
-                    loop {
-                        arguments.push(self.parse_type()?);
-                        if !self.at(TokenKind::Comma) {
-                            break;
-                        }
-                        self.bump();
-                    }
-                    let end = self.expect(TokenKind::RBracket, "`]`")?;
-                    Ok(ast::Type::Apply {
-                        base: path,
-                        arguments,
-                        span: join_spans(start, end),
-                    })
-                } else {
-                    Ok(ast::Type::Named(path))
-                }
-            }
+            TokenKind::Identifier => Ok(ast::Type::Named(self.parse_path()?)),
             TokenKind::Star => {
                 let start = self.bump().span;
                 let inner = self.parse_type()?;
@@ -390,43 +347,6 @@ impl Parser {
             }
             _ => Err(self.error_here("expected type")),
         }
-    }
-
-    fn parse_type_parameters(&mut self, name: Span) -> Result<Vec<ast::Ident>, Diagnostics> {
-        // Adjacency distinguishes `type Box[T] ...` from the pre-existing
-        // `type Buffer [N]u8` array declaration.  Without it both forms have an
-        // identical token sequence when the array length is an identifier.
-        if !self.at(TokenKind::LBracket)
-            || self.current().span.start != name.end
-            || self.peek_kind(1) != Some(TokenKind::Identifier)
-            || !matches!(
-                self.peek_kind(2),
-                Some(TokenKind::Comma | TokenKind::RBracket)
-            )
-        {
-            return Ok(Vec::new());
-        }
-        self.bump();
-        let mut parameters = Vec::new();
-        loop {
-            let parameter = self.expect_binding_ident()?;
-            if parameters
-                .iter()
-                .any(|existing: &ast::Ident| existing.name == parameter.name)
-            {
-                return Err(Diagnostics::from_single(Diagnostic::error(
-                    parameter.span,
-                    format!("duplicate type parameter `{}`", parameter.name),
-                )));
-            }
-            parameters.push(parameter);
-            if !self.at(TokenKind::Comma) {
-                break;
-            }
-            self.bump();
-        }
-        self.expect(TokenKind::RBracket, "`]`")?;
-        Ok(parameters)
     }
 
     fn parse_block(&mut self) -> Result<ast::Block, Diagnostics> {
@@ -765,21 +685,7 @@ impl Parser {
             match self.current().kind {
                 TokenKind::LParen => {
                     let start = expr.span();
-                    self.bump();
-                    let mut args = Vec::new();
-                    if !self.at(TokenKind::RParen) {
-                        loop {
-                            args.push(self.in_header(HeaderMode::None, |p| p.parse_expression())?);
-                            if !self.at(TokenKind::Comma) {
-                                break;
-                            }
-                            self.bump();
-                            if self.at(TokenKind::RParen) {
-                                break;
-                            }
-                        }
-                    }
-                    let end = self.expect(TokenKind::RParen, "`)`")?;
+                    let (args, end) = self.parse_call_arguments()?;
                     expr = ast::Expr::Call {
                         span: join_spans(start, end),
                         callee: Box::new(expr),
@@ -788,87 +694,26 @@ impl Parser {
                 }
                 TokenKind::LBracket => {
                     let start = expr.span();
-                    let type_application = matches!(&expr, ast::Expr::Name(_)).then(|| {
-                        let saved = self.cursor;
-                        self.bump();
-                        let mut arguments = Vec::new();
-                        loop {
-                            let Ok(argument) = self.parse_type() else {
-                                self.cursor = saved;
-                                return None;
-                            };
-                            arguments.push(argument);
-                            if !self.at(TokenKind::Comma) {
-                                break;
-                            }
-                            self.bump();
-                        }
-                        if !self.at(TokenKind::RBracket) {
-                            self.cursor = saved;
-                            return None;
-                        }
-                        let end = self.bump().span;
-                        let contextual_raw =
-                            arguments.len() == 1 && self.subscript_contains_raw(saved);
-                        if !contextual_raw
-                            && !self.at(TokenKind::LParen)
-                            && !self.named_composite_literal_starts()
-                            && matches!(
-                                arguments.as_slice(),
-                                [ast::Type::Named(_)
-                                    | ast::Type::Pointer(_, _)
-                                    | ast::Type::RawPointer(_, _)
-                                    | ast::Type::Apply { .. }]
-                            )
-                        {
-                            self.cursor = saved;
-                            return None;
-                        }
-                        Some((arguments, saved, end, contextual_raw))
-                    });
-                    if let Some((mut arguments, open, end, contextual_raw)) =
-                        type_application.flatten()
+                    // A grouped name is an ordinary expression followed by an index.
+                    if self.tokens[self.cursor - 1].kind == TokenKind::Identifier
+                        && matches!(&expr, ast::Expr::Name(path) if matches!(path.segments.as_slice(), [name] if name.name == "alloc"))
+                        && let Some(ty) = self.try_alloc_type()
                     {
-                        if self.at(TokenKind::LBrace) && self.named_composite_literal_starts() {
-                            let ast::Expr::Name(path) = expr else {
-                                unreachable!()
-                            };
-                            expr = self.parse_composite_literal(ast::Type::Apply {
-                                base: path,
-                                arguments,
-                                span: join_spans(start, end),
-                            })?;
-                            continue;
-                        }
-                        let index_fallback = contextual_raw
-                            .then(|| self.try_subscript_index(open))
-                            .flatten();
-                        let span = join_spans(start, end);
-                        expr = match (self.at(TokenKind::LParen), index_fallback) {
-                            (false, Some(index)) => ast::Expr::Index {
-                                base: Box::new(expr),
-                                index,
-                                type_fallback: arguments.pop().map(Box::new),
-                                span,
-                            },
-                            (_, index_fallback) => ast::Expr::TypeApply {
-                                base: Box::new(expr),
-                                arguments,
-                                index_fallback,
-                                span,
-                            },
-                        };
-                    } else {
-                        self.bump();
-                        let index = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
-                        let end = self.expect(TokenKind::RBracket, "`]`")?;
-                        expr = ast::Expr::Index {
+                        let end = self.tokens[self.cursor - 1].span;
+                        expr = ast::Expr::AllocType {
+                            ty,
                             span: join_spans(start, end),
-                            base: Box::new(expr),
-                            index: Box::new(index),
-                            type_fallback: None,
                         };
+                        continue;
                     }
+                    self.bump();
+                    let index = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
+                    let end = self.expect(TokenKind::RBracket, "`]`")?;
+                    expr = ast::Expr::Index {
+                        span: join_spans(start, end),
+                        base: Box::new(expr),
+                        index: Box::new(index),
+                    };
                 }
                 TokenKind::Dot => {
                     let start = expr.span();
@@ -896,23 +741,37 @@ impl Parser {
         Ok(expr)
     }
 
-    fn subscript_contains_raw(&self, open: usize) -> bool {
-        self.tokens[open + 1..self.cursor - 1]
-            .windows(2)
-            .any(|pair| {
-                pair[0].kind == TokenKind::Identifier
-                    && pair[0].text == "raw"
-                    && pair[1].kind == TokenKind::Star
-            })
+    fn parse_call_arguments(&mut self) -> Result<(Vec<ast::Expr>, Span), Diagnostics> {
+        self.bump();
+        let mut args = Vec::new();
+        if !self.at(TokenKind::RParen) {
+            loop {
+                args.push(self.in_header(HeaderMode::None, |p| p.parse_expression())?);
+                if !self.at(TokenKind::Comma) {
+                    break;
+                }
+                self.bump();
+                if self.at(TokenKind::RParen) {
+                    break;
+                }
+            }
+        }
+        let end = self.expect(TokenKind::RParen, "`)`")?;
+        Ok((args, end))
     }
 
-    fn try_subscript_index(&mut self, open: usize) -> Option<Box<ast::Expr>> {
-        let saved = self.cursor;
-        self.cursor = open + 1;
-        let index = self.in_header(HeaderMode::None, |p| p.parse_expression());
-        let hit_closing_bracket = self.cursor == saved - 1;
-        self.cursor = saved;
-        index.ok().filter(|_| hit_closing_bracket).map(Box::new)
+    fn try_alloc_type(&mut self) -> Option<ast::Type> {
+        let open = self.cursor;
+        self.bump();
+        if let Ok(ty) = self.parse_type()
+            && self.at(TokenKind::RBracket)
+            && self.peek_kind(1) == Some(TokenKind::LParen)
+        {
+            self.bump();
+            return Some(ty);
+        }
+        self.cursor = open;
+        None
     }
 
     fn parse_primary_expr(&mut self) -> Result<ast::Expr, Diagnostics> {
@@ -1270,8 +1129,6 @@ fn join_spans(start: Span, end: Span) -> Span {
 fn type_span(ty: &ast::Type) -> Span {
     match ty {
         ast::Type::Named(path) => path.span,
-        ast::Type::Apply { span, .. } => *span,
-        ast::Type::Resolved(_, span) => *span,
         ast::Type::Pointer(_, span)
         | ast::Type::RawPointer(_, span)
         | ast::Type::Array { span, .. }

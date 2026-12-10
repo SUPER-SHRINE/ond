@@ -1,7 +1,5 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
 
 use crate::project::PackageId;
 use crate::source::Span;
@@ -42,25 +40,15 @@ impl fmt::Display for TypeId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeTable {
     definitions: Vec<TypeDefinition>,
-    generic_instances: BTreeMap<TypeId, GenericInstance>,
     struct_layout_sites: Vec<StructLayoutSite>,
     struct_layout_queries: Vec<(TypeId, Span)>,
     records_struct_layout_sites: bool,
-    struct_layout_specialization: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct StructLayoutSite {
     pub(crate) id: TypeId,
     pub(crate) span: Span,
-    pub(crate) requests: Vec<Span>,
-    pub(crate) specialization: Option<Arc<str>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GenericInstance {
-    pub declaration: String,
-    pub arguments: Vec<TypeId>,
 }
 
 impl Default for TypeTable {
@@ -76,19 +64,6 @@ impl TypeTable {
         name: &str,
     ) {
         for definition in &mut self.definitions {
-            if let Some(instance) = self.generic_instances.get_mut(&definition.id) {
-                // Generic declarations use logical owners, while their span is
-                // the application site and may belong to another package.
-                if let Some(suffix) = instance.declaration.strip_prefix("..") {
-                    instance.declaration = format!("{name}.{suffix}");
-                    if let Some(old) = &mut definition.name
-                        && let Some(suffix) = old.strip_prefix("..")
-                    {
-                        *old = format!("{name}.{suffix}");
-                    }
-                }
-                continue;
-            }
             if !files.contains(&definition.span.file) {
                 continue;
             }
@@ -102,11 +77,9 @@ impl TypeTable {
     pub fn new() -> Self {
         let mut table = Self {
             definitions: Vec::new(),
-            generic_instances: BTreeMap::new(),
             struct_layout_sites: Vec::new(),
             struct_layout_queries: Vec::new(),
             records_struct_layout_sites: true,
-            struct_layout_specialization: None,
         };
         for (name, kind) in [
             ("bool", TypeKind::Bool),
@@ -132,22 +105,11 @@ impl TypeTable {
         &self.definitions
     }
 
-    pub(crate) fn record_struct_layout_site(
-        &mut self,
-        id: TypeId,
-        span: Span,
-        requests: Vec<Span>,
-    ) {
-        self.struct_layout_sites.push(StructLayoutSite {
-            id,
-            span,
-            requests,
-            specialization: self.struct_layout_specialization.clone(),
-        });
-    }
-
-    pub(crate) fn set_struct_layout_specialization(&mut self, specialization: Option<&str>) {
-        self.struct_layout_specialization = specialization.map(Arc::from);
+    pub(crate) fn record_struct_layout_site(&mut self, id: TypeId, span: Span) {
+        // Interning ignores spans. Keep each use's diagnostic origin separately.
+        if self.records_struct_layout_sites {
+            self.struct_layout_sites.push(StructLayoutSite { id, span });
+        }
     }
 
     pub(crate) fn take_struct_layout_sites(&mut self) -> Vec<StructLayoutSite> {
@@ -162,10 +124,6 @@ impl TypeTable {
         let result = resolve(self);
         self.set_struct_layout_site_recording(recording);
         result
-    }
-
-    pub(crate) fn records_struct_layout_sites(&self) -> bool {
-        self.records_struct_layout_sites
     }
 
     pub(crate) fn set_struct_layout_site_recording(&mut self, enabled: bool) -> bool {
@@ -201,28 +159,6 @@ impl TypeTable {
 
     pub fn reserve_defined(&mut self, name: String, span: Span) -> TypeId {
         self.push(Some(name), TypeKind::Pending, span)
-    }
-
-    pub fn reserve_generic_defined(
-        &mut self,
-        name: String,
-        declaration: String,
-        arguments: Vec<TypeId>,
-        span: Span,
-    ) -> TypeId {
-        let id = self.reserve_defined(name, span);
-        self.generic_instances.insert(
-            id,
-            GenericInstance {
-                declaration,
-                arguments,
-            },
-        );
-        id
-    }
-
-    pub fn generic_instance(&self, id: TypeId) -> Option<&GenericInstance> {
-        self.generic_instances.get(&id)
     }
 
     pub fn define(&mut self, id: TypeId, kind: TypeKind) {
@@ -501,19 +437,6 @@ impl fmt::Display for TypeDisplay<'_> {
         let Some(definition) = self.table.get(self.id) else {
             return write!(f, "<invalid-type#{}>", self.id.0);
         };
-        if let Some(instance) = self.table.generic_instance(self.id) {
-            let declaration = instance
-                .declaration
-                .strip_prefix("..")
-                .unwrap_or(&instance.declaration);
-            let arguments = instance
-                .arguments
-                .iter()
-                .map(|argument| self.table.display(*argument).to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return write!(f, "{declaration}[{arguments}]");
-        }
         if let Some(name) = &definition.name {
             return f.write_str(name);
         }

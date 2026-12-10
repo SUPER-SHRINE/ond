@@ -112,7 +112,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - struct の alignment は field の alignment の最大値とし、size は最後の field の開始 offset と size の和を struct の alignment の倍数へ切り上げた byte 数とする
 - 配列型と struct 型の size は `2^32-1` byte 以下でなければならず、上限を超える型は compile error とする
   - 配列の積、struct の field 位置、size と末尾 padding は数学的な整数で計算して判定する
-  - 推論長配列には長さの確定後、generic の型には具体化後に適用する
+  - 推論長配列には長さの確定後に適用する
   - 値の生成や layout 問い合わせの有無にかかわらず、未使用の型宣言、pointer の参照先、入れ子の型を含め、各型に適用する
 - zero-size型のsize/alignment、addressable storageとheap結果は[ゼロサイズの境界](#32-ゼロサイズとaggregate-access)に従う
 - padding byte の値は観測可能な意味を持たない

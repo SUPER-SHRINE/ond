@@ -82,7 +82,6 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct TypeSpec {
         pub name: Ident,
-        pub type_params: Vec<Ident>,
         pub ty: Type,
         pub span: Span,
     }
@@ -91,7 +90,6 @@ pub mod ast {
     pub struct FuncDecl {
         pub receiver: Option<Box<Field>>,
         pub name: Ident,
-        pub type_params: Vec<Ident>,
         pub signature: Signature,
         pub body: Block,
         pub span: Span,
@@ -112,7 +110,6 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct OperatorDecl {
         pub name: OperatorName,
-        pub type_params: Vec<Ident>,
         pub signature: Signature,
         pub body: Block,
         pub span: Span,
@@ -255,13 +252,6 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub enum Type {
         Named(Path),
-        Apply {
-            base: Path,
-            arguments: Vec<Type>,
-            span: Span,
-        },
-        /// Compiler-created type after generic substitution; never parsed from source.
-        Resolved(crate::semantic::TypeId, Span),
         Pointer(Box<Type>, Span),
         RawPointer(Box<Type>, Span),
         Array {
@@ -322,11 +312,8 @@ pub mod ast {
             args: Vec<Expr>,
             span: Span,
         },
-        TypeApply {
-            base: Box<Expr>,
-            arguments: Vec<Type>,
-            /// The expression reading of a bracket containing the contextual `raw` token.
-            index_fallback: Option<Box<Expr>>,
+        AllocType {
+            ty: Type,
             span: Span,
         },
         LayoutQuery {
@@ -342,8 +329,6 @@ pub mod ast {
         Index {
             base: Box<Expr>,
             index: Box<Expr>,
-            /// The type reading of a bracket containing the contextual `raw` token.
-            type_fallback: Option<Box<Type>>,
             span: Span,
         },
         Cast {
@@ -415,7 +400,7 @@ pub mod ast {
                 Self::Unary { span, .. }
                 | Self::Binary { span, .. }
                 | Self::Call { span, .. }
-                | Self::TypeApply { span, .. }
+                | Self::AllocType { span, .. }
                 | Self::LayoutQuery { span, .. }
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }

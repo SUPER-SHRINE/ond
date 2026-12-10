@@ -345,7 +345,7 @@ fn initialize_response(id: Option<Value>) -> Value {
                 },
                 "semanticTokensProvider": {
                     "legend": {
-                        "tokenTypes": ["namespace", "type", "function", "property", "variable", "receiver", "method", "parameter", "typeParameter"],
+                        "tokenTypes": ["namespace", "type", "function", "property", "variable", "receiver", "method", "parameter"],
                         "tokenModifiers": ["readonly", "declaration"]
                     },
                     "full": true

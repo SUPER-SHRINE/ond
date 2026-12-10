@@ -54,7 +54,6 @@ Phase列は観測操作を次のように指定する。
 `reject`は当該phaseで入力の不成立を診断して失敗することを表し、[診断と成功結果](../../language/v1/declarations.md#診断と成功結果)の原因位置と独立したエラーの収集を比較する。\
 原因位置にfileを記した行は、そのfileの不成立な名前・式・宣言等に対応するUTF-8 byte範囲を持つことを照合する。\
 `project`はmanifest欠落・entry欠落・import graphなどproject入力全体の不成立に対応する。\
-主位置と関連位置を区別するgeneric診断は[型parameterの診断規則](../../language/v1/types.md#型parameter)に従う。\
 比較対象は成功・失敗、原因との対応、独立した原因の収集、および各章が明示した診断の集約と関連位置とする。
 
 argument列と返値列の整数bitsはu64で表し、signed値は符号拡張したtwo's-complement表現、f32値は[Ond binary32](../../language/v1/runtime-behavior.md#floating-point-arithmetic)のu32 bitsとして比較する。\
@@ -76,7 +75,7 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [ONDX wire・配置・CLI](./executable-binaries.md)
 - [公開interfaceと型付きwire値](./interface-values.md)
 - [Package build_idの完全入力](./package-hash.md)
-- [診断の原因とgeneric関連位置](./diagnostic-causes.md)
+- [診断の独立した原因](./diagnostic-causes.md)
 - [debugとfault](./debug-fault-contracts.md)
 - [operator解決と代入](./operator-contracts.md)
 - [字句](./lexical-observations.md)
