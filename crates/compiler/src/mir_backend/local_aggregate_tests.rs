@@ -163,7 +163,7 @@ func call() -> u32 { var p: Pair; p.x = dynamic(0); return p.x }
 func helper(x: u32) -> u32 { var p: Pair; p.x = x / 2; return p.x }
 func indirect(p: Pair) -> Pair { var q = p; return q }
 func wide(n: u32) -> u8 { var a: [5]u8; a[0] = n as u8; return a[0] }
-func main() {}"#,
+func main() {_ = address; _ = raw; _ = assembly; _ = branch; _ = call; _ = helper; _ = indirect; _ = wide }"#,
     );
     let p = fixture.core();
     for name in [

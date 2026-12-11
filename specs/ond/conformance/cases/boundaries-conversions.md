@@ -8,6 +8,13 @@ assignment・argument・returnは型同一性、明示castは成立する型対�
 
 入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。
 
+各行は、入力欄のsourceへ次の置換を適用してから型検査する。
+
+- `func sink(dst: T)`のparameter名を`_`にする
+- `dst = src`の直後に`; _ = dst`を置く
+- `var dst: T = nil`の宣言名を`_`にする
+- 末尾の空の`main`を`func main() { _ = test }`に置換する
+
 | Case ID | 要件ID | 入力 | 仕様由来の期待結果 | Phase・原因位置 |
 | --- | --- | --- | --- | --- |
 | <code>CAST-01.assignment.0.0</code> | `CAST-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(src: u8) { var dst: u8<br>dst = src }<br>func main() {}<br></code> | <code>accept; </code> | <code>Core; accept</code> |

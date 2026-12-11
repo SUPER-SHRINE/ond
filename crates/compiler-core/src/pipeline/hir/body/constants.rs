@@ -143,6 +143,7 @@ impl BodyLowerer<'_> {
         if !package.visible_from(source.span(), span) {
             return self.fail(span, package.visibility_error("constant", name));
         }
+        self.reference(span, source.span());
         let key = (package_id, name.to_string());
         if !self.const_stack.insert(key.clone()) {
             return self.fail(span, format!("constant dependency cycle at `{name}`"));

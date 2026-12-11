@@ -66,20 +66,20 @@ fn assert_constants(generation: &Value, owner: Value, values: Vec<Value>) {
 fn maximal_and_duplicate_constants() {
     let g = generation(
         "generation-maximal",
-        "func value(x:i32)->i32{return x+((1+2)*3)}",
+        "func Value(x:i32)->i32{return x+((1+2)*3)}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("I32"), 9)],
     );
     let g = generation(
         "generation-duplicate",
-        "func value(x:i32)->i32{if x>0{return x+1};return x+1}",
+        "func Value(x:i32)->i32{if x>0{return x+1};return x+1}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("I32"), 0), integer(json!("I32"), 1)],
     );
 }
@@ -88,7 +88,7 @@ fn maximal_and_duplicate_constants() {
 fn source_information_calls_add_only_source_types() {
     let g = generation(
         "generation-source-information",
-        "func value(){_=thisFile();_=thisLine()}",
+        "func Value(){_=thisFile();_=thisLine()}",
     );
     assert_eq!(g["constants"], json!([]));
     assert!(
@@ -101,7 +101,7 @@ fn source_information_calls_add_only_source_types() {
     );
     assert!(g["types"].as_array().unwrap().contains(&json!("U32")));
     assert!(g["types"].as_array().unwrap().contains(&json!("String")));
-    let g=generations("generation-source-information-contexts","package main\nfunc value(x:u8)->u8{_=thisLine();return x}\nfunc emit(line:u32){}\nfunc main(){_=false&&(thisLine()==0);defer emit(thisLine());_=value(1)}\n",None).remove("main").unwrap();
+    let g=generations("generation-source-information-contexts","package main\nfunc Value(x:u8)->u8{_=thisLine();return x}\nfunc emit(_:u32){}\nfunc main(){_=false&&(thisLine()==0);defer emit(thisLine());_=Value(1)}\n",None).remove("main").unwrap();
     assert!(
         g["constants"]
             .as_array()
@@ -178,12 +178,12 @@ fn managed_address_results_are_source_types_in_value_contexts() {
     expected.sort_by_key(Value::to_string);
     for (label, body) in [
         ("discard", "_=&[1]u8{}"),
-        ("argument", "accept(&[1]u8{})"),
+        ("argument", "Accept(&[1]u8{})"),
         ("declaration", "var p=&[1]u8{};_=p"),
     ] {
         let g = generations(
             &format!("generation-managed-address-{label}"),
-            &format!("package main\nfunc accept(p:*[1]u8){{}}\nfunc main(){{{body}}}\n"),
+            &format!("package main\nfunc Accept(_:*[1]u8){{}}\nfunc main(){{{body}}}\n"),
             None,
         )
         .remove("main")
@@ -275,9 +275,9 @@ fn nested_static_and_strings_include_semantic_aggregates() {
     );
     let g = generation(
         "generation-runtime-text",
-        "func value(){var t=[1]string{\"ab\"};_=t}",
+        "func Value(){var t=[1]string{\"ab\"};_=t}",
     );
-    assert_constants(&g, owner("Function", "value"), vec![outer, bytes]);
+    assert_constants(&g, owner("Function", "Value"), vec![outer, bytes]);
 }
 
 #[test]
@@ -285,37 +285,37 @@ fn static_storage_retains_constant_scalar_parents() {
     let bytes = value(json!("String"), json!({"String":[97,98]}));
     let g = generation(
         "generation-static-len",
-        "func value()->u32{return len(\"ab\")}",
+        "func Value()->u32{return len(\"ab\")}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("U32"), 2), bytes.clone()],
     );
     let g = generation(
         "generation-static-index",
-        "func value()->u8{return \"ab\"[0]}",
+        "func Value()->u8{return \"ab\"[0]}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("U8"), 97), bytes],
     );
     let g = generation(
         "generation-named-index",
-        "const A=[1]u8{3}\nfunc value()->u8{return A[0]}",
+        "const A=[1]u8{3}\nfunc Value()->u8{return A[0]}",
     );
     assert!(
         g["constants"]
             .as_array()
             .unwrap()
-            .contains(&json!({"owner":owner("Function","value"),"value":integer(json!("U8"),3)})),
+            .contains(&json!({"owner":owner("Function", "Value"),"value":integer(json!("U8"),3)})),
         "{g}"
     );
 }
 #[test]
 fn imported_methods_close_types_and_adjusted_receiver_types() {
-    let g=generations("generation-method-types","package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b;b.Set(1);lib.Identity(1)}\n",Some("package lib\ntype hidden struct{}\ntype Box struct{}\nfunc(b:Box) Method(x:hidden)->hidden{return x}\nfunc(b:*Box) Set(v:u8){}\nfunc Identity(x:u8)->u8{return x}\n")).remove("main").unwrap();
+    let g=generations("generation-method-types","package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b;b.Set(1);lib.Identity(1)}\n",Some("package lib\ntype hidden struct{}\ntype Box struct{}\nfunc(b:Box) Method(x:hidden)->hidden{return x}\nfunc(b:*Box) Set(_:u8){}\nfunc Identity(x:u8)->u8{return x}\n")).remove("main").unwrap();
     let hidden = json!({"package":"main/lib","name":"hidden"});
     let boxed = json!({"Defined":{"package":"main/lib","name":"Box"}});
     assert!(
@@ -375,12 +375,12 @@ fn address_operands_keep_maximal_static_member_values() {
     for (label, source, extra) in [
         (
             "named-address",
-            "const A=[1]u8{97}\nfunc observe(){_=&A[0]}",
+            "const A=[1]u8{97}\nfunc Observe(){_=&A[0]}",
             vec![],
         ),
         (
             "field-address",
-            "type S struct{Value:u8}\nconst A=S{Value:97}\nfunc observe(){_=&A.Value}",
+            "type S struct{Value:u8}\nconst A=S{Value:97}\nfunc Observe(){_=&A.Value}",
             vec![],
         ),
     ] {
@@ -389,7 +389,7 @@ fn address_operands_keep_maximal_static_member_values() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|v| v["owner"] == owner("Function", "observe"))
+            .filter(|v| v["owner"] == owner("Function", "Observe"))
             .cloned()
             .collect::<Vec<_>>();
         actual.sort_by_key(Value::to_string);
@@ -397,7 +397,7 @@ fn address_operands_keep_maximal_static_member_values() {
         values.push(integer(json!("U8"), 97));
         let mut expected = values
             .into_iter()
-            .map(|v| json!({"owner":owner("Function","observe"),"value":v}))
+            .map(|v| json!({"owner":owner("Function", "Observe"),"value":v}))
             .collect::<Vec<_>>();
         expected.sort_by_key(Value::to_string);
         assert_eq!(actual, expected, "{label}");
@@ -412,7 +412,7 @@ fn qualified_field_types_survive_value_node_coalescing() {
     let lib = "package lib\ntype Node struct{next:*Node;Value:u8}\nconst A=Node{Value:7}\nfunc Get(v:u32)->u32{return v}\n";
     let mut previous = None;
     for access in ["lib.A.Value", "(lib.A).Value"] {
-        let g=generations("qualified-field-types",&format!("package main\nimport \"main/lib\"\nfunc f()->u32{{return ({access} as u32)+lib.Get(1)}}\nfunc main(){{}}\n"),Some(lib)).remove("main").unwrap();
+        let g=generations("qualified-field-types",&format!("package main\nimport \"main/lib\"\nfunc F()->u32{{return ({access} as u32)+lib.Get(1)}}\nfunc main(){{}}\n"),Some(lib)).remove("main").unwrap();
         let identity = json!({"package":"main/lib","name":"Node"});
         assert_eq!(
             g["nominals"],

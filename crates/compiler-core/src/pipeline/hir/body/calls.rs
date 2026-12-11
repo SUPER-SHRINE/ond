@@ -12,6 +12,7 @@ use crate::{
 };
 
 pub(super) struct ResolvedMethodCandidate {
+    pub(super) declaration: Span,
     pub(super) signature: hir::Signature,
     pub(super) symbol: String,
 }
@@ -111,6 +112,7 @@ impl BodyLowerer<'_> {
                     self.universe,
                 );
                 self.record_generation_type(actual_arguments[0].ty);
+                self.reference(span, declaration.span);
                 return Some(Some(hir::Call {
                     callee: Box::new(hir::Expr {
                         kind: hir::ExprKind::Function(symbol),
@@ -240,6 +242,7 @@ impl BodyLowerer<'_> {
         if !package.visible_from(source.span, span) {
             return self.fail(span, package.visibility_error("function", name));
         }
+        self.reference(span, source.span);
         let symbol = super::super::canonical_symbol_name(&package.logical_path, name);
         let mut diagnostics = Diagnostics::new();
         let signature = super::super::types::resolve_signature(
@@ -320,7 +323,7 @@ impl BodyLowerer<'_> {
         )
     }
 
-    fn path_starts_with_value(&self, path: &ast::Path) -> bool {
+    pub(super) fn path_starts_with_value(&self, path: &ast::Path) -> bool {
         let Some(first) = path.segments.first() else {
             return false;
         };
@@ -436,6 +439,7 @@ impl BodyLowerer<'_> {
                 return None;
             }
         };
+        self.reference(span, candidate.declaration);
         let signature = candidate.signature.function_type();
         let selected_ty = signature.parameters[0];
         let receiver = if receiver.ty == selected_ty && path.is_empty() {
@@ -591,7 +595,11 @@ impl BodyLowerer<'_> {
         if signature.parameters.first().map(|parameter| parameter.ty) != Some(actual_receiver) {
             return None;
         }
-        Some(ResolvedMethodCandidate { signature, symbol })
+        Some(ResolvedMethodCandidate {
+            signature,
+            symbol,
+            declaration: method.span,
+        })
     }
 
     /// Only a sole call can expand into several results. All other expressions

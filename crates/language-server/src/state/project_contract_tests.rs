@@ -28,6 +28,79 @@ fn project(label: &str, name: &str) -> PathBuf {
 }
 
 #[test]
+fn unused_diagnostics_update_across_files_and_completion_keeps_bindings() {
+    let root = project("unused", "usage");
+    let path = root.join("main.ond");
+    let helper = root.join("helper.ond");
+    let uri = uri_from_path(&path).unwrap();
+    let helper_uri = uri_from_path(&helper).unwrap();
+    let source = "package main\nimport \"usage/model\"\nfunc main(){ var local:u32; read() }\n";
+    fs::create_dir(root.join("model")).unwrap();
+    fs::write(
+        root.join("model/model.ond"),
+        "package model\nfunc Value() {}\n",
+    )
+    .unwrap();
+    fs::write(&path, source).unwrap();
+    fs::write(&helper, "package main\nfunc read() {}\n").unwrap();
+    let mut state = ServerState::default();
+    let mut output = Vec::new();
+    state
+        .open_document(uri.clone(), source.into(), &mut output)
+        .unwrap();
+    let diagnostics = String::from_utf8(output).unwrap();
+    assert!(diagnostics.contains("unused import `model`"));
+    assert!(diagnostics.contains("unused local variable `local`"));
+    assert!(!diagnostics.contains("unused function `read`"));
+    let position = source.lines().nth(2).unwrap().find("read()").unwrap() as u32;
+    let completions = state.completions(&uri, 2, position).unwrap();
+    for expected in ["local", "read", "model"] {
+        assert!(
+            completions.iter().any(|c| c["label"] == expected),
+            "{completions:?}"
+        );
+    }
+    let mut output = Vec::new();
+    state
+        .change_document(
+            uri.clone(),
+            vec![TextDocumentContentChangeEvent {
+                text: source.replace("read()", "_ = local; model.Value()"),
+                range: None,
+            }],
+            &mut output,
+        )
+        .unwrap();
+    let helper_diagnostics = super::tests::published_diagnostics(&output, &helper_uri);
+    assert!(format!("{helper_diagnostics:?}").contains("unused function `read`"));
+    let main_diagnostics = super::tests::published_diagnostics(&output, &uri);
+    assert!(
+        main_diagnostics
+            .iter()
+            .all(|items| items.as_array().is_some_and(Vec::is_empty))
+    );
+    let mut output = Vec::new();
+    state
+        .change_document(
+            uri,
+            vec![TextDocumentContentChangeEvent {
+                text: source.into(),
+                range: None,
+            }],
+            &mut output,
+        )
+        .unwrap();
+    let helper_diagnostics = super::tests::published_diagnostics(&output, &helper_uri);
+    assert!(!helper_diagnostics.is_empty());
+    assert!(
+        helper_diagnostics
+            .iter()
+            .all(|items| items.as_array().is_some_and(Vec::is_empty))
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn app_navigation_uses_qualified_import_and_rejects_relative_import() {
     let root = project("app", "game");
     fs::create_dir(root.join("math")).unwrap();

@@ -5,7 +5,7 @@ use crate::project::PackageId;
 use crate::source::{SourceDb, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::types::{TypePackage, resolve_type};
+use super::types::{TypePackage, resolve_type_in_scope};
 mod calls;
 mod closures;
 mod composites;
@@ -26,17 +26,19 @@ mod strings;
 mod switch;
 mod values;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn lower_typed_body(
     package_id: PackageId,
     signature: &hir::Signature,
     source: &ast::Block,
+    has_receiver: bool,
     universe: &[TypePackage],
     types: &mut crate::semantic::TypeTable,
     sources: &SourceDb,
     diagnostics: &mut Diagnostics,
 ) -> Option<(hir::Body, Vec<hir::Static>)> {
     let mut lowerer = BodyLowerer::new_with_sources(package_id, universe, types, sources);
-    for parameter in &signature.parameters {
+    for (index, parameter) in signature.parameters.iter().enumerate() {
         if lowerer
             .add_local(
                 parameter.name.clone(),
@@ -47,6 +49,9 @@ pub(super) fn lower_typed_body(
             .is_none()
         {
             break;
+        }
+        if index != 0 || !has_receiver {
+            lowerer.declare_local(&parameter.name, "parameter", parameter.span);
         }
     }
     let block = lowerer
@@ -82,13 +87,13 @@ pub(super) struct BodyLowerer<'a> {
     types: &'a mut crate::semantic::TypeTable,
     locals: Vec<hir::Local>,
     names: BTreeMap<String, hir::LocalId>,
-    outer_names: BTreeMap<String, crate::semantic::TypeId>,
+    outer_names: BTreeMap<String, (crate::semantic::TypeId, Span)>,
     captures: BTreeMap<String, hir::LocalId>,
     scope_names: BTreeSet<String>,
     loop_depth: usize,
     in_unsafe: bool,
     defer_state: Option<defer::DeferState>,
-    constants: BTreeMap<String, hir::Expr>,
+    constants: BTreeMap<String, (hir::Expr, Span)>,
     const_stack: BTreeSet<(PackageId, String)>,
     global_stack: BTreeSet<(PackageId, String)>,
     statics: Vec<hir::Static>,
@@ -102,6 +107,23 @@ pub(super) struct BodyLowerer<'a> {
     poisoned_names: BTreeSet<String>,
     suppressed_failure: bool,
     sources: Option<&'a SourceDb>,
+    write_target: Option<Span>,
+}
+
+pub(super) struct TypeScope<'a> {
+    names: &'a BTreeMap<String, hir::LocalId>,
+    outer_names: &'a BTreeMap<String, (crate::semantic::TypeId, Span)>,
+    locals: &'a [hir::Local],
+    constants: &'a BTreeMap<String, (hir::Expr, Span)>,
+}
+
+impl TypeScope<'_> {
+    pub(super) fn apply(&self, lowerer: &mut BodyLowerer<'_>) {
+        lowerer.names.clone_from(self.names);
+        lowerer.outer_names.clone_from(self.outer_names);
+        lowerer.locals.extend_from_slice(self.locals);
+        lowerer.constants.clone_from(self.constants);
+    }
 }
 
 impl<'a> BodyLowerer<'a> {
@@ -118,6 +140,30 @@ impl<'a> BodyLowerer<'a> {
             .iter()
             .find(|package| package.id == self.package_id)?
             .import_from(qualifier, span)
+    }
+
+    fn package(&self) -> &TypePackage {
+        self.universe
+            .iter()
+            .find(|package| package.id == self.package_id)
+            .unwrap()
+    }
+
+    fn declare_local(&self, name: &str, kind: &str, span: Span) {
+        if name != "_" {
+            self.package()
+                .usage
+                .borrow_mut()
+                .declare_local(name, kind, span);
+        }
+    }
+
+    fn read_local(&self, span: Span) {
+        self.package().usage.borrow_mut().read_local(span);
+    }
+
+    fn reference(&self, from: Span, to: Span) {
+        self.package().usage.borrow_mut().reference(from, to);
     }
 
     pub(super) fn new(
@@ -152,6 +198,7 @@ impl<'a> BodyLowerer<'a> {
             suppressed_failure: false,
             defer_value_evaluation: false,
             sources: None,
+            write_target: None,
         }
     }
 
@@ -218,7 +265,13 @@ impl<'a> BodyLowerer<'a> {
 
     fn resolve_type(&mut self, ty: &ast::Type) -> Option<crate::semantic::TypeId> {
         let mut diagnostics = Diagnostics::new();
-        let result = resolve_type(
+        let scope = TypeScope {
+            names: &self.names,
+            outer_names: &self.outer_names,
+            locals: &self.locals,
+            constants: &self.constants,
+        };
+        let result = resolve_type_in_scope(
             self.package_id,
             ty,
             self.universe,
@@ -226,6 +279,7 @@ impl<'a> BodyLowerer<'a> {
             false,
             &mut BTreeSet::new(),
             &mut diagnostics,
+            Some(&scope),
         );
         if let Some(diagnostic) = diagnostics.into_vec().into_iter().next() {
             self.failure = Some(diagnostic);

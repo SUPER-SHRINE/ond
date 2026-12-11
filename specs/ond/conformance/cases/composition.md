@@ -127,16 +127,16 @@ func main() {
 package lib
 type inner struct { Public: u32; hidden: u32 }
 type Outer struct { inner }
-type Seal interface { check() -> u32 }
+type Seal interface { Check() -> u32 }
+func (v: inner) Check() -> u32 { return v.check() }
 func (v: inner) check() -> u32 { return v.hidden }
 func New() -> Outer { return Outer{inner: inner{Public: 3, hidden: 8}} }
-func ReadSeal(s: Seal) -> u32 { return s.check() }
+func ReadSeal(s: Seal) -> u32 { return s.Check() }
 ```
 
 ```ond
 package main
 import "test/lib"
-type Foreign interface { check() -> u32 }
 func main() {
     var v = lib.New()
     BODY
@@ -148,11 +148,13 @@ func main() {
 | COMP-01.private-path | `_ = v.inner.Public` | 明示した`inner`が非公開でCoreで拒否 |
 | COMP-01.private-field | `_ = v.hidden` | 末端`hidden`が非公開でCoreで拒否 |
 | COMP-02.private-method | `_ = v.check()` | 末端`check`が非公開でCoreで拒否 |
-| COMP-02.foreign-private-key | `_ = v as Foreign` | 同じ名前でも宣言packageが異なりCoreで拒否 |
 | COMP-02.cross-package | `var sealed = v as lib.Seal; unsafe { var output = 536871168 as raw *u32; output[0] = v.Public; output[1] = lib.ReadSeal(sealed) }` | OUTPUTの先頭2 wordが`[3, 8]`、次のwordがSENTINEL、終了通知が0 |
 
-`COMP-02.cross-package`の期待は、公開末端`Public`の選択と、`lib`のkeyを持つ`Seal`が`lib`の非公開methodへ到達することから導く。\
-`lib.Seal` はinterface値から`check`を選択できるpackageを変えない。
+`COMP-02.cross-package`では、公開末端`Public`と`Seal`の公開要件`Check`を選択する。\
+`Check`の本体は同じpackage内の非公開method`check`に処理を委ねる。
+
+`COMP-02.private-requirement`では、`package main`の`main.ond`に`type Iface interface { hidden() }`と`func main() {}`を置く。\
+Coreは小文字で始まる要件名`hidden`の位置を主位置とするcompile errorを返す。
 
 ## Interfaceが保持するstorage
 <!-- ond-spec-id: conformance/composition/storage -->

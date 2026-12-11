@@ -68,7 +68,7 @@ fn source_paths_distinguish_own_packages_from_nested_external_roots() {
 #[test]
 fn global_objects_use_checked_natural_bss_layout_and_abs32_relocations() {
     let f = Fixture::new(
-        "package main\nvar a:u8=1\nvar b:u16=2\nvar c:u8=3\nvar z:struct{}\nfunc main(){b=9}",
+        "package main\nvar A:u8=1\nvar B:u16=2\nvar C:u8=3\nvar Z:struct{}\nfunc main(){B=9}",
     );
     let p = f.core();
     let objects = codegen_objects(&p).unwrap();
@@ -82,10 +82,10 @@ fn global_objects_use_checked_natural_bss_layout_and_abs32_relocations() {
     // 公開契約: globalは自然alignmentのBssで、非zeroの領域同士は重ならない。
     let mut regions = Vec::new();
     for (name, size, alignment) in [
-        ("main.a", 1, 1),
-        ("main.b", 2, 2),
-        ("main.c", 1, 1),
-        ("main.z", 0, 1),
+        ("main.A", 1, 1),
+        ("main.B", 2, 2),
+        ("main.C", 1, 1),
+        ("main.Z", 0, 1),
     ] {
         let symbol = o.symbols.iter().find(|s| s.name == name).unwrap();
         assert_eq!(symbol.section, Some(SectionKind::Bss), "{name}");
@@ -103,7 +103,7 @@ fn global_objects_use_checked_natural_bss_layout_and_abs32_relocations() {
     assert!(
         o.relocations
             .iter()
-            .any(|r| r.kind == RelocationKind::Abs32 && r.target == "main.b")
+            .any(|r| r.kind == RelocationKind::Abs32 && r.target == "main.B")
     );
 }
 
@@ -126,7 +126,7 @@ fn source_location_builtins_use_shared_logical_paths_and_one_based_lines() {
     );
 
     let fixture = Fixture::new(
-        "package main\nfunc first()->string{return thisFile()}\nfunc second()->string{return thisFile()}\nfunc main(){}",
+        "package main\nfunc first()->string{return thisFile()}\nfunc second()->string{return thisFile()}\nfunc main(){_ = first; _ = second }",
     );
     let objects = codegen_objects(&fixture.core()).unwrap();
     let object = objects.iter().find(|object| object.name == ".").unwrap();
@@ -165,7 +165,7 @@ fn source_location_builtins_use_shared_logical_paths_and_one_based_lines() {
 #[test]
 fn string_literals_store_exact_bytes_and_share_equal_payloads() {
     let fixture = Fixture::new(
-        "package main\nfunc first()->string{return \"foobar\"}\nfunc short()->string{return \"bar\"}\nfunc same()->string{return \"foobar\"}\nfunc main(){}",
+        "package main\nfunc first()->string{return \"foobar\"}\nfunc short()->string{return \"bar\"}\nfunc same()->string{return \"foobar\"}\nfunc main(){_ = first; _ = short; _ = same }",
     );
     let objects = codegen_objects(&fixture.core()).unwrap();
     let object = objects.iter().find(|object| object.name == ".").unwrap();
@@ -220,9 +220,9 @@ fn direct_writes_to_static_constants_and_string_literals_are_rejected() {
 #[test]
 fn global_capacity_overflow_is_an_error_not_a_large_host_allocation() {
     for (declaration, expected) in [
-        ("var a:[65536]u8", "does not fit"),
-        ("var a:[4294967295]u8", "overflow"),
-        ("var a:[2147483648]u8\nvar b:[2147483648]u8", "overflow"),
+        ("var A:[65536]u8", "does not fit"),
+        ("var A:[4294967295]u8", "overflow"),
+        ("var A:[2147483648]u8\nvar B:[2147483648]u8", "overflow"),
     ] {
         let f = Fixture::new(&format!("package main\n{declaration}\nfunc main(){{}}"));
         let err = crate::test_support::compile_image(&f.0).unwrap_err();
@@ -232,8 +232,9 @@ fn global_capacity_overflow_is_an_error_not_a_large_host_allocation() {
 
 #[test]
 fn combined_package_bss_overflow_is_diagnosed_by_linker() {
-    let f =
-        Fixture::new("package main\nimport \"test/other\"\nvar A:[2147483648]u8\nfunc main(){}");
+    let f = Fixture::new(
+        "package main\nimport \"test/other\"\nvar A:[2147483648]u8\nfunc main(){ _ = &other.B }",
+    );
     fs::create_dir(f.0.join("other")).unwrap();
     fs::write(
         f.0.join("other/other.ond"),

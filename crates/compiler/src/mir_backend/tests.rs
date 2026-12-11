@@ -341,7 +341,8 @@ fn integer_operations_are_selected_not_constant_folded() {
 }
 #[test]
 fn unsupported_checked_operations_never_silently_wrap() {
-    let fixture = Fixture::new("package main\nfunc calc(x:i32)->i32{return x+1}\nfunc main(){}\n");
+    let fixture =
+        Fixture::new("package main\nfunc calc(x:i32)->i32{return x+1}\nfunc main(){_ = calc }\n");
     let mut p = fixture.core();
     let f = p.packages[0]
         .functions

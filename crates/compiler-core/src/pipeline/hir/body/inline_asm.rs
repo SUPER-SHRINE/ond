@@ -62,6 +62,6 @@ impl BodyLowerer<'_> {
         if self.read_only_target(&binding.value) {
             return self.fail(binding.value.span(), "asm output cannot write a constant");
         }
-        self.lower_target(&binding.value)
+        self.lower_target(&binding.value, binding.direction.input())
     }
 }

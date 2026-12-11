@@ -128,8 +128,9 @@ fn zero_size_storage_is_non_nil_and_layout_remains_zero() {
         "calc()",
         1,
     );
-    let fixture =
-        Fixture::new("package main\ntype Z struct {}\nfunc main(){var z:Z;var a:[0]u16;}");
+    let fixture = Fixture::new(
+        "package main\ntype Z struct {}\nfunc main(){var z:Z;var a:[0]u16; _ = z; _ = a}",
+    );
     let p = fixture.core();
     let f = &p.packages[0].functions[0];
     for l in &f.locals {
@@ -432,7 +433,7 @@ fn layout_and_abi_have_independent_fixed_expectations() {
             .contains("overflow")
     );
     let f = Fixture::new(
-        "package main\ntype S struct{a:u8;b:u16;c:u8;}\ntype Node struct{value:u8;next:*Node;}\nfunc main(){var s:S;var n:Node;}",
+        "package main\ntype S struct{a:u8;b:u16;c:u8;}\ntype Node struct{value:u8;next:*Node;}\nfunc main(){var s:S;var n:Node; _ = s; _ = n}",
     );
     let p = f.core();
     let main = &p.packages[0].functions[0];
@@ -450,7 +451,7 @@ fn layout_and_abi_have_independent_fixed_expectations() {
 #[test]
 fn compound_index_reference_receiver_checks_bounds_before_rhs() {
     let f = Fixture::new(
-        "package main\ntype N struct{Value:u32}\noperator(n:*N)+(v:u32)->N{return *n}\nfunc rhs()->u32{ unsafe { *(4294934608 as u32 as raw *u32)=123;return 1 } }\nfunc main(){var a:[1]N;var i:u32=1;a[i]+=rhs()}",
+        "package main\ntype N struct{Value:u32}\noperator(n:*N)+(_:u32)->N{return *n}\nfunc rhs()->u32{ unsafe { *(4294934608 as u32 as raw *u32)=123;return 1 } }\nfunc main(){var a:[1]N;var i:u32=1;a[i]+=rhs()}",
     );
     let image = crate::test_support::compile_image(&f.0).unwrap();
     let (mut bus, _) = assignment_fault(&image);

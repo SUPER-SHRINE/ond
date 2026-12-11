@@ -414,14 +414,15 @@ fn composition_tables_and_owner_keys_survive_package_cache_reuse() {
     let main = r#"
 package main
 import "test/left"
-type Private interface { see() -> u32 }
+type Local interface { See() -> u32 }
 type Public interface { Read() -> u32 }
 type Wrapped struct { left.Value }
+func (value:Wrapped) See() -> u32 { return value.see() }
 func (value:Wrapped) see() -> u32 { return value.Read() }
 func main() {
     var v = Wrapped{Value:left.Value{Number:42}}
-    var local = v as Private
-    _ = local.see()
+    var local = v as Local
+    _ = local.See()
     _ = (left.Create(23) as Public).Read()
 }
 "#;
@@ -432,8 +433,8 @@ func main() {
 package left
 type Value struct { Number:u32 }
 func (v:Value) Read() -> u32 { return v.Number }
-type Extra interface { Read() -> u32; hidden() }
-func (v:Value) hidden() {}
+type Extra interface { Read() -> u32; Other() }
+func (v:Value) Other() {}
 func Create(n:u32) -> Extra { return Value{Number:n} as Extra }
 "#,
     );
@@ -450,16 +451,17 @@ func Create(n:u32) -> Extra { return Value{Number:n} as Extra }
         .unwrap();
     let artifact = cache::read_artifact(root).unwrap();
     let interface = artifact.interface;
-    let Export::Type(private) = interface.exports["Private"] else {
+    let Export::Type(local) = interface.exports["Local"] else {
         panic!("interface export")
     };
-    let Kind::Defined(underlying) = interface.types[private as usize].kind else {
+    let Kind::Defined(underlying) = interface.types[local as usize].kind else {
         panic!("named interface")
     };
     let Kind::Interface(methods) = &interface.types[underlying as usize].kind else {
         panic!("interface method set")
     };
-    assert_eq!(methods[0].private_owner.as_deref(), Some("test"));
+    assert_eq!(methods[0].name, "See");
+    assert_eq!(methods[0].private_owner, None);
     let Export::Type(wrapped) = interface.exports["Wrapped"] else {
         panic!("wrapped export")
     };
@@ -471,7 +473,11 @@ func Create(n:u32) -> Extra { return Value{Number:n} as Extra }
     };
     assert!(fields[0].embedded);
     assert_eq!(
-        interface.types[wrapped as usize].methods[0]
+        interface.types[wrapped as usize]
+            .methods
+            .iter()
+            .find(|method| method.name == "see")
+            .unwrap()
             .private_owner
             .as_deref(),
         Some("test")
@@ -512,7 +518,7 @@ fn explicit_trap_reason_is_emitted_only_to_linked_debug_metadata() {
     let f = Fixture::new();
     f.put(
         "main.ond",
-        "package main\nfunc index(values: [1]u8, at: u32) -> u8 { return values[at] }\nfunc divide(value: u32, by: u32) -> u32 { return value / by }\nfunc cast(value: f32) -> i32 { return value as i32 }\nfunc main() { trap \"player left world\" }\n",
+        "package main\nfunc index(values: [1]u8, at: u32) -> u8 { return values[at] }\nfunc divide(value: u32, by: u32) -> u32 { return value / by }\nfunc cast(value: f32) -> i32 { return value as i32 }\nfunc main() { _ = index; _ = divide; _ = cast; trap \"player left world\" }\n",
     );
     let id = compiler_identity().unwrap();
     let compiled = compile(f.request(), &id).unwrap();

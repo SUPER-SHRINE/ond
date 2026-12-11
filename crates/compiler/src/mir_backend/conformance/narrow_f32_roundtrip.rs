@@ -73,15 +73,15 @@ fn narrow_f32_roundtrip_leaves_other_conversions_untouched() {
         "package main
         type N u16
         type F f32
-        func wide_signed(x:i32)->i32{return (x as f32) as i32}
-        func wide_unsigned(x:u32)->u32{return (x as f32) as u32}
-        func different(x:u16)->i16{return (x as f32) as i16}
-        func defined_int(x:N)->N{return (x as f32) as N}
-        func defined_float(x:u16)->u16{return (x as F) as u16}
-        func changed(x:i16)->i16{return ((x as f32)+1.0) as i16}
-        func unary_plus(x:u16)->u16{return (+(x as f32)) as u16}
-        func converted(x:u16)->u16{return ((x as f32) as u32) as u16}
-        func local(x:u16)->u16{var f=x as f32;return f as u16}
+        func Wide_signed(x:i32)->i32{return (x as f32) as i32}
+        func Wide_unsigned(x:u32)->u32{return (x as f32) as u32}
+        func Different(x:u16)->i16{return (x as f32) as i16}
+        func Defined_int(x:N)->N{return (x as f32) as N}
+        func Defined_float(x:u16)->u16{return (x as F) as u16}
+        func Changed(x:i16)->i16{return ((x as f32)+1.0) as i16}
+        func Unary_plus(x:u16)->u16{return (+(x as f32)) as u16}
+        func Converted(x:u16)->u16{return ((x as f32) as u32) as u16}
+        func Local(x:u16)->u16{var f=x as f32;return f as u16}
         func main(){}",
     );
     let original = fixture.core();

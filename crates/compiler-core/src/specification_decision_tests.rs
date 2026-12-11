@@ -49,18 +49,18 @@ fn empty_result_list_is_syntax_error_in_declarations_and_types() {
             "{source}: {error:?}"
         );
     }
-    compile("package main\nfunc f() {}\nfunc g() -> (i32,) { return 1; }\nfunc main() { var cb: func() = f; cb(); }\n", None).unwrap();
+    compile("package main\nfunc f() {}\nfunc g() -> (i32,) { return 1; }\nfunc main() { var cb: func() = f; cb(); _ = g() }\n", None).unwrap();
 }
 
 #[test]
 fn if_parentheses_are_ordinary_expression_grouping() {
-    let result = compile("package main\nfunc main() {}\nfunc result() -> i32 { var x = 1; if ((x == 1)) { return 7; } else { return 0; } }\n", None).unwrap();
+    let result = compile("package main\nfunc main() { _ = result }\nfunc result() -> i32 { var x = 1; if ((x == 1)) { return 7; } else { return 0; } }\n", None).unwrap();
     assert_eq!(execute(&result.mir, "main.result", &[]).unwrap(), vec![7]);
 }
 
 #[test]
 fn constants_distinguish_eligibility_typechecking_and_evaluation() {
-    let result = compile("package main\nconst A = false && (1 / 0 == 0)\nconst B = true || (1 / 0 == 0)\nconst D = len(\"音\")\nfunc array(x: i32) -> [2]u8 { return [2]u8{}; }\nfunc main() {}\nfunc result() -> (bool, bool, u32) { return A, B, D; }\n", None).unwrap();
+    let result = compile("package main\nconst A = false && (1 / 0 == 0)\nconst B = true || (1 / 0 == 0)\nconst D = len(\"音\")\nfunc main() { _ = result }\nfunc result() -> (bool, bool, u32) { return A, B, D; }\n", None).unwrap();
     assert_eq!(
         execute(&result.mir, "main.result", &[]).unwrap(),
         vec![0, 1, 3]

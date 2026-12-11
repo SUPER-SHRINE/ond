@@ -423,13 +423,13 @@ fn wide_integer_cpu_product_quotient_and_remainder_match_host_integers() {
 fn wide_mir_rejects_lost_checked_effects() {
     use ond_compiler_core::mir::{BinaryOp, CastBehavior, InstructionKind, OverflowBehavior};
     let fixture = Fixture::new(
-        "package main\nfunc add(a:q32,b:q32)->q32{return a+b}\n\
-         func int(v:f64)->u64{return v as u64}\n\
-         func narrow(v:f64)->f32{return v as f32}\n\
-         func fixed(v:f64)->q16{return v as q16}\nfunc main(){}",
+        "package main\nfunc Add(a:q32,b:q32)->q32{return a+b}\n\
+         func Int(v:f64)->u64{return v as u64}\n\
+         func Narrow(v:f64)->f32{return v as f32}\n\
+         func Fixed(v:f64)->q16{return v as q16}\nfunc main(){}",
     );
     let project = fixture.core();
-    for name in ["main.add", "main.int", "main.narrow", "main.fixed"] {
+    for name in ["main.Add", "main.Int", "main.Narrow", "main.Fixed"] {
         let mut mutated = project.clone();
         let f = mutated.packages[0]
             .functions

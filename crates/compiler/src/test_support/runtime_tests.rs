@@ -73,10 +73,9 @@ fn execute_helper(h: Helper, args: &[u32], fault: bool) -> u32 {
     let parameters = sig
         .parameters
         .iter()
-        .enumerate()
-        .map(|(i, t)| {
+        .map(|t| {
             format!(
-                "a{i}:{}",
+                "_ :{}",
                 if *t == ond_compiler_core::mir::TypeId::I32 {
                     "i32"
                 } else {

@@ -283,9 +283,11 @@ fn verify(p: &mir::Project) -> Result<(), String> {
 }
 
 pub(super) fn rows() -> Vec<Row> {
-    let mut source = "package main\nfunc main() {}\n".to_string();
+    let mut source = "package main\n".to_string();
+    let mut entries = Vec::new();
     for t in INTEGERS {
         for &(tag, spelling, _, _, comparison, shift) in OPS {
+            entries.push(format!("{}_{tag}", t.name));
             source.push_str(&format!(
                 "func {}_{}(a: {}, b: {}) -> {} {{ return a {spelling} b; }}\n",
                 t.name,
@@ -297,6 +299,7 @@ pub(super) fn rows() -> Vec<Row> {
         }
     }
     for &(tag, spelling, _, comparison) in FLOAT_OPS {
+        entries.push(format!("f32_{tag}"));
         source.push_str(&format!(
             "func f32_{tag}(a: f32, b: f32) -> {} {{ return a {spelling} b; }}\n",
             if comparison { "bool" } else { "f32" }
@@ -307,6 +310,7 @@ pub(super) fn rows() -> Vec<Row> {
             if ty == "f32" && tag == "complement" {
                 continue;
             }
+            entries.push(format!("{ty}_{tag}"));
             source.push_str(&format!(
                 "func {ty}_{tag}(a: {ty}) -> {ty} {{ return {op}a; }}\n"
             ));
@@ -315,12 +319,18 @@ pub(super) fn rows() -> Vec<Row> {
     for from in INTEGERS.iter().map(|t| t.name).chain(["f32"]) {
         for to in INTEGERS.iter().map(|t| t.name).chain(["f32"]) {
             if from != "f32" || to != "f32" {
+                entries.push(format!("cast_{from}_{to}"));
                 source.push_str(&format!(
                     "func cast_{from}_{to}(a: {from}) -> {to} {{ return a as {to}; }}\n"
                 ));
             }
         }
     }
+    source.push_str("func main() {\n");
+    for entry in entries {
+        source.push_str(&format!("_ = {entry}\n"));
+    }
+    source.push_str("}\n");
     vec![Row {
         id: "FP-02.numeric-dynamic-mir-contracts".into(),
         specs: &["NUM-03", "NUM-04", "NUM-05", "CAST-02", "CAST-03", "FP-02"],

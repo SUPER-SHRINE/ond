@@ -133,6 +133,7 @@ func main() { unsafe { *(4294934608 as raw *u32) = check(2, 3, 0x1p-16, 0.1) } }
 package main
 func test(n: i64, divisor: i64, q: q16, zero: q16, v: f64, index: u64) {
     var array: [1]u8
+    _ = n; _ = divisor; _ = q; _ = zero; _ = v; _ = index; _ = len(array)
     _ = OPERATION
 }
 func main() {
@@ -163,11 +164,11 @@ func main() {
 ```ond
 package main
 func main() {}
-var validU: u64 = 1
-var validI: i64 = -1
-var validF: f64 = 0.1
-var validQ: q16 = -32768.0
-var validQ32: q32 = 1.0
+var ValidU: u64 = 1
+var ValidI: i64 = -1
+var ValidF: f64 = 0.1
+var ValidQ: q16 = -32768.0
+var ValidQ32: q32 = 1.0
 // DECLARATION
 ```
 

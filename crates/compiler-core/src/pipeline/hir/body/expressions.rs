@@ -188,7 +188,8 @@ impl BodyLowerer<'_> {
                 if name == "_" {
                     return self.fail(path.span, "blank identifier `_` cannot be used as a value");
                 }
-                if let Some(value) = self.constants.get(name).cloned() {
+                if let Some((value, declaration)) = self.constants.get(name).cloned() {
+                    self.read_local(declaration);
                     return self.local_constant_use(value, expected, path.span);
                 }
                 let Some(local) = self.local_binding(name, path.span) else {
@@ -198,6 +199,14 @@ impl BodyLowerer<'_> {
                     return self.package_value(self.package_id, name, expected, path.span);
                 };
                 let ty = self.locals.get(local.0 as usize)?.ty;
+                if self.write_target != Some(path.span) {
+                    let declaration = if self.names.contains_key(name) {
+                        self.locals[local.0 as usize].span
+                    } else {
+                        self.outer_names.get(name)?.1
+                    };
+                    self.read_local(declaration);
+                }
                 if let Some(expected) = expected
                     && expected != ty
                 {
@@ -669,6 +678,7 @@ impl BodyLowerer<'_> {
                                     ),
                                 );
                             }
+                            self.package().record_import(qualifier, path.span);
                             return self.package_value(package, &field.name, expected, *span);
                         }
                     }

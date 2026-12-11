@@ -23,7 +23,7 @@ func SecondIndex() {
         if *input != 1 { trap "index" }
     }
 }
-func WrongSignature(value: u32) {}
+func WrongSignature(_: u32) {}
 func Ram() {
     unsafe {
         var data = 0x8000 as raw *u32

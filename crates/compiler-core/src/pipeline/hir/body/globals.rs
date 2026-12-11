@@ -18,6 +18,13 @@ impl BodyLowerer<'_> {
         if !package.visible_from(spec.span, span) {
             return self.fail(span, package.visibility_error("global", name));
         }
+        let index = spec
+            .names
+            .iter()
+            .position(|candidate| candidate.name == name)?;
+        if self.write_target != Some(span) {
+            self.reference(span, spec.names[index].span);
+        }
         let symbol = super::super::canonical_symbol_name(&package.logical_path, name);
         let key = (package_id, name.to_string());
         if !self.global_stack.insert(key.clone()) {
@@ -47,10 +54,6 @@ impl BodyLowerer<'_> {
                 spec.span,
                 "global declaration",
             )?;
-            let index = spec
-                .names
-                .iter()
-                .position(|candidate| candidate.name == name)?;
             values.types().get(index).copied()
         })();
         self.in_unsafe = in_unsafe;

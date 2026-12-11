@@ -6,7 +6,7 @@ use crate::{
 
 #[test]
 fn constants_resolve_across_packages_and_lexical_scopes() {
-    let compilation = compile("package main\nimport \"test/shared\"\nconst Width = shared.Base + 2\ntype Buffer [Width * 2]u8\nfunc main() {}\nfunc value() -> i32 {\nconst x = Width * 3\n{ const x = 1\nvar y = x\n}\nreturn x\n}\n", Some("package shared\nconst Base = 4\nvar Global: i32\nfunc Function() {}\n")).unwrap();
+    let compilation = compile("package main\nimport \"test/shared\"\nconst Width = shared.Base + 2\ntype Buffer [Width * 2]u8\nfunc main() {_ = value }\nfunc value() -> i32 {\nconst x = Width * 3\n{ const x = 1\nvar _ = x\n}\nreturn x\n}\n", Some("package shared\nconst Base = 4\nvar Global: i32\nfunc Function() {}\n")).unwrap();
     let root = compilation
         .hir
         .packages

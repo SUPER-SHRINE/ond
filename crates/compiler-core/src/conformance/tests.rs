@@ -23,7 +23,7 @@ fn execution_checks_require_the_vm_layer_and_compare_trace_and_writes() {
     for expected in [&[999, 14][..], &[123, 999][..]] {
         let checks = [Check::MemoryExecution {
             description: "incorrect trace or result",
-            function: "main.test",
+            function: "main.Test",
             input: &[],
             expected,
         }];

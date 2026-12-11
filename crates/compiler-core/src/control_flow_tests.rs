@@ -116,7 +116,7 @@ fn executes_cfg_scopes_loops_and_short_circuit() {
     std::fs::write(
         root.join("main.ond"),
         r#"package main
-func main() {}
+func main() { _ = shortAnd; _ = shortOr; _ = nested; _ = loops; _ = scopes; _ = branches; _ = swap }
 func shortAnd(x: i32) -> bool { return x != 0 && 10 / x > 1 }
 func shortOr(x: i32) -> bool { return x == 0 || 10 / x > 1 }
 func nested(x: i32) -> bool { return (x == 0 || 10 / x > 1) && (x == 0 || x < 5) }

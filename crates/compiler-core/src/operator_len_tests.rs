@@ -55,7 +55,7 @@ func observe() -> (u32, u32, u32, u32, u32) {
     size = len(&value)
     return size, accept(len(unsigned)), len(&boolean), len(Buffer{}), len("日本語")
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -81,7 +81,7 @@ func observe() -> u32 {
     var size: u32 = len(list)
     return size
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )

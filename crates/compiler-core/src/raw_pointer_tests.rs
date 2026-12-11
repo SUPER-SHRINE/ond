@@ -34,7 +34,7 @@ fn raw_pointer_syntax_preserves_multiplication_using_the_raw_identifier() {
     compile(
         r#"package main
 type N struct {}
-operator (self: N) * (other: N) -> u32 {return 0}
+operator (self: N) * (_: N) -> u32 {return 0}
 func value() -> u32 {return 7}
 func main() {
     var a: [1]func() -> u32

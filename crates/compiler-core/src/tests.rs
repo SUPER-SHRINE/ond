@@ -80,7 +80,7 @@ fn resolves_function_signature_without_target_layout() {
     fs::write(root.join("ond.toml"), "[project]\nname = \"test\"\n").unwrap();
     fs::write(
         root.join("main.ond"),
-        "package main\n\nfunc identity(value: *u8) -> *u8 {\n    return value\n}\n\nfunc main() {}\n",
+        "package main\n\nfunc identity(value: *u8) -> *u8 {\n    return value\n}\n\nfunc main() {_ = identity }\n",
     )
     .unwrap();
 
@@ -131,7 +131,7 @@ fn lowers_integer_division_checks_before_the_operation() {
     fs::write(root.join("ond.toml"), "[project]\nname = \"test\"\n").unwrap();
     fs::write(
         root.join("main.ond"),
-        "package main\n\nfunc quotient(left: i32, right: i32) -> i32 {\n    return left / right\n}\n\nfunc main() {}\n",
+        "package main\n\nfunc quotient(left: i32, right: i32) -> i32 {\n    return left / right\n}\n\nfunc main() {_ = quotient }\n",
     )
     .unwrap();
 
@@ -169,7 +169,7 @@ fn resolves_an_imported_defined_type_in_a_signature() {
     fs::write(root.join("ond.toml"), "[project]\nname = \"test\"\n").unwrap();
     fs::write(
         root.join("main.ond"),
-        "package main\n\nimport \"test/shared\"\n\nfunc consume(value: shared.Value) {}\n\nfunc main() {}\n",
+        "package main\n\nimport \"test/shared\"\n\nfunc consume(_: shared.Value) {}\n\nfunc main() {_ = consume }\n",
     )
     .unwrap();
     fs::write(
@@ -211,7 +211,7 @@ fn types_local_declarations_and_assignments_before_mir_lowering() {
     fs::write(root.join("ond.toml"), "[project]\nname = \"test\"\n").unwrap();
     fs::write(
         root.join("main.ond"),
-        "package main\n\nfunc calculate(input: u32) -> u32 {\n    var base: u32 = 10\n    result := base + input\n    result = result + 1\n    return result\n}\n\nfunc main() {}\n",
+        "package main\n\nfunc calculate(input: u32) -> u32 {\n    var base: u32 = 10\n    result := base + input\n    result = result + 1\n    return result\n}\n\nfunc main() {_ = calculate }\n",
     )
     .unwrap();
 

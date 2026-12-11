@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use compiler::source::FileId;
@@ -44,17 +44,7 @@ pub(super) fn load_project(
             excluded_library_roots.extend(self_sources.ignored_directories);
         }
     } else {
-        let packages = self_sources
-            .sources
-            .keys()
-            .filter_map(|name| name.rsplit_once('/').map(|(package, _)| package))
-            .collect::<BTreeSet<_>>();
-        let mut synthetic_main = String::from("package main\n");
-        for (index, package) in packages.into_iter().enumerate() {
-            synthetic_main.push_str(&format!("import __ond_lsp_{index} \"{package}\"\n"));
-        }
-        synthetic_main.push_str("func main() {}\n");
-        synthetic_entry = Some(synthetic_main);
+        synthetic_entry = Some("package main\nfunc main() {}\n");
         excluded_library_roots.extend(self_sources.ignored_directories);
     }
     let mut project = compiler::load_project_with_role_inputs(
@@ -70,18 +60,14 @@ pub(super) fn load_project(
         },
     )
     .map_err(render_frontend_error)?;
-    if let Some(namespace) = library_namespace
-        && has_root_sources
-    {
+    if library_namespace.is_some() && has_root_sources {
         project.root = root.join(".ond-lsp");
-        synthetic_entry = Some(format!(
-            "package main\nimport \"{namespace}\"\nfunc main() {{}}\n"
-        ));
+        synthetic_entry = Some("package main\nfunc main() {}\n");
     }
     if let Some(source) = synthetic_entry {
         let file = project
             .sources
-            .add_file(project.root.join("main.ond"), source);
+            .add_file(project.root.join("main.ond"), source.into());
         if let Some(package) = project
             .packages
             .iter_mut()

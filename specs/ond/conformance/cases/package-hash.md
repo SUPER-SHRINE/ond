@@ -27,23 +27,23 @@ Case IDは`HASH-01.package-empty`とする。\
 
 比較するbyte長は`543`、package build_idは`ddfcf119b113d3cc1b4ac5f20ba4de66d45122bef8186eb95de8e892163951a9`である。
 
-## HASH-01.package-unused-body
-<!-- ond-spec-id: conformance/package-hash/package-unused-body -->
+## HASH-01.package-private-body
+<!-- ond-spec-id: conformance/package-hash/package-private-body -->
 
-Case IDは`HASH-01.package-unused-body`とする。\
+Case IDは`HASH-01.package-private-body`とする。\
 `main.ond`全文:
 
-<code>package main<br>func add(x:i32)-&gt;i32{return x+1}<br>func main(){}<br></code>
+<code>package main<br>func add(x:i32)-&gt;i32{return x+1}<br>func main(){_ = add }<br></code>
 
-期待manifest_hash=`ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b`、source content_hash=`de4a8cdb3878cf02dd158dcd700021da1ddce93469eaacc9ffbbd94f2942ac2e`。
+期待manifest_hash=`ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b`、source content_hash=`60e35f2837264f2a7c7b755bedb4133ac4f8bfe8414c8324c97e824f244e5a04`。
 
 期待PackageBuildInputのcanonical JSONは次の1行とし、hash対象はBOM・末尾LFのないUTF-8 bytesとする。
 
 ```json
-{"compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v4","revision":14,"target":"kagura-v1"},"dependencies":{},"generation":{"constants":[{"owner":{"Function":{"name":"add","package":"main"}},"value":{"kind":{"Integer":1},"ty":"I32"}}],"interface":{"exports":{},"package":"main"},"nominals":[],"types":["I32",{"Function":{"parameters":["I32"],"returns":["I32"],"variadic":false}},{"Function":{"parameters":[],"returns":[],"variadic":false}}]},"manifest_hash":"ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b","package":"main","sources":[{"content_hash":"de4a8cdb3878cf02dd158dcd700021da1ddce93469eaacc9ffbbd94f2942ac2e","path":"main.ond"}]}
+{"compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v4","revision":14,"target":"kagura-v1"},"dependencies":{},"generation":{"constants":[{"owner":{"Function":{"name":"add","package":"main"}},"value":{"kind":{"Integer":1},"ty":"I32"}}],"interface":{"exports":{},"package":"main"},"nominals":[],"types":["I32",{"Function":{"parameters":["I32"],"returns":["I32"],"variadic":false}},{"Function":{"parameters":[],"returns":[],"variadic":false}}]},"manifest_hash":"ad9dfebb3e1eab1840f379b08ba516d127330923ef130b8a458de00abcfbd92b","package":"main","sources":[{"content_hash":"60e35f2837264f2a7c7b755bedb4133ac4f8bfe8414c8324c97e824f244e5a04","path":"main.ond"}]}
 ```
 
-比較するbyte長は`716`、package build_idは`11d9f58acaba3afe4ded57b6869695f0ccf88d7a14da741c0913fe9c9d8c350e`である。
+比較するbyte長は`716`、package build_idは`b12115fecf594901694f53789828c0af0ea6c032f315dff006b1a9eeee214550`である。
 
 ## 定数と型集合の境界
 <!-- ond-spec-id: conformance/package-hash/constant-boundaries -->
@@ -54,8 +54,8 @@ Case IDは`HASH-01.package-unused-body`とする。\
 
 | Case ID | 宣言 | constantsのownerと値 |
 | --- | --- | --- |
-| HASH-01.maximal-constant | <code>func value(x:i32)-&gt;i32{return x+((1+2)*3)}</code> | Function main.value、I32 Integer9だけ |
-| HASH-01.duplicate-constant | <code>func value(x:i32)-&gt;i32{if x&gt;0{return x+1};return x+1}</code> | Function main.value、I32 ZeroとInteger1。重複する1は1element |
+| HASH-01.maximal-constant | <code>func Value(x:i32)-&gt;i32{return x+((1+2)*3)}</code> | Function main.Value、I32 Integer9だけ |
+| HASH-01.duplicate-constant | <code>func Value(x:i32)-&gt;i32{if x&gt;0{return x+1};return x+1}</code> | Function main.Value、I32 ZeroとInteger1。重複する1は1element |
 | HASH-01.short-circuit | <code>const Flag=false &amp;&amp; (len([1]u8{256 as u8})==0)</code> | Constant main.Flag、Bool Zeroだけ。右枝の型はtypes抽出対象 |
 | HASH-01.type-length | <code>type A [1+2]u8</code> | 空集合。typesはFunction([],[],variadic=false)、Defined(main.A)、Array(length3,elementU8)、U8の集合、nominalsはAのidentityと同Array underlying |
 | HASH-01.nested-static | <code>const Grid=[2][1]u8{[1]u8{3},[1]u8{4}}</code> | Constant main.Grid。外側[2][1]u8のComposite値と、内側[1]u8の値3/4の3element。scalar3/4は各aggregate値に包含 |

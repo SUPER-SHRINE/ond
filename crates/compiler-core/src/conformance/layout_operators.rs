@@ -12,7 +12,7 @@ pub(super) const CASES: &[Case] = &[
             text: r#"package main
 type S struct { a: u8; b: u32; c: u8 }
 func observe() -> (u32, u32) { return sizeof(S), alignof(S) }
-func main() {}
+func main() {_ = observe }
 "#,
         }],
         expected: Expected::Accept(&[Check::MemoryExecution {
@@ -31,7 +31,7 @@ func main() {}
             path: "main.ond",
             text: r#"package main
 func observe() -> (u32, u32) { return sizeof([0]u32), alignof([0]u32) }
-func main() {}
+func main() { _ = observe }
 "#,
         }],
         expected: Expected::Accept(&[Check::MemoryExecution {
@@ -52,7 +52,7 @@ func main() {}
 type Buffer struct { count: u32 }
 operator (self: Buffer) len() -> u32 { return self.count }
 func observe() -> u32 { value := Buffer{count: 7}; return len(value) }
-func main() {}
+func main() { _ = observe }
 "#,
         }],
         expected: Expected::Accept(&[Check::MemoryExecution {
@@ -73,7 +73,7 @@ func main() {}
 type Table struct { values: [2]u32 }
 operator (self: Table) [](index: u32) -> u32 { return self.values[index] }
 func observe() -> u32 { value := Table{values: [2]u32{11, 42}}; return value[1 as u32] }
-func main() {}
+func main() { _ = observe }
 "#,
         }],
         expected: Expected::Accept(&[Check::MemoryExecution {

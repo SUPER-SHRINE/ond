@@ -48,6 +48,7 @@ import pathの先頭にproject名がない入力はcompile errorとなる\
 - `import alias "path"`はidentifierのimport aliasを宣言する
   - 構文は本章のImportDeclに従う
 - grouped importの各ImportSpecは、記述順に個別のImportDeclとして扱う
+- import aliasには参照できるidentifierを指定する
 - alias を省略した import は、その package の宣言名で参照する
 - package間のimportが循環する入力はcompile errorとなる
 
@@ -89,3 +90,37 @@ package-qualified name は `packageName.ExportedName` とする。
 - 組み込み名`len`, `cap`, `make`, `append`, `trap`, `sizeof`, `alignof`, `thisFile`, `thisLine`をbinding名に使う入力はcompile errorとなる
   - struct field 名など binding を作らない位置では使用できる
   - `str` は通常の識別子である
+
+## 宣言の使用
+<!-- ond-spec-id: language/v1-declaration-usage -->
+
+[roleの検査範囲](./roles.md#検査範囲とimport)に従って選択した宣言と文に、同じ選択構成の名前解決を適用する。\
+使用の判定には、型式、定数式、関数値の参照、埋め込み経路を経て選択したmethodなど、名前解決と型検査で確定する参照を用いる。\
+関数literalのsignatureと本体の参照もその記述位置に含め、実行時の分岐や定数評価の結果にかかわらず判定する。
+
+local変数、local定数、および関数・method・operator・関数literalのparameterは、それぞれのbindingを読む参照を1個以上必要とする。\
+methodとoperatorのreceiverはこの条件から除き、`_`はbindingを作らない。\
+変数を値として評価する参照と、そのstorageのアドレスを取得する参照を使用に数える。\
+単純代入の変数そのものを指す代入先は書込みであり、複合代入、更新文、`_ = x`の右辺の`x`は読取りとなる。\
+fieldや添字の代入先を求めるためにbaseや添字を評価する参照にも、この読取りの規則を適用する。
+
+package-levelの非公開変数、非公開定数、非公開関数、非公開methodは、次の起点から参照を辿って到達できるとき使用済みとなる。
+
+- 公開変数、公開定数、公開型、公開関数および公開method
+- これらの型、signatureまたはreceiverが公開する型をreceiverとするoperator
+
+公開する型は、公開宣言および上記のoperatorからfield型、要素型、参照先、underlying型、parameter型および戻り値型を反復して辿った型の集合とする。\
+新たに辿り着いた型をreceiverとするoperatorのsignatureもこの集合を求めるときに辿る。
+- 実行projectのentry `main`
+- package-level宣言で`_`に対応する型注記と初期値
+
+各宣言から、そのsignature、型注記、定義する型、初期値、本体で解決された参照を辿る。\
+複数の名前を宣言する`var`と`const`では、共有した型注記と各名前に対応する初期値を、その名前の宣言に属する参照とする。\
+operatorの呼出しからは、選択されたoperator宣言へ辿る。\
+変数へ辿る参照には、local変数と同じ読取りの条件を適用する。
+
+各import項目には、その項目が導入したaliasへ[同じfileのscope](#scopeとshadowing)で解決するpackage-qualified参照を1個以上必要とする。\
+この判定はpackage-level宣言の到達性と独立に行う。
+
+使用の条件を満たさない宣言またはimport項目には、その宣言位置を主位置とするcompile errorを返す。\
+LSPの補完候補は通常のscopeと可視性に従い、使用に関するerrorを返すbindingも候補となる。

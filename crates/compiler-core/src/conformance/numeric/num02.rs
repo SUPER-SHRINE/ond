@@ -205,7 +205,8 @@ fn num02_u8_runtime_add_wide() {
 
 #[test]
 fn num02_u8_runtime_add_reduced() {
-    let source = "package main\nfunc observe(x:u8)->u8{return x+(256-1)}\nfunc main(){}\n";
+    let source =
+        "package main\nfunc observe(x:u8)->u8{return x+(256-1)}\nfunc main(){_ = observe }\n";
     run(&Case {
         id: "NUM-02.u8-runtime-add-reduced",
         specs: &["NUM-02"],

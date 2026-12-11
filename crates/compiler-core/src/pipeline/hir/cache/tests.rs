@@ -187,8 +187,8 @@ fn failed_results_resolve_against_new_package_declarations() {
 #[test]
 fn function_definitions_share_package_scope_across_source_filenames() {
     for normal in [
-        "package main\nfunc main() {}\nfunc Normal(value: u32) { testHelper() }\n",
-        "package main\nfunc main() {}\nfunc Normal(value: u32) { var x: TestType; _ = x }\n",
+        "package main\nfunc main() {}\nfunc Normal(_: u32) { testHelper() }\n",
+        "package main\nfunc main() {}\nfunc Normal(_: u32) { var x: TestType; _ = x; testHelper() }\n",
     ] {
         let loaded = project(&[
             ("main.ond", normal),
@@ -247,7 +247,7 @@ fn all_source_filenames_export_public_types_constants_methods_and_functions() {
             ("dep/api.ond", "package dep\ntype Value struct {}\n"),
             (
                 "dep/test.ond",
-                "package dep\nconst TestValue = 1\ntype TestType u32\nfunc OnlyFunction(x: u32) {}\nfunc (x: Value) OnlyMethod() {}\n",
+                "package dep\nconst TestValue = 1\ntype TestType u32\nfunc OnlyFunction(_: u32) {}\nfunc (x: Value) OnlyMethod() {}\n",
             ),
         ]);
         SemanticCache::default().validate(&loaded).unwrap();
@@ -263,7 +263,12 @@ fn import_alias_conflicts_include_unselected_visible_declarations() {
         "type dep u32",
         "func dep() {}",
     ] {
-        let normal = format!("package main\nfunc main() {{}}\n{declaration}\n");
+        let use_binding = if declaration.starts_with("type ") {
+            "var _: dep"
+        } else {
+            "_ = dep"
+        };
+        let normal = format!("package main\nfunc main() {{ {use_binding} }}\n{declaration}\n");
         let mut files = [
             ("main.ond", normal.as_str()),
             ("test.ond", "package main\nfunc TestOK() {}\n"),

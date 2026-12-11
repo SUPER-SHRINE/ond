@@ -2775,7 +2775,7 @@ mod tests {
             "package other\ntype Struct struct { Value: u32 }\n",
         )
         .unwrap();
-        let source = "package main\nimport \"castproject/other\"\ntype StructA other.Struct\nfunc observe() -> u32 { var value: StructA; var converted = value as other.Struct; return converted.Value }\nfunc main() {}\n";
+        let source = "package main\nimport \"castproject/other\"\ntype StructA other.Struct\nfunc observe() -> u32 { var value: StructA; var converted = value as other.Struct; return converted.Value }\nfunc main() { _ = observe }\n";
         let path = root.join("main.ond");
         std::fs::write(&path, source).unwrap();
         compiler::compile_project(&root).expect("compiler accepts imported underlying type cast");
@@ -3506,7 +3506,7 @@ mod tests {
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"lsp\"\n").unwrap();
-        let source = "package main\nfunc main() { var buffer:[536870912]u32 }\n";
+        let source = "package main\nfunc main() { var buffer:[536870912]u32; _ = &buffer }\n";
         let path = root.join("main.ond");
         std::fs::write(&path, source).unwrap();
         let mut state = ServerState::default();
@@ -3595,7 +3595,7 @@ mod tests {
     fn library_root_source_uses_manifest_namespace_with_open_buffer_features() {
         let root = test_project_root("library-root");
         std::fs::write(root.join("ond.toml"), "[project]\nname = \"console_v1\"\n").unwrap();
-        let source = "package console_v1\nfunc Value() -> i32 { return 1; }\nfunc use() { var value: bool = Value(); }\n";
+        let source = "package console_v1\nfunc Value() -> i32 { return 1; }\nfunc Use() { var value: bool = Value(); _ = value; }\n";
         std::fs::write(
             root.join("main.ond"),
             "package console_v1\nfunc Base() {}\n",
@@ -4247,7 +4247,7 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
         _ = outer
     }
 }
-func main() {}
+func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
 ";
         std::fs::write(&path, source).unwrap();
 
@@ -4361,7 +4361,7 @@ func demo(reused: Beta) {
     _ = fresh
     _ = reused.BetaField
 }
-func main() {}
+func main() { _ = create; _ = demo }
 ";
         std::fs::write(root.join("ond.toml"), "[project]\nname = \"app\"\n").unwrap();
         std::fs::write(&path, source).unwrap();
@@ -4410,6 +4410,7 @@ func local(numbers: numbers.P) {
     var _: u16 = localMethodCall
 }
 func main() {
+    _ = local
     importedVar := numbers.Base + 1
     importedConst := numbers.Offset + 1
     importedFieldCall := numbers.Global.Call() + 1

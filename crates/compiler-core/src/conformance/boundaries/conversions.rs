@@ -7,11 +7,11 @@ pub(super) fn rows() -> Vec<Row> {
             for (context, code) in [
                 (
                     "assignment",
-                    format!("func test(src: {from}) {{ var dst: {to}\ndst = src }}"),
+                    format!("func test(src: {from}) {{ var dst: {to}\ndst = src; _ = dst }}"),
                 ),
                 (
                     "argument",
-                    format!("func sink(dst: {to}) {{}}\nfunc test(src: {from}) {{ sink(src) }}"),
+                    format!("func sink(_: {to}) {{}}\nfunc test(src: {from}) {{ sink(src) }}"),
                 ),
                 (
                     "return",
@@ -46,11 +46,11 @@ pub(super) fn rows() -> Vec<Row> {
         for (context, code) in [
             (
                 "assignment",
-                format!("func test() {{ var dst: {from} = nil }}"),
+                format!("func test() {{ var _: {from} = nil }}"),
             ),
             (
                 "argument",
-                format!("func sink(dst: {from}) {{}}\nfunc test() {{ sink(nil) }}"),
+                format!("func sink(_: {from}) {{}}\nfunc test() {{ sink(nil) }}"),
             ),
             ("return", format!("func test() -> {from} {{ return nil }}")),
         ] {

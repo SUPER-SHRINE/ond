@@ -6,7 +6,10 @@ use crate::source::{FileId, Span};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{body::BodyLowerer, canonical_symbol_name};
+use super::{
+    body::{BodyLowerer, TypeScope},
+    canonical_symbol_name,
+};
 mod visibility;
 
 pub(super) fn method_receiver_name(receiver: &ast::Field) -> Option<(&str, bool)> {
@@ -33,6 +36,7 @@ pub(super) struct TypePackage {
     sources: std::sync::Arc<crate::source::SourceDb>,
     pub(super) import_spans: BTreeMap<(FileId, String), Span>,
     pub(super) generation: RefCell<super::generation::Collector>,
+    pub(super) usage: RefCell<super::usage::Usage>,
     pub(super) generated_functions: RefCell<BTreeMap<String, hir::FuncItem>>,
     pub(super) id: PackageId,
     pub(super) logical_path: String,
@@ -175,6 +179,7 @@ pub(super) fn collect_type_universe(
                     })
                     .collect(),
                 generation: RefCell::default(),
+                usage: RefCell::default(),
                 id: source.id,
                 logical_path: package.logical_path.clone(),
                 method_owner: if package.logical_path == "." && source.directory == loaded.root {
@@ -333,7 +338,6 @@ pub(super) fn resolve_defined_type(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_type(
     package_id: PackageId,
     ty: &ast::Type,
@@ -342,6 +346,29 @@ pub(super) fn resolve_type(
     indirected: bool,
     visiting: &mut BTreeSet<crate::semantic::TypeId>,
     diagnostics: &mut Diagnostics,
+) -> Option<crate::semantic::TypeId> {
+    resolve_type_in_scope(
+        package_id,
+        ty,
+        universe,
+        types,
+        indirected,
+        visiting,
+        diagnostics,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_type_in_scope(
+    package_id: PackageId,
+    ty: &ast::Type,
+    universe: &[TypePackage],
+    types: &mut crate::semantic::TypeTable,
+    indirected: bool,
+    visiting: &mut BTreeSet<crate::semantic::TypeId>,
+    diagnostics: &mut Diagnostics,
+    scope: Option<&TypeScope<'_>>,
 ) -> Option<crate::semantic::TypeId> {
     use crate::semantic::{InterfaceMethod, MethodKey, StructField, StructType, TypeId, TypeKind};
 
@@ -384,6 +411,10 @@ pub(super) fn resolve_type(
                     ));
                     return None;
                 }
+                owner
+                    .usage
+                    .borrow_mut()
+                    .reference(path.span, declaration.span);
                 resolve_defined_type(
                     package_id,
                     name,
@@ -425,6 +456,7 @@ pub(super) fn resolve_type(
                         ));
                         return None;
                     }
+                    current.record_import(qualifier, path.span);
                     resolve_defined_type(
                         target.id,
                         name,
@@ -449,7 +481,7 @@ pub(super) fn resolve_type(
             None
         }
         ast::Type::Pointer(inner, span) | ast::Type::RawPointer(inner, span) => {
-            let inner = resolve_type(
+            let inner = resolve_type_in_scope(
                 package_id,
                 inner,
                 universe,
@@ -457,6 +489,7 @@ pub(super) fn resolve_type(
                 true,
                 visiting,
                 diagnostics,
+                scope,
             )?;
             let kind = if matches!(ty, ast::Type::RawPointer(..)) {
                 TypeKind::RawPointer(inner)
@@ -466,7 +499,7 @@ pub(super) fn resolve_type(
             Some(types.intern(kind, *span))
         }
         ast::Type::Slice(element, span) => {
-            let element = resolve_type(
+            let element = resolve_type_in_scope(
                 package_id,
                 element,
                 universe,
@@ -474,6 +507,7 @@ pub(super) fn resolve_type(
                 true,
                 visiting,
                 diagnostics,
+                scope,
             )?;
             Some(types.intern(TypeKind::Slice(element), *span))
         }
@@ -489,6 +523,9 @@ pub(super) fn resolve_type(
                 Some(length)
             } else {
                 let mut lowerer = BodyLowerer::new(package_id, universe, types);
+                if let Some(scope) = scope {
+                    scope.apply(&mut lowerer);
+                }
                 let evaluated = lowerer.constant_expr(len, None);
                 match evaluated {
                     Some(hir::Expr {
@@ -515,7 +552,7 @@ pub(super) fn resolve_type(
                     }
                 }
             };
-            let element = resolve_type(
+            let element = resolve_type_in_scope(
                 package_id,
                 element,
                 universe,
@@ -523,6 +560,7 @@ pub(super) fn resolve_type(
                 indirected,
                 visiting,
                 diagnostics,
+                scope,
             );
             match (length, element) {
                 (Some(length), Some(element)) => {
@@ -542,7 +580,7 @@ pub(super) fn resolve_type(
                     ));
                     return None;
                 }
-                let ty = resolve_type(
+                let ty = resolve_type_in_scope(
                     package_id,
                     &field.ty,
                     universe,
@@ -550,6 +588,7 @@ pub(super) fn resolve_type(
                     indirected,
                     visiting,
                     diagnostics,
+                    scope,
                 )?;
                 if field.embedded
                     && !matches!(types.kind(ty), Some(TypeKind::Pending))
@@ -611,6 +650,13 @@ pub(super) fn resolve_type(
                             ));
                             return None;
                         }
+                        if !super::usage::exported(&name.name) {
+                            diagnostics.push(Diagnostic::error(
+                                name.span,
+                                format!("interface method `{}` must be exported", name.name),
+                            ));
+                            return None;
+                        }
                         let signature = resolve_type_signature(
                             package_id,
                             signature,
@@ -618,6 +664,7 @@ pub(super) fn resolve_type(
                             types,
                             visiting,
                             diagnostics,
+                            scope,
                         )?;
                         let method = InterfaceMethod {
                             key: MethodKey::new(&name.name, &package.method_owner),
@@ -660,6 +707,7 @@ pub(super) fn resolve_type(
                 types,
                 visiting,
                 diagnostics,
+                scope,
             )?;
             Some(types.function(signature, *span))
         }
@@ -673,8 +721,20 @@ fn resolve_type_signature(
     types: &mut crate::semantic::TypeTable,
     visiting: &mut BTreeSet<crate::semantic::TypeId>,
     diagnostics: &mut Diagnostics,
+    scope: Option<&TypeScope<'_>>,
 ) -> Option<crate::semantic::FunctionType> {
-    let mut resolve = |ty| resolve_type(package, ty, universe, types, true, visiting, diagnostics);
+    let mut resolve = |ty| {
+        resolve_type_in_scope(
+            package,
+            ty,
+            universe,
+            types,
+            true,
+            visiting,
+            diagnostics,
+            scope,
+        )
+    };
     Some(crate::semantic::FunctionType {
         variadic: signature.variadic,
         parameters: signature

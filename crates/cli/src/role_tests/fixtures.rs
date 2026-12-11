@@ -8,7 +8,7 @@ pub(super) const RUNNER: &str = "[project]\nname=\"runner\"\nfinal=true\n[depend
 pub(super) const CHILD: &str = "[project]\nname=\"child\"\n[roles]\nnames=[\"Test\"]\n";
 pub(super) const MAIN: &str =
     "package main\nimport \"child\"\nvar Result:i32\nfunc main(){Result=child.Value(7)}\n";
-pub(super) const CHILD_SOURCE: &str = "package child\nfunc Value(x:i32)->i32{role Test {return helper()};return 10}\nfunc CommonApi()->i32{return 1}\nrole Test {func helper()->i32{return 20};func TestApi()->i32{return 2}}\n";
+pub(super) const CHILD_SOURCE: &str = "package child\nfunc Value(_:i32)->i32{role Test {return helper()};return 10}\nfunc CommonApi()->i32{return 1}\nrole Test {func helper()->i32{return 20};func TestApi()->i32{return 2}}\n";
 pub(super) const NO_IMPORT: &str = "package main\nfunc main(){}\n";
 pub(super) struct ProjectFixture {
     pub(super) base: PathBuf,

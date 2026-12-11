@@ -52,7 +52,7 @@ fn method_calls_implicitly_address_or_dereference_one_receiver_level() {
          func observe() -> i32 { var s = S { value: 1 }; s.Set(41); var p = &s; return p.Get() + 1; }\n\
          func exact() -> i32 { var s = S{}; var p = (&s) as P; return p.Which(); }\n\
          func implicitPriority() -> i32 { var p: P; return p.PreferAddress(); }\n\
-         func main() {}\n",
+         func main() { _ = observe; _ = exact; _ = implicitPriority }\n",
         None,
     )
     .unwrap();

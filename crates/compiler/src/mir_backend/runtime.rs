@@ -196,21 +196,24 @@ fn objects_with_debug(helpers: &[Helper]) -> Result<CodegenOutput, FrontendError
             debug: vec![],
         });
     }
-    let mut project = library::load(concat!(
-        include_str!("../runtime_support.ond"),
-        "\n",
-        include_str!("runtime/integer.ond"),
-        "\n",
-        include_str!("runtime/wide_integer.ond"),
-        "\n",
-        include_str!("runtime/wide_float.ond"),
-        "\n",
-        include_str!("runtime/fixed.ond"),
-        "\n",
-        include_str!("runtime/conversion.ond"),
-        "\n",
-        include_str!("runtime/heap.ond")
-    ))?;
+    let mut project = library::load(
+        concat!(
+            include_str!("../runtime_support.ond"),
+            "\n",
+            include_str!("runtime/integer.ond"),
+            "\n",
+            include_str!("runtime/wide_integer.ond"),
+            "\n",
+            include_str!("runtime/wide_float.ond"),
+            "\n",
+            include_str!("runtime/fixed.ond"),
+            "\n",
+            include_str!("runtime/conversion.ond"),
+            "\n",
+            include_str!("runtime/heap.ond")
+        ),
+        Helper::ALL.map(Helper::name),
+    )?;
     for h in helpers {
         let name = format!("runtime.{}", h.name());
         let f = project.packages[0]

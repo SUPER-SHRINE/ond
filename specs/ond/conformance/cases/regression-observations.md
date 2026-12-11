@@ -20,7 +20,7 @@ const (A = 1)
 var (B: i32)
 type (S struct { Value: i32 })
 func id(x: i32) -> i32 { return x }
-func main() { ;; }
+func main() { ;; _ = result }
 func result() -> i32 {
     ; var (x = A); const (C = 2)
     for ; x < 3; x = x + 1 { ; }
@@ -41,7 +41,7 @@ func result() -> i32 {
 package main
 var N: i32
 func step() { N = N + 1 }
-func main() {}
+func main() { _ = result }
 func result() -> i32 {
     if step(); N == 1 { step() }
     for step(); N < 5; step() {}
@@ -61,7 +61,7 @@ package main
 var Log: i32
 func mark(v: i32) -> i32 { Log = Log * 10 + v; return v }
 func pair() -> (i32, i32) { return mark(1), mark(2) }
-func main() {}
+func main() { _ = result }
 func result() -> (i32, i32) {
     var _, a = pair()
     _, b := pair()
@@ -81,7 +81,7 @@ func result() -> (i32, i32) {
 ```ond
 package main
 func choose(_: i32, value: i32, _: bool) -> i32 { return value }
-func main() {}
+func main() { _ = result }
 func result() -> i32 { return choose(10, 42, true) }
 ```
 
@@ -94,7 +94,7 @@ func result() -> i32 { return choose(10, 42, true) }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func result() { var z: i32; _ = 1 / z }
 ```
 
@@ -107,10 +107,10 @@ func result() { var z: i32; _ = 1 / z }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func result() -> (i32, i32) {
     a := 1
-    { a, _ := 2, true; a, b := 3, 4; _ = b }
+    { a, _ := 2, true; a, b := 3, 4; _ = a; _ = b }
     a, b := 5, 6
     const _, _ = 1, true
     const _: *u8 = nil
@@ -128,7 +128,7 @@ func result() -> (i32, i32) {
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func result() -> i32 { var a: struct { x: i32; }; a.x = 7; var b: struct { x: i32; }; b = echo(a); var f: func(v: struct { x: i32; }) -> struct { x: i32; } = echo; b = f(b); return b.x; }
 ```
 
@@ -147,7 +147,7 @@ func echo(v: struct { x: i32; }) -> struct { x: i32; } { return v; }
 入力1・`main.ond`:
 ```ond
 package main
-func main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; b = a; var f: func(first: struct { x: i32; }) -> [2]u8; var g: func(second: struct { x: i32; }) -> [2]u8; g = f; }
+func main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; b = a; var f: func(first: struct { x: i32; }) -> [2]u8; var g: func(second: struct { x: i32; }) -> [2]u8; g = f; _ = b; _ = g; }
 ```
 
 ## defined_structs_stay_distinct_but_matching_underlying_casts_work
@@ -161,7 +161,7 @@ func main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; 
 package main
 type A struct { x: i32; }
 type B struct { x: i32; }
-func main() {}
+func main() { _ = result }
 func result() -> i32 { var a = A{x: 7}; var b = a as B; return b.x; }
 ```
 
@@ -203,7 +203,7 @@ func observe()->u32 {
     restored:=converted as shared.Record
     return restored.Value+shared.Hidden(restored)
 }
-func main() {}
+func main() { _ = observe }
 ```
 
 | Case ID | main.ondの差分 | 操作と期待 |
@@ -223,7 +223,7 @@ func main() {}
 package main
 type Point struct { x: i32; y: i32; }
 type Box struct { p: Point; values: [3]i32; }
-func main() {}
+func main() { _ = run }
 func run() -> (i32, i32, i32, i32, i32, i32) {
     var a = [3]i32{1: 7, 8}
     var s = Box{p: Point{x: 1}, values: a}
@@ -245,7 +245,7 @@ func run() -> (i32, i32, i32, i32, i32, i32) {
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = run }
 func change(a: [2]i32) -> [2]i32 { a[0] = 99; return a; }
 func tick(p: *i32) -> i32 { *p = *p + 1; return *p; }
 func run() -> (i32, i32, i32, i32) {
@@ -271,7 +271,7 @@ func run() -> (i32, i32, i32, i32) {
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = array; _ = text; _ = raw }
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
 func text(i: u32) -> u8 { return "ab"[i]; }
 func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
@@ -286,7 +286,7 @@ func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func array(calls: *u32, index: u32) -> [2]u8 {
     *calls += 1
     var values = [1]u8{}
@@ -310,7 +310,7 @@ func result(index: u32) -> (u32, u32) {
 ```ond
 package main
 var count: i32
-func main() {}
+func main() { _ = result }
 func next() -> i32 { count = count + 1; return count; }
 func result() -> i32 { var a = [...]i32{3: next(), 0: next(), next()}; return a[3] * 100 + a[0] * 10 + a[1] + a[2]; }
 ```
@@ -324,7 +324,7 @@ func result() -> i32 { var a = [...]i32{3: next(), 0: next(), next()}; return a[
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = run }
 func pair(x: i32) -> (i32, i32) { return x, x + 1; }
 func forward(x: i32) -> (i32, i32) { return pair(x); }
 func run() -> (i32, i32) {
@@ -365,7 +365,7 @@ func main() { nothing()
 ```ond
 package main
 import "test/shared"
-func main() {}
+func main() { _ = run; _ = even }
 func run() -> i32 { return shared.Double(later(3)); }
 func later(x: i32) -> i32 { return x + 1; }
 func even(x: i32) -> bool {
@@ -393,7 +393,7 @@ func Double(x: i32) -> i32 { return x * 2; }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = run; _ = through; _ = local }
 func pair(a: i32, b: i32) -> (i32, i32) { return a, b; }
 func choose() -> func(a: i32, b: i32) -> (i32, i32) { return pair; }
 func left() -> i32 { return 7; }
@@ -424,7 +424,7 @@ var Zero: i32
 var Number = 9
 var Values = Pair{first: 4, second: 5}
 var Text = "abc"
-func main() {}
+func main() { _ = result }
 func result() -> (i32, i32, i32, i32, u32) {
     return Zero, Number, Values.first, Values.second, len(Text)
 }
@@ -442,7 +442,7 @@ package main
 import "test/shared"
 const Width = shared.Base + 2
 type Buffer [Width * 2]u8
-func main() {}
+func main() { _ = value }
 func value() -> i32 {
 const x = Width * 3
 { const x = 1
@@ -619,7 +619,7 @@ func Private() -> struct { x: i32; } { var v: struct { x: i32; }; return v; }
 ```ond
 package main
 import "test/shared"
-func main() {}
+func main() { _ = result }
 func result() -> i32 { var v: struct { X: i32; } = shared.Public(); return v.X; }
 ```
 
@@ -736,7 +736,7 @@ func main() {
 各操作はMemoryVm phaseのfresh状態で行う。
 ```ond
 package main
-func main() {}
+func main() { _ = shortAnd; _ = shortOr; _ = nested; _ = loops; _ = scopes; _ = branches; _ = swap }
 func shortAnd(x: i32) -> bool { return x != 0 && 10 / x > 1
 }
 func shortOr(x: i32) -> bool { return x == 0 || 10 / x > 1
