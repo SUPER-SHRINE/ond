@@ -665,6 +665,63 @@ fn serialized_packages_link_identically_to_full_codegen_without_runtime_initiali
 mod test_build;
 
 #[test]
+fn initialization_traversal_is_independent_of_import_declaration_order() {
+    let f = Fixture::new();
+    for (package, imported) in [("left", true), ("right", true), ("leaf", false)] {
+        let dependency = if imported {
+            "import \"test/leaf\"\n"
+        } else {
+            ""
+        };
+        let value = if imported {
+            "Seed+leaf.Value()"
+        } else {
+            "Seed"
+        };
+        f.put(
+            &format!("{package}/{package}.ond"),
+            &format!(
+                "package {package}\n{dependency}var Seed:i32=1\nfunc Value()->i32{{return {value}}}"
+            ),
+        );
+    }
+    let compiler = compiler_identity().unwrap();
+    let mut previous = None;
+    for [first, second] in [["test/right", "test/left"], ["test/left", "test/right"]] {
+        f.put(
+            "main.ond",
+            &format!(
+                "package main\nimport \"{first}\"\nimport \"{second}\"\nfunc main(){{var _=left.Value()+right.Value()}}"
+            ),
+        );
+        let built = compile(f.request(), &compiler).unwrap().manifest;
+        let artifact = |path: &str| {
+            cache::read_artifact(built.packages.iter().find(|p| p.package == path).unwrap())
+                .unwrap()
+        };
+        assert_eq!(artifact("test").imports, [first, second]);
+        let expected = ["test/leaf", "test/left", "test/right"]
+            .map(|path| artifact(path).initializer.unwrap());
+        assert_eq!(built.program.initializers, expected);
+        let loaded = crate::input::load(&f.request()).unwrap();
+        let (compiled, _) =
+            ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
+        let metadata = ond_compiler::program::ProgramMetadata::from_mir(&compiled.mir).unwrap();
+        assert_eq!(metadata.initializers, expected);
+        let linked = link(request_link(built)).unwrap();
+        let bytes: Vec<_> = linked
+            .sections
+            .into_iter()
+            .map(|section| section.data)
+            .collect();
+        if let Some(previous) = &previous {
+            assert_eq!(&bytes, previous);
+        }
+        previous = Some(bytes);
+    }
+}
+
+#[test]
 fn linker_rejects_application_root_imports_from_unreachable_packages() {
     let f = Fixture::new();
     let mut manifest = compile(f.request(), &compiler_identity().unwrap())

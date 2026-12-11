@@ -78,6 +78,36 @@ impl ServerState {
         self.validate_uri(uri, writer)
     }
 
+    pub fn format_document(&self, uri: &str) -> Result<Value, String> {
+        let path = normalize_path(path_from_uri(uri)?);
+        let Some(document) = self.documents.get(&path) else {
+            return Ok(Value::Null);
+        };
+        let source = &document.text;
+        let Ok(formatted) = compiler::ond::format_source(compiler::source::FileId(0), source)
+        else {
+            return Ok(Value::Null);
+        };
+        if *source == formatted {
+            return Ok(serde_json::json!([]));
+        }
+        let mut line = 0;
+        let mut start = 0;
+        for (offset, end) in source.match_indices(['\r', '\n']) {
+            if end == "\r" || offset == 0 || source.as_bytes()[offset - 1] != b'\r' {
+                line += 1;
+            }
+            start = offset + 1;
+        }
+        Ok(serde_json::json!([{
+            "range": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": line, "character": source[start..].encode_utf16().count()},
+            },
+            "newText": formatted,
+        }]))
+    }
+
     pub fn validate_uri(&mut self, uri: &str, writer: &mut impl Write) -> Result<(), String> {
         let path = normalize_path(path_from_uri(uri)?);
         if let Some(project_root) = find_project_root(&path) {

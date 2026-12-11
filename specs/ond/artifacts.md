@@ -200,7 +200,9 @@ imports列の重複は[同じimportの言語規則](./language/v1/names-and-scop
 packages列のObject入力順とProgramMetadata.initializersの順も保持する。
 
 ProgramMetadataはstartup計画を表す。\
-entry_symbolはmain.mainを指し、そのExported Functionを持つpackageをrootとして、[言語の初期化順](./language/v1/execution.md#初期化とエントリ)から導く全initializer列とprogram.initializersが一致することを要求する。
+entry_symbolはmain.mainを指す。そのExported Functionを持つpackageをrootとし、各packageの直接依存をlogical import pathの辞書順で深さ優先に訪問する。\
+各packageの依存先を訪問した後、そのpackageのinitializerがあれば一度だけ列へ追加する。\
+program.initializersはこの列と一致し、[言語の初期化順](./language/v1/execution.md#初期化とエントリ)を満たす。
 
 ## Object
 <!-- ond-spec-id: artifacts/object -->

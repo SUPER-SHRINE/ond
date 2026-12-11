@@ -7,6 +7,7 @@ struct Parser {
     header: HeaderMode,
     roles: Option<crate::roles::SourceRoles>,
     all_roles: bool,
+    format_marks: Option<Vec<Mark>>,
 }
 
 impl Parser {
@@ -20,10 +21,11 @@ impl Parser {
             header: HeaderMode::None,
             roles: None,
             all_roles: false,
+            format_marks: None,
         }
     }
 
-    fn parse_file(mut self) -> Result<ast::File, Diagnostics> {
+    fn parse_file(&mut self) -> Result<ast::File, Diagnostics> {
         let package_span = self.expect(TokenKind::Package, "`package`")?;
         let package_name = self.expect_ident()?;
         self.expect_semi()?;
@@ -47,7 +49,7 @@ impl Parser {
                 decls,
             })
         } else {
-            Err(self.diagnostics)
+            Err(mem::take(&mut self.diagnostics))
         }
     }
 
@@ -103,6 +105,7 @@ impl Parser {
                 self.bump();
                 self.expect(TokenKind::RBracket, "`]`")?;
                 if self.at(TokenKind::Assign) {
+                    self.mark(Mark::Tight);
                     self.bump();
                     ast::OperatorName::IndexSet
                 } else {
@@ -132,6 +135,7 @@ impl Parser {
     fn parse_const_decl(&mut self) -> Result<ast::ConstDecl, Diagnostics> {
         let start = self.bump().span;
         if self.at(TokenKind::LParen) {
+            self.mark(Mark::DeclarationGroup(TokenKind::Const));
             self.bump();
             let mut specs = Vec::new();
             while !self.at(TokenKind::RParen) {
@@ -182,6 +186,7 @@ impl Parser {
     fn parse_var_decl(&mut self) -> Result<ast::VarDecl, Diagnostics> {
         let start = self.bump().span;
         if self.at(TokenKind::LParen) {
+            self.mark(Mark::DeclarationGroup(TokenKind::Var));
             self.bump();
             let mut specs = Vec::new();
             while !self.at(TokenKind::RParen) {
@@ -234,6 +239,7 @@ impl Parser {
     fn parse_type_decl(&mut self) -> Result<ast::TypeDecl, Diagnostics> {
         let start = self.bump().span;
         if self.at(TokenKind::LParen) {
+            self.mark(Mark::DeclarationGroup(TokenKind::Type));
             self.bump();
             let mut specs = Vec::new();
             while !self.at(TokenKind::RParen) {
@@ -295,6 +301,7 @@ impl Parser {
                 if self.current().text == "raw" && self.peek_kind(1) == Some(TokenKind::Star) =>
             {
                 let start = self.bump().span;
+                self.mark(Mark::TightPrefix);
                 self.bump();
                 let inner = self.parse_type()?;
                 let span = join_spans(start, type_span(&inner));
@@ -302,6 +309,7 @@ impl Parser {
             }
             TokenKind::Identifier => Ok(ast::Type::Named(self.parse_path()?)),
             TokenKind::Star => {
+                self.mark(Mark::Prefix);
                 let start = self.bump().span;
                 let inner = self.parse_type()?;
                 let end = type_span(&inner);
@@ -310,6 +318,7 @@ impl Parser {
             TokenKind::LBracket => {
                 let start = self.bump().span;
                 if self.at(TokenKind::RBracket) {
+                    self.mark(Mark::Prefix);
                     self.bump();
                     let element = self.parse_type()?;
                     let span = join_spans(start, type_span(&element));
@@ -321,6 +330,7 @@ impl Parser {
                 } else {
                     Some(Box::new(self.parse_expression()?))
                 };
+                self.mark(Mark::Prefix);
                 self.expect(TokenKind::RBracket, "`]`")?;
                 let element = self.parse_type()?;
                 Ok(ast::Type::Array {
@@ -331,6 +341,7 @@ impl Parser {
             }
             TokenKind::Struct => {
                 let start = self.bump().span;
+                self.mark(Mark::Struct);
                 self.expect(TokenKind::LBrace, "`{`")?;
                 let mut fields = Vec::new();
                 while !self.at(TokenKind::RBrace) {
@@ -356,6 +367,7 @@ impl Parser {
             }
             TokenKind::Interface => {
                 let start = self.bump().span;
+                self.mark(Mark::Block);
                 self.expect(TokenKind::LBrace, "`{`")?;
                 let mut members = Vec::new();
                 while !self.at(TokenKind::RBrace) {
@@ -385,10 +397,12 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> Result<ast::Block, Diagnostics> {
+        self.mark(Mark::Block);
         let start = self.expect(TokenKind::LBrace, "`{`")?;
         let mut statements = Vec::new();
         while !self.at(TokenKind::RBrace) {
             if self.at(TokenKind::Semi) {
+                self.mark(Mark::Skip);
                 self.bump();
                 continue;
             }
@@ -492,6 +506,7 @@ impl Parser {
             Some(self.in_header(HeaderMode::Init, |p| p.parse_simple_or_expr())?)
         };
         let (init, condition) = if self.at(TokenKind::Semi) {
+            self.mark(Mark::HeaderSemi);
             self.bump();
             let condition = self.in_header(HeaderMode::Body, |p| p.parse_expression())?;
             (
@@ -543,12 +558,14 @@ impl Parser {
                 Some(self.in_header(HeaderMode::Init, |p| p.parse_simple_or_expr())?)
             };
             if self.at(TokenKind::Semi) {
+                self.mark(Mark::HeaderSemi);
                 self.bump();
                 let condition = if self.at(TokenKind::Semi) {
                     None
                 } else {
                     Some(self.in_header(HeaderMode::Body, |p| p.parse_expression())?)
                 };
+                self.mark(Mark::HeaderSemi);
                 self.expect(TokenKind::Semi, "`;`")?;
                 let post = if self.at(TokenKind::LBrace) {
                     None
@@ -715,6 +732,7 @@ impl Parser {
         let Some(op) = current_unary(self.current().kind) else {
             return self.parse_postfix_expr();
         };
+        self.mark(Mark::Prefix);
         let span = self.bump().span;
         let expr = self.parse_unary_expr()?;
         let end = expr.span();
@@ -740,9 +758,11 @@ impl Parser {
                 }
                 TokenKind::LBracket => {
                     let start = expr.span();
+                    self.mark(Mark::Tight);
                     self.bump();
                     let index = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
                     if self.at(TokenKind::Colon) {
+                        self.mark(Mark::TightPrefix);
                         self.bump();
                         let hi = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
                         let end = self.expect(TokenKind::RBracket, "`]`")?;
@@ -788,12 +808,14 @@ impl Parser {
     }
 
     fn parse_call_arguments(&mut self) -> Result<(Vec<ast::Expr>, Span), Diagnostics> {
+        self.mark(Mark::List);
         self.bump();
         let mut args = Vec::new();
         if !self.at(TokenKind::RParen) {
             loop {
                 let arg = self.in_header(HeaderMode::None, |p| p.parse_expression())?;
                 args.push(if self.at(TokenKind::Ellipsis) {
+                    self.mark(Mark::Tight);
                     let span = join_spans(arg.span(), self.bump().span);
                     ast::Expr::Spread(Box::new(arg), span)
                 } else {
@@ -829,6 +851,7 @@ impl Parser {
                     && self.peek_kind(1) == Some(TokenKind::LParen)
                 {
                     let token = self.bump();
+                    self.mark(Mark::Tight);
                     self.bump();
                     let ty = self.parse_type()?;
                     let end = self.expect(TokenKind::RParen, "`)`")?;
@@ -840,6 +863,7 @@ impl Parser {
                 }
                 if self.current().text == "make" && self.peek_kind(1) == Some(TokenKind::LParen) {
                     let start = self.bump().span;
+                    self.mark(Mark::List);
                     self.bump();
                     let ty = self.parse_type()?;
                     let mut args = Vec::new();
@@ -906,6 +930,11 @@ impl Parser {
 
     fn parse_composite_literal(&mut self, ty: ast::Type) -> Result<ast::Expr, Diagnostics> {
         let start = type_span(&ty);
+        self.mark(if matches!(ty, ast::Type::Named(_)) {
+            Mark::NamedComposite
+        } else {
+            Mark::Composite
+        });
         self.expect(TokenKind::LBrace, "`{`")?;
         let mut elements = Vec::new();
         if !self.at(TokenKind::RBrace) {
@@ -1012,6 +1041,7 @@ impl Parser {
         if self.at(TokenKind::RBrace) || self.at(TokenKind::RParen) {
             Ok(self.current().span)
         } else {
+            self.mark(Mark::End);
             self.expect(TokenKind::Semi, "`;` or newline")
         }
     }
@@ -1069,6 +1099,12 @@ impl Parser {
 
     fn current(&self) -> &Token {
         &self.tokens[self.cursor]
+    }
+
+    fn mark(&mut self, mark: Mark) {
+        if let Some(marks) = &mut self.format_marks {
+            marks[self.cursor] = mark;
+        }
     }
 
     fn bump(&mut self) -> Token {

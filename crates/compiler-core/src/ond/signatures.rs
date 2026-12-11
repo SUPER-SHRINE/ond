@@ -28,6 +28,7 @@ impl Parser {
         &mut self,
         require_names: bool,
     ) -> Result<ast::TypeSignature, Diagnostics> {
+        self.mark(Mark::List);
         let start = self.expect(TokenKind::LParen, "`(`")?;
         let mut params = Vec::new();
         let mut variadic = false;
@@ -46,7 +47,10 @@ impl Parser {
                 } else {
                     None
                 };
-                let ellipsis = self.at(TokenKind::Ellipsis).then(|| self.bump().span);
+                let ellipsis = self.at(TokenKind::Ellipsis).then(|| {
+                    self.mark(Mark::Prefix);
+                    self.bump().span
+                });
                 let mut ty = self.parse_type()?;
                 if let Some(ellipsis) = ellipsis {
                     variadic = true;
@@ -74,6 +78,7 @@ impl Parser {
         if self.at(TokenKind::Arrow) {
             self.bump();
             if self.at(TokenKind::LParen) {
+                self.mark(Mark::ResultList);
                 self.bump();
                 if self.at(TokenKind::RParen) {
                     return Err(self.error_here(

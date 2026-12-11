@@ -1,5 +1,5 @@
 use std::{ffi::OsString, path::PathBuf};
-pub const HELP: &str = "Usage:\n  ond init\n  ond compile [PROJECT] [--role NAME] [-o FILE|-] [-v]\n  ond link [FILE|-] [--project DIR] [-o FILE|-]\n  ond help\nSettings are read from the selected project's ond.toml. Diagnostics go to stderr.\nRelative command-line paths are relative to the current directory.";
+pub const HELP: &str = "Usage:\n  ond init\n  ond fmt FILE|-\n  ond compile [PROJECT] [--role NAME] [-o FILE|-] [-v]\n  ond link [FILE|-] [--project DIR] [-o FILE|-]\n  ond help\nBuild settings are read from the selected project's ond.toml. Diagnostics go to stderr.\nRelative command-line paths are relative to the current directory.";
 pub enum Command {
     Compile {
         root: PathBuf,
@@ -13,6 +13,7 @@ pub enum Command {
         output: Option<PathBuf>,
     },
     Init,
+    Format(PathBuf),
     Help,
 }
 pub fn parse(args: Vec<OsString>) -> Result<Command, String> {
@@ -40,7 +41,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, String> {
             Err("ond init takes no arguments".into())
         };
     }
-    if !matches!(command, "compile" | "link") {
+    if !matches!(command, "compile" | "link" | "fmt") {
         return Err(format!("unknown command: {command}"));
     }
     let (mut position, mut output, mut project) = (None, None, None);
@@ -75,7 +76,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, String> {
                     }
                     verbose = true;
                 }
-                "-o" | "--project" if flag == "-o" || command == "link" => {
+                "-o" | "--project" if command == "link" || command == "compile" && flag == "-o" => {
                     let value = iter
                         .next()
                         .ok_or_else(|| format!("missing value for {flag}"))?;
@@ -100,7 +101,11 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, String> {
             return Err("too many positional arguments".into());
         }
     }
-    if command == "compile" {
+    if command == "fmt" {
+        position
+            .map(Command::Format)
+            .ok_or_else(|| "ond fmt requires FILE or -".into())
+    } else if command == "compile" {
         if position.as_deref() == Some(std::path::Path::new("-")) {
             return Err("compile takes a project directory".into());
         }

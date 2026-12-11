@@ -14,10 +14,12 @@ impl Parser {
     pub(super) fn parse_switch_stmt(&mut self) -> Result<ast::SwitchStmt, Diagnostics> {
         let start = self.bump().span;
         let subject = self.in_header(HeaderMode::Body, |parser| parser.parse_expression())?;
+        self.mark(Mark::Switch);
         self.expect(TokenKind::LBrace, "`{`")?;
         let mut clauses = Vec::new();
         while !self.at(TokenKind::RBrace) {
             if self.at(TokenKind::Semi) {
+                self.mark(Mark::Skip);
                 self.bump();
                 continue;
             }
@@ -33,6 +35,7 @@ impl Parser {
                 }
                 _ => return Err(self.error_here("expected `case`, `default`, or `}`")),
             };
+            self.mark(Mark::CaseColon);
             let colon = self.expect(TokenKind::Colon, "`:`")?;
             let mut statements = Vec::new();
             while !matches!(
@@ -40,6 +43,7 @@ impl Parser {
                 TokenKind::Case | TokenKind::Default | TokenKind::RBrace
             ) {
                 if self.at(TokenKind::Semi) {
+                    self.mark(Mark::Skip);
                     self.bump();
                     continue;
                 }
