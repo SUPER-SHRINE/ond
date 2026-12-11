@@ -247,7 +247,7 @@ fn array_validation_reuses_shared_struct_layouts() {
     // smoke checks avoid timing thresholds while making that regression visible.
     for declaration in [
         "type Unused [0]S64",
-        "func unused() { var items: [0]S64 }",
+        "func Unused() { var _: [0]S64 }",
         "type Unused [4294967295]S64",
     ] {
         compile(&source("struct {}", 64, declaration), None).unwrap();

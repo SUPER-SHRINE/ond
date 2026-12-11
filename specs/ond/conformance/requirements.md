@@ -40,6 +40,7 @@
 | NAME-01 | package/local/parameterの重複宣言 | [NAME-01の定義元](../language/v1/names-and-scopes.md#scopeとshadowing) | [static-name-duplicates](./cases/static-name-duplicates.md)、[static-names](./cases/static-names.md) |
 | NAME-02 | scope開始点、block/if/for scope、shadow | [NAME-02の定義元](../language/v1/names-and-scopes.md#scopeとshadowing) | [static-evaluation](./cases/static-evaluation.md)、[static-names](./cases/static-names.md) |
 | NAME-03 | 組み込み型名・組み込み名のbinding禁止 | [NAME-03の定義元](../language/v1/names-and-scopes.md#scopeとshadowing) | [static-seed](./cases/static-seed.md) |
+| NAME-04 | local bindingの読取り、非公開package宣言の到達性、import項目の参照 | [宣言の使用](../language/v1/names-and-scopes.md#宣言の使用) | [宣言の使用case](./cases/static-names.md#宣言の使用) |
 | DECL-01 | 初期値からの型推論、型付きzero、初期値なし型必須 | [DECL-01の定義元](../language/v1/declarations.md#宣言) | [boundaries-declarations](./cases/boundaries-declarations.md) |
 | DECL-02 | const適格性、aggregate/typed nil、cycle | [DECL-02の定義元](../language/v1/declarations.md#宣言) | [boundaries-declarations](./cases/boundaries-declarations.md) |
 | DECL-03 | blank identifierの破棄、binding/storageなし | [DECL-03の定義元](../language/v1/names-and-scopes.md#scopeとshadowing) | [discards_preserve_calls_and_multi_value_positionsの入力・期待](./implementation-index.md#既存回帰と要件) |

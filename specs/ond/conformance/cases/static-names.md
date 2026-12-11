@@ -29,3 +29,27 @@ bindingのscope開始点と一意性、shadowingとif/for scopeの可視範囲�
 | <code>NAME-02.then_not_else</code> | `NAME-02` | <code>main.ond:<br>package main<br>func main() {}<br>func test() { if true { var Fresh = 1; } else { _ = Fresh; } }<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>NAME-02.for_body_not_post</code> | `NAME-02` | <code>main.ond:<br>package main<br>func main() {}<br>func test() { for i := 0; i &lt; 1; i = Fresh { var Fresh = 1; } }<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>NAME-02.shadow_import_scalar</code> | `NAME-02` | <code>main.ond:<br>package main<br>import &quot;test/shared&quot;<br>func main() {}<br>func test() { var shared = 1; _ = shared.Exported; }<br><br>shared/a.ond:<br>package shared<br>const Exported = 7<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
+
+## 宣言の使用
+<!-- ond-spec-id: conformance/cases/static-names-declaration-usage -->
+
+要件は[NAME-04](../requirements.md)とし、[宣言の使用](../../language/v1/names-and-scopes.md#宣言の使用)を適用する。\
+各行は既定manifestの独立projectとし、指定がないときは`main.ond`の先頭に`package main`を置く。\
+Coreの成功、またはerrorの主位置が指定した宣言を指すことを比較する。
+
+| Case ID | 残りのsource | 期待 |
+| --- | --- | --- |
+| NAME-04.write-only | `var storage: u32; func Use(value: u32) { var x: u32; x = 1; value = 2; storage = 3 }; func main() {}` | `storage`、`value`、`x`の宣言位置で拒否 |
+| NAME-04.read-and-discard | `var storage: u32; func Use(_: u32) { var x: u32; x += 1; _ = storage }; func main() {}` | 受理 |
+| NAME-04.unrooted-cycle | `func even() { odd() }; func odd() { even() }; func main() {}` | `even`と`odd`の宣言位置で拒否 |
+| NAME-04.rooted-cycle | `func even() { odd() }; func odd() { even() }; func main() { _ = even }` | 受理 |
+| NAME-04.const-scope-in-type | `const count = 2; func main() { const count = 1; var _: [count]u32 }` | package-levelの`count`の宣言位置で拒否 |
+
+`NAME-04.import-per-file`の入力は、次の各行を対応するfileの内容とする。\
+`other.ond`のimport項目ではaliasへの参照がなく、この項目の位置で拒否する。
+
+| File | Source |
+| --- | --- |
+| `main.ond` | `package main; import model "test/model"; func main() { var _: model.T }` |
+| `other.ond` | `package main; import model "test/model"; func Exported() {}` |
+| `model/model.ond` | `package model; type T u32` |

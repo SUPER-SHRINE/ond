@@ -73,14 +73,14 @@ fn deferred_methods_and_iifes_retain_receivers_and_discard_results() {
     run(
         r#"
         type T struct { n:u32 }
-        type Recorder interface { mark(u32)->u32 }
+        type Recorder interface { Mark(u32)->u32 }
         var Trace:u32
-        func (t:T) mark(x:u32)->u32 { Trace=Trace*10+t.n+x; return 99 }
+        func (t:T) Mark(x:u32)->u32 { Trace=Trace*10+t.n+x; return 99 }
         func save() {
             var t=T{n:1}
             var through=t as Recorder
-            defer through.mark(2)
-            defer t.mark(3)
+            defer through.Mark(2)
+            defer t.Mark(3)
             defer func(){ Trace=Trace*10+t.n+4 }()
             t.n=8
             through = t as Recorder
@@ -97,7 +97,7 @@ fn nil_function_call_checks_the_saved_callee_after_its_arguments() {
         r#"
 package main
 var Current:func(u32)
-func use(value:u32) {}
+func use(_:u32) {}
 func effect()->u32 {
     Current = use
     unsafe { *(4294934608 as raw *u32) = 42 }
@@ -268,7 +268,7 @@ fn far_startup_initializer_calls_stack_arguments_and_function_addresses_execute(
         "package main\n
         var State:u32=23
         func sum(a:u32,b:u32,c:u32,d:u32,e:u32,f:u32,g:u32)->u32 {return a+b+c+d+e+f+g+State}
-        func padding(){var buf:[34000]u8;buf[33999]=1}
+        func Padding(){var buf:[34000]u8;buf[33999]=1}
         func main(){ unsafe { var direct=sum(1,2,3,4,5,6,7);var indirect= sum;
             *(4294934608 as u32 as raw *u32) = direct+indirect(7,6,5,4,3,2,1) } }",
     );

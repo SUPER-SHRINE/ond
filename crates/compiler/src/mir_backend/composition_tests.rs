@@ -85,15 +85,15 @@ type inside struct { Value:u32 }
 func (v:inside) Read() -> u32 { return v.Value }
 type Base struct { inside }
 func Make(v:u32) -> Base { return Base{inside:inside{Value:v}} }
-func (v:Base) seal() -> u32 { return v.Value }
+func (v:Base) Seal() -> u32 { return v.Value }
 func (v:Base) Check(a:u32, b:u32, c:u32, item:Wide, d:u32) -> (Wide,u64) {
     return item, (a + b + c + d) as u64
 }
-type Reader interface { Read() -> u32; seal() -> u32 }
+type Reader interface { Read() -> u32; Seal() -> u32 }
 type Wide interface { Reader; Check(u32, u32, u32, Wide, u32) -> (Wide,u64) }
 var Current:Wide
 func Prepare() { Current = Make(19) as Wide }
-func Access(v:Reader) -> u32 { return v.seal() }
+func Access(v:Reader) -> u32 { return v.Seal() }
 func Direct(v:Wide) -> (Wide,bool) { return v, v != nil }
 "#,
         ),
@@ -164,7 +164,7 @@ fn composition_nil_call_traps_after_argument_side_effects() {
 package main
 type Value struct {}
 type Reader interface { Read(u32) }
-func (value:Value) Read(extra:u32) {}
+func (value:Value) Read(_:u32) {}
 var Current:Reader
 func effect() -> u32 {
     Current = Value{} as Reader

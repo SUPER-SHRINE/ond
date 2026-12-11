@@ -276,7 +276,12 @@ fn optional_files_with_the_same_relative_name_keep_separate_package_identity() {
             "package math\nfunc Other() {}\n",
         ] {
             let fixture = Fixture::new("game");
-            fixture.write("main.ond", "package main\nimport own \"game/math\"\nimport extra \"math\"\nfunc main() { own.Value() }\n");
+            let external_function = if external_text.contains("Value") {
+                "Value"
+            } else {
+                "Other"
+            };
+            fixture.write("main.ond", &format!("package main\nimport own \"game/math\"\nimport extra \"math\"\nfunc main() {{ own.Value(); extra.{external_function}() }}\n"));
             let own_text = "package math\nfunc Value() {}\n";
             let required = if physical {
                 fixture.write("math/value.ond", own_text);

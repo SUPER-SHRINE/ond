@@ -195,6 +195,7 @@ impl BodyLowerer<'_> {
                     format!("interface conversion has incompatible signature for method `{name}`"),
                 );
             }
+            self.reference(span, implementation.declaration);
             let function_type = self.types.function(signature.clone(), span);
             methods.push(hir::InterfaceBinding {
                 key: method.key,

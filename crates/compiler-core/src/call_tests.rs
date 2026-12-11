@@ -135,7 +135,7 @@ fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>
 fn multiple_results_are_evaluated_once_and_forwarded() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = run }
 func pair(x: i32) -> (i32, i32) { return x, x + 1; }
 func forward(x: i32) -> (i32, i32) { return pair(x); }
 func run() -> (i32, i32) {
@@ -185,7 +185,7 @@ fn calls_support_imports_forward_references_and_mutual_recursion() {
     let c = checked(
         r#"package main
 import "test/shared"
-func main() {}
+func main() {_ = run; _ = even }
 func run() -> i32 { return shared.Double(later(3)); }
 func later(x: i32) -> i32 { return x + 1; }
 func even(x: i32) -> bool {
@@ -246,14 +246,14 @@ fn static_function_values_require_an_environment_entry() {
 fn indirect_calls_evaluate_callee_then_arguments_and_keep_short_circuit() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = run; _ = local }
 func pair(a: i32, b: i32) -> (i32, i32) { return a, b; }
 func choose() -> func(a: i32, b: i32) -> (i32, i32) { return pair; }
 func left() -> i32 { return 7; }
 func right() -> i32 { return 9; }
 func yes() -> bool { return true; }
 func run() -> (i32, i32) {
-    var skipped = false && yes()
+    var _ = false && yes()
     return choose()(left(), right())
 }
 func through(f: func(a: i32, b: i32) -> (i32, i32)) -> (i32, i32) { return f(1, 2); }

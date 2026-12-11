@@ -251,7 +251,7 @@ fn quotient_reuse_normal_source_reduces_steps_and_preserves_stack_boundaries() {
     ] {
         for keep_helper in [false, true] {
             let extra = if keep_helper {
-                format!("func independent(a:{ty}, b:{ty}) -> {ty} {{ return a%b }}")
+                format!("func Independent(a:{ty}, b:{ty}) -> {ty} {{ return a%b }}")
             } else {
                 String::new()
             };

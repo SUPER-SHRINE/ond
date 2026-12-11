@@ -53,7 +53,7 @@ fn field_equality_and_hash_ignore_origin_but_not_owner() {
 #[test]
 fn anonymous_structs_match_across_files_and_function_signatures() {
     let result = compile_files(&[
-        ("main.ond", "package main\nfunc main() {}\nfunc result() -> i32 { var a: struct { x: i32; }; a.x = 7; var b: struct { x: i32; }; b = echo(a); var f: func(v: struct { x: i32; }) -> struct { x: i32; } = echo; b = f(b); return b.x; }\n"),
+        ("main.ond", "package main\nfunc main() {_ = result }\nfunc result() -> i32 { var a: struct { x: i32; }; a.x = 7; var b: struct { x: i32; }; b = echo(a); var f: func(v: struct { x: i32; }) -> struct { x: i32; } = echo; b = f(b); return b.x; }\n"),
         ("other.ond", "package main\nfunc echo(v: struct { x: i32; }) -> struct { x: i32; } { return v; }\n"),
     ]).unwrap();
     crate::mir::validate_project(&result.mir).unwrap();
@@ -61,12 +61,12 @@ fn anonymous_structs_match_across_files_and_function_signatures() {
 
 #[test]
 fn nested_arrays_pointers_and_function_parameter_names_are_structural() {
-    compile("package main\nfunc main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; b = a; var f: func(first: struct { x: i32; }) -> [2]u8; var g: func(second: struct { x: i32; }) -> [2]u8; g = f; }\n", None).unwrap();
+    compile("package main\nfunc main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; b = a; var f: func(first: struct { x: i32; }) -> [2]u8; var g: func(second: struct { x: i32; }) -> [2]u8; g = f; _ = b; _ = g; }\n", None).unwrap();
 }
 
 #[test]
 fn defined_structs_stay_distinct_but_matching_underlying_casts_work() {
-    let result = compile("package main\ntype A struct { x: i32; }\ntype B struct { x: i32; }\nfunc main() {}\nfunc result() -> i32 { var a = A{x: 7}; var b = a as B; return b.x; }\n", None).unwrap();
+    let result = compile("package main\ntype A struct { x: i32; }\ntype B struct { x: i32; }\nfunc main() {_ = result }\nfunc result() -> i32 { var a = A{x: 7}; var b = a as B; return b.x; }\n", None).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![7]
@@ -82,7 +82,7 @@ fn defined_structs_stay_distinct_but_matching_underlying_casts_work() {
 #[test]
 fn public_fields_match_across_packages_and_private_fields_do_not() {
     let shared = "package shared\nfunc Public() -> struct { X: i32; } { var v: struct { X: i32; }; v.X = 7; return v; }\nfunc Private() -> struct { x: i32; } { var v: struct { x: i32; }; return v; }\n";
-    let result = compile("package main\nimport \"test/shared\"\nfunc main() {}\nfunc result() -> i32 { var v: struct { X: i32; } = shared.Public(); return v.X; }\n", Some(shared)).unwrap();
+    let result = compile("package main\nimport \"test/shared\"\nfunc main() {_ = result }\nfunc result() -> i32 { var v: struct { X: i32; } = shared.Public(); return v.X; }\n", Some(shared)).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![7]
@@ -135,7 +135,7 @@ fn field_order_names_and_nominal_element_types_remain_significant() {
 #[test]
 fn validator_rejects_missing_and_unknown_private_owners() {
     let original = compile(
-        "package main\nfunc main() { var v: struct { x: i32; }; }\n",
+        "package main\nfunc main() { var _: struct { x: i32; }; }\n",
         None,
     )
     .unwrap()

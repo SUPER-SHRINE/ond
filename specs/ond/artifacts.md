@@ -71,8 +71,8 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]`, `variadic: bool` | receiverを除くparameter型列、戻り値型列、[可変長parameter](./language/v1/declarations.md#可変長parameter)の有無 |
 | Field | `name: string`, `ty: TypeRef`, `private_owner: string or null`, `embedded: bool` | field名と型、非公開fieldの所有package path、埋め込みfieldかどうか |
-| InterfaceMethod | `name: string`, `private_owner: string or null`, `signature: Signature` | [method keyとsignature](./language/v1/types.md#interface) |
-| ConcreteMethod | `name: string`, `signature: Signature`, `pointer_receiver: bool`, `symbol: string`, `private_owner: string or null` | [method keyとsignature](./language/v1/types.md#interface)、receiver種別とlink symbol |
+| InterfaceMethod | `name: string`, `private_owner: string or null`, `signature: Signature` | 成果物のmethod keyとsignature |
+| ConcreteMethod | `name: string`, `signature: Signature`, `pointer_receiver: bool`, `symbol: string`, `private_owner: string or null` | 成果物のmethod keyとsignature、receiver種別とlink symbol |
 | Export | `Type(TypeRef)`, `Constant(Value)`, `Global(TypeRef)`, `Function(Signature)` | 公開宣言の種別と情報 |
 | Value | `ty: TypeRef`, `kind: ValueKind` | 確定型と評価済み値 |
 | ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `String(u8[])`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、文字列のbyte列、疎なindex/field値列 |
@@ -83,7 +83,9 @@ TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
 pointerによる循環型参照も成立する。\
 `Interface`のmethod要件は1件以上で、method名順、同名なら`private_owner`順に並べ、keyは一意とする。\
 method名は空文字や`_`以外とし、type参照にはこの成果物の有効なTypeRefを使う。\
-公開名の`private_owner`はnull、非公開名は宣言元の空でない論理package pathとする。\
+成果物のmethod keyは`(name, private_owner)`とする。\
+公開名の`private_owner`はnull、非公開名は宣言元の空でない論理package pathとし、読出し時に`InterfaceMethod`と`ConcreteMethod`の双方へ適用する。\
+`InterfaceMethod`のsource宣言には[interfaceのmethod要件](./language/v1/types.md#interface)を適用する。\
 埋め込みfieldの`ty`はunderlying型がstructであるnamed typeを参照し、field名はnominal名の末尾の宣言名と一致する。\
 到達したnominal型に宣言されたconcrete methodは、非公開methodを含めて記録する。
 

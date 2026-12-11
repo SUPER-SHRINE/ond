@@ -2,7 +2,7 @@ use crate::{memory_test_vm, test_support};
 
 #[test]
 fn builtin_compound_index_captures_a_pointer_call_once() {
-    let compilation = test_support::compile("package main\nvar A:[1]u32\nvar Trace:u32\nfunc base()->*[1]u32{Trace=Trace*10+1;return &A}\nfunc index()->u32{Trace=Trace*10+2;return 0}\nfunc rhs()->u32{Trace=Trace*10+3;return 3}\nfunc observe()->(u32,u32){A[0]=7;Trace=0;base()[index()]+=rhs();return A[0],Trace}\nfunc main(){}\n", None).unwrap();
+    let compilation = test_support::compile("package main\nvar A:[1]u32\nvar Trace:u32\nfunc base()->*[1]u32{Trace=Trace*10+1;return &A}\nfunc index()->u32{Trace=Trace*10+2;return 0}\nfunc rhs()->u32{Trace=Trace*10+3;return 3}\nfunc observe()->(u32,u32){A[0]=7;Trace=0;base()[index()]+=rhs();return A[0],Trace}\nfunc main(){_ = observe }\n", None).unwrap();
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [10, 123]
@@ -11,7 +11,7 @@ fn builtin_compound_index_captures_a_pointer_call_once() {
 
 #[test]
 fn builtin_compound_index_freezes_the_pointer_before_index_effects() {
-    let compilation = test_support::compile("package main\nvar A:[1]u32\nvar B:[1]u32\nvar P:*[1]u32\nfunc index()->u32{P=&B;return 0}\nfunc observe()->(u32,u32){A[0]=7;B[0]=20;P=&A;P[index()]+=3;return A[0],B[0]}\nfunc main(){}\n", None).unwrap();
+    let compilation = test_support::compile("package main\nvar A:[1]u32\nvar B:[1]u32\nvar P:*[1]u32\nfunc index()->u32{P=&B;return 0}\nfunc observe()->(u32,u32){A[0]=7;B[0]=20;P=&A;P[index()]+=3;return A[0],B[0]}\nfunc main(){_ = observe }\n", None).unwrap();
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [10, 20]
@@ -35,7 +35,7 @@ func observe() -> u32 {
     pointer += change(&value)
     return pointer.value
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -64,7 +64,7 @@ func observe() -> (u32, u32) {
     (&pointer)[0] += redirect(&pointer, &b)
     return a.values[0], b.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -93,7 +93,7 @@ func observe() -> (u32, u32) {
     (&pointer)[redirect(&pointer, &b)] += 1
     return a.values[0], b.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -123,7 +123,7 @@ func observe() -> u32 {
     buffer[0] += change(&buffer.values[0])
     return buffer.values[0].value
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -158,7 +158,7 @@ func observe() -> (i32, u32) {
     return value.value, len(value)
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -188,7 +188,7 @@ func observe() -> u32 {
     return *buffer[1]
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -235,7 +235,7 @@ func observe() -> u32 {
     return value.value
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -274,7 +274,7 @@ func observe() -> (u32, u32) {
     return buffer.values[0], calls
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -299,7 +299,7 @@ func observe() -> u32 {
     return value[0]
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -324,7 +324,7 @@ func observe() -> u32 {
     return callbacks[index]()
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -356,7 +356,7 @@ fn unary_and_binary_forms_share_a_receiver_without_conflicting() {
         r#"package main
 type Number struct { value: u32 }
 operator (self: Number) + () -> Number { return self }
-operator (self: Number) + (other: Number) -> Number { return self }
+operator (self: Number) + (_: Number) -> Number { return self }
 func main() { value := Number{value: 1}; _ = +value; _ = value + value }
 "#,
         None,
@@ -375,7 +375,7 @@ func observe() -> (u32, u32) {
     value := Number{value: 7}
     return value + 3, (&value) * 2
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -446,7 +446,7 @@ func observe() -> u32 {
     return *(&values)[0]
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         ),
         (
@@ -566,7 +566,7 @@ func observe() -> u32 {
     value += 2
     return value.value
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -589,7 +589,7 @@ func observe() -> u32 {
     buffer[0] += 1
     return buffer.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -611,7 +611,7 @@ func observe() -> u32 {
     pointer := &value
     return (&pointer) + 2
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -639,7 +639,7 @@ func observe() -> (u32, u32) {
     (*next(&buffer, &calls))[0] += 1
     return buffer.values[0], calls
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -709,7 +709,7 @@ func observe() -> u32 {
     (&pointer)[0] += 1
     return buffer.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )

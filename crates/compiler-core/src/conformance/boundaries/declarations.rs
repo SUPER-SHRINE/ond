@@ -24,7 +24,7 @@ pub(super) fn rows() -> Vec<Row> {
             Row::new(
                 format!("DECL-01.zero.{i}"),
                 &["DECL-01"],
-                format!("var g: {ty}\nfunc test() -> {ty} {{ var x: {ty}\nreturn x }}"),
+                format!("var G: {ty}\nfunc test() -> {ty} {{ var x: {ty}\nreturn x }}"),
             )
             .check(Check::Mir {
                 description: "typed local zero and zero-initialized global storage",

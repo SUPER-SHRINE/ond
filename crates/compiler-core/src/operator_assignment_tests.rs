@@ -32,7 +32,7 @@ func float_ops(value: f32) -> f32 {
     return value
 }
 
-func main() {}
+func main() {_ = integer_ops; _ = float_ops }
 "#,
         None,
     )
@@ -56,7 +56,7 @@ func observe() -> (u32, u32) {
     return values[0], calls
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )

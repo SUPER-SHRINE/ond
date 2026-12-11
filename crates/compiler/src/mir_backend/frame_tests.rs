@@ -49,7 +49,7 @@ fn large_frames_preserve_stack_arguments_results_snapshots_and_indirect_calls() 
 
 #[test]
 fn large_frame_stack_exhaustion_faults_before_writes_or_sp_update() {
-    let fixture = Fixture::new("package main\nfunc main(){var x:u32;x=1}");
+    let fixture = Fixture::new("package main\nfunc main(){var x:u32;x=1; _ = x}");
     let mut project = fixture.core();
     enlarge(&mut project);
     let bytes = crate::test_support::build_image(
@@ -96,7 +96,7 @@ fn source_large_array_addresses_and_high_spills_execute() {
 
 #[test]
 fn frame_arithmetic_overflow_remains_a_diagnostic() {
-    let fixture = Fixture::new("package main\nfunc main(){var x:[536870912]u32}");
+    let fixture = Fixture::new("package main\nfunc main(){var x:[536870912]u32; _ = &x}");
     let failure = codegen_objects(&fixture.core()).unwrap_err();
     assert!(
         failure.diagnostics()[0].message.contains("frame overflow"),

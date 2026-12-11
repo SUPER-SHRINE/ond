@@ -157,7 +157,7 @@ pub(super) const CASES: &[Case] = &[
         files: &[
             SourceFile {
                 path: "main.ond",
-                text: "package main\nimport \"test/lib\"\nfunc main() {}\n",
+                text: "package main\nfunc main() {}\n",
             },
             SourceFile {
                 path: "lib/empty.ond",
@@ -418,15 +418,15 @@ pub(super) const CASES: &[Case] = &[
         files: &[
             SourceFile {
                 path: "main.ond",
-                text: "package main\nimport \"test/nested/lib\"\nvar G: lib.T = lib.C as lib.T\nconst C = lib.C\nfunc main() { G = lib.G; }\n",
+                text: "package main\nimport \"test/nested/lib\"\nvar G: lib.T = lib.C as lib.T\nconst C = lib.C\nfunc main() { G = lib.G; _ = later() }\n",
             },
             SourceFile {
                 path: "z.ond",
-                text: "package main\nimport \"test/nested/lib\"\n",
+                text: "package main\nimport \"test/nested/lib\"\ntype First lib.T\n",
             },
             SourceFile {
                 path: "zz.ond",
-                text: "package main\nimport \"test/nested/lib\"\n",
+                text: "package main\nimport \"test/nested/lib\"\ntype Second lib.T\n",
             },
             SourceFile {
                 path: "zzz.ond",
@@ -460,19 +460,19 @@ pub(super) const CASES: &[Case] = &[
         files: &[
             SourceFile {
                 path: "main.ond",
-                text: "package main\nimport \"test/a/lib\"\nfunc main() {}\n",
+                text: "package main\nimport \"test/a/lib\"\nfunc main() { _ = lib.C }\n",
             },
             SourceFile {
                 path: "z.ond",
-                text: "package main\nimport \"test/b/lib\"\n",
+                text: "package main\nimport \"test/b/lib\"\nconst B = lib.C\n",
             },
             SourceFile {
                 path: "a/lib/a.ond",
-                text: "package lib\n",
+                text: "package lib\nconst C = 1\n",
             },
             SourceFile {
                 path: "b/lib/b.ond",
-                text: "package lib\n",
+                text: "package lib\nconst C = 2\n",
             },
         ],
         expected: Expected::Accept(&[]),
@@ -525,7 +525,7 @@ pub(super) const CASES: &[Case] = &[
             },
             SourceFile {
                 path: "lib/a.ond",
-                text: "package lib\nfunc main(x: i32) -> i32 { return x; }\n",
+                text: "package lib\nfunc main(x: i32) -> i32 { return x; }\nfunc Use() -> i32 { return main(1) }\n",
             },
         ],
         expected: Expected::Accept(&[]),
@@ -638,7 +638,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc init() {  }\n",
+            text: "package main\nfunc main() { _ = init }\nfunc init() {  }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -649,7 +649,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc init(x: i32) {  }\n",
+            text: "package main\nfunc main() { _ = init }\nfunc init(_: i32) {  }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -660,7 +660,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc init() -> i32 { return 0; }\n",
+            text: "package main\nfunc main() { _ = init }\nfunc init() -> i32 { return 0; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -671,7 +671,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc init(x: i32) -> i32 { return x; }\n",
+            text: "package main\nfunc main() { _ = init }\nfunc init(x: i32) -> i32 { return x; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -687,7 +687,7 @@ pub(super) const CASES: &[Case] = &[
             },
             SourceFile {
                 path: "lib/a.ond",
-                text: "package lib\nfunc init() {}\n",
+                text: "package lib\nfunc init() {}\nfunc Use() { _ = init }\n",
             },
         ],
         expected: Expected::Accept(&[]),

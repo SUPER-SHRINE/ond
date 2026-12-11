@@ -66,7 +66,7 @@ role Debug, Development {
 func probe() -> i32 {
     role Debug, Development {
         role Debug { return cheat() }
-        role Development { return 2 }
+        role Development { _ = cheat(); return 2 }
     }
     role Release { return 3 }
     return 0
@@ -114,7 +114,7 @@ LSPではimpossible本体の`missing()`の直前で補完を要求し、対象�
 | ROLE-03.trailing-comma | <code>role Debug, {}</code> | なし | reject、末尾comma |
 | ROLE-03.package-inside | <code>role Debug { package main }</code> | なし | reject、package clause位置 |
 | ROLE-03.unconfigured-syntax | <code>role Debug {}</code> | roles table省略 | reject、role定義欠落 |
-| ROLE-03.contextual-name | <code>func role(){}; func call(){role()}</code> | なし | accept、roleは通常の関数binding |
+| ROLE-03.contextual-name | <code>func role(){}; func Call(){role()}</code> | なし | accept、roleは通常の関数binding |
 
 ## 条件付きimport
 <!-- ond-spec-id: conformance/roles/imports -->
@@ -141,7 +141,7 @@ func main() {}
 package main
 role Debug { import "game/tools" }
 role Debug { func invoke() -> i32 { return tools.Value() } }
-func main() {}
+func main() { role Debug { _ = invoke } }
 ```
 
 ```ond
@@ -200,16 +200,16 @@ Coreの各caseは既定manifestを使い、`package main`、次表の入力、`f
 | --- | --- | --- |
 | ROLE-04.normal-hidden | <code>role Debug {func cheat(){}}; func ordinary(){cheat()}</code> | reject、ordinaryのcheatが未解決 |
 | ROLE-04.all-hidden | <code>role Debug, Development, Release {func cheat(){}}; func ordinary(){cheat()}</code> | reject、全role指定でも通常文脈から不可視 |
-| ROLE-04.subset | <code>role Debug, Development {func sharedRole(){}}; role Debug {func call(){sharedRole()}}</code> | accept |
+| ROLE-04.subset | <code>role Debug, Development {func sharedRole(){}}; role Debug {func Call(){sharedRole()}}</code> | accept |
 | ROLE-04.not-subset | <code>role Debug {func only(){}}; role Debug, Development {func call(){only()}}</code> | reject、Cを選択Debugだけへ狭めない |
-| ROLE-04.disjoint-name | <code>role Debug {func f(){}}; role Development {func f(){}}</code> | accept、各role blockのfは別宣言 |
+| ROLE-04.disjoint-name | <code>role Debug {func F(){}}; role Development {func F(){}}</code> | accept、各role blockのFは別宣言 |
 | ROLE-04.overlap-name | <code>role Debug {func f(){}}; role Debug, Development {func f(){}}</code> | reject、実効対象集合の交差 |
 | ROLE-04.no-binding-union | <code>role Debug {func f(){}}; role Development {func f(){}}; role Debug, Development {func call(){f()}}</code> | reject、異なるfを合成できない |
-| ROLE-04.inherited-body | <code>role Debug {func only(){ };func call(){only()}}</code> | accept、call本体はDebug文脈 |
+| ROLE-04.inherited-body | <code>role Debug {func only(){ };func Call(){only()}}</code> | accept、Call本体はDebug文脈 |
 | ROLE-04.definition-context | <code>role Debug {func only(){}}; func ordinary(v:i32){only()}; role Debug {func call(){ordinary(1)}}</code> | reject、ordinaryの定義は通常文脈 |
 | ROLE-04.definition-context.unused-function | <code>role Debug {func only(){}}; func unused(value:i32){only()}</code> | reject、未使用のunusedの本体を通常文脈で検査し、onlyが未解決 |
 | ROLE-04.local-hidden | <code>func f(){role Debug {var x:i32=1}; x=2}</code> | reject、xのblock外参照 |
-| ROLE-04.local-shadow | <code>func f(){var x:i32=1; role Debug {var x:i32=2; x=3}; x=4}</code> | accept、内外のxは別binding |
+| ROLE-04.local-shadow | <code>func F(){var x:i32=1; role Debug {var x:i32=2; x=3; _=x}; x=4; _=x}</code> | accept、内外のxは別binding |
 | ROLE-04.common-no-override | <code>func f(){}; role Debug {func f(){}}</code> | reject、Debugでも共通宣言fが存在し、追加宣言は上書きできない |
 | ROLE-04.common-duplicate-without-roles | <code>func f(){}; func f(){}</code> | roles tableと--role指定を省略してreject、共通宣言の重複 |
 
@@ -264,7 +264,7 @@ library/lib.ond全文:
 
 ```ond
 package library
-func Value(x:i32) -> i32 {
+func Value(_:i32) -> i32 {
     role Internal { return 11 }
     return 22
 }
@@ -343,7 +343,7 @@ child/lib.ond全文:
 
 ```ond
 package child
-func Value(x:i32) -> i32 {
+func Value(_:i32) -> i32 {
     role Inspect { return helper() }
     return 10
 }
@@ -378,7 +378,7 @@ ROLE-09.roleless-targetとroleless-defaultのchild/lib.ond全文:
 
 ```ond
 package child
-func Value(x:i32) -> i32 { return 10 }
+func Value(_:i32) -> i32 { return 10 }
 ```
 
 ROLE-09.unimported-edgeのrunner/main.ond全文:

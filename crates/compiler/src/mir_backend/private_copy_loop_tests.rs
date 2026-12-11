@@ -57,6 +57,7 @@ impl Case {
         } else {
             (String::new(), result, "tag".into())
         };
+        let zero_read = if length == 0 { "\n    _ = b" } else { "" };
         let callee = format!(
             "func calc(input:{ty})->({ty},u32) {{
     {tag}
@@ -65,7 +66,7 @@ impl Case {
     {set}
     b=a
     {extra}
-    return {result}, {tag_result}
+    return {result}, {tag_result}{zero_read}
 }}"
         );
         let caller = format!(
@@ -713,7 +714,7 @@ func call(input:u32)->u32 {
     var b=a
     return scalar(b[0])
 }
-func main() {}",
+func main() {_ = raw; _ = ordered; _ = record; _ = call }",
     );
     let compiled = crate::compile_project(&fixture.0).unwrap();
     let baseline = generate(&compiled.mir, &compiled.loaded, false);

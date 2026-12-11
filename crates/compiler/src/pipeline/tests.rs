@@ -232,7 +232,7 @@ mod tests {
         write_file(
             &root,
             "main.ond",
-            "package main\n\nfunc init() {\n}\n\nfunc main() {\n}\n",
+            "package main\n\nfunc init() {\n}\n\nfunc main() {\n_ = init }\n",
         );
         compile_project(&root).expect("init is an ordinary function name");
     }

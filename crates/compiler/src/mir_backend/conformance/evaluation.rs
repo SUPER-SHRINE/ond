@@ -15,7 +15,7 @@ fn shared_25_evaluation_cases_preserve_trace_and_final_values() {
             .map(|(i, v)| format!("*({} as raw *u32) = {v} as u32;", OUTPUT + i as u32 * 4))
             .collect::<String>();
         let entry = format!(
-            "func main(){{var {}=test();unsafe {{ {stores} }} }}",
+            "func main(){{var {} = Test(); unsafe {{ {stores} }} }}",
             names.join(",")
         );
         let sources = case

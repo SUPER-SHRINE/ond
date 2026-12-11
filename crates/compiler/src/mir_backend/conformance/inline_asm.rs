@@ -83,7 +83,7 @@ func main() {
 "#;
 
 pub const ASM_07: &str = r#"package main
-func boot() { unsafe {
+func Boot() { unsafe {
     *(536871168 as u32 as raw *u32) = 2
     for {}
  } }
@@ -265,7 +265,7 @@ fn asm_07_noreturn_transfer_skips_defer() {
     // ASM-07.noreturn-transfer-skips-defer / ASM-04
     let image = compile(&[("main.ond", ASM_07)]);
     let (mut cpu, mut bus, _) = observed_machine(&image);
-    bus.write32(INPUT, image.symbols["main.boot"]).unwrap();
+    bus.write32(INPUT, image.symbols["main.Boot"]).unwrap();
     for _ in 0..STEP_LIMIT {
         cpu.step(&mut bus).unwrap();
         assert_eq!(
@@ -440,7 +440,7 @@ func main() {
 #[test]
 fn asm_noreturn_large_frame_sets_sp_last_and_preserves_lr_input() {
     let source = r#"package main
-func boot(){ unsafe { *(536871168 as u32 as raw *u32)=42;for{} } }
+func Boot(){ unsafe { *(536871168 as u32 as raw *u32)=42;for{} } }
 func stack()->u32{return 8388608}
 func main(){
  var padding:[9000]u32
@@ -455,7 +455,7 @@ func main(){
 "#;
     let image = compile(&[("main.ond", source)]);
     let (mut cpu, mut bus, _) = observed_machine(&image);
-    bus.write32(INPUT, image.symbols["main.boot"]).unwrap();
+    bus.write32(INPUT, image.symbols["main.Boot"]).unwrap();
     for _ in 0..STEP_LIMIT {
         cpu.step(&mut bus).unwrap();
         assert_eq!(bus.read32(EXIT).unwrap(), SENTINEL);
@@ -524,7 +524,7 @@ func main(){ unsafe { var p = 536871168 as raw *u32; *p = 5; var value = *p; uns
 #[test]
 fn asm_noreturn_without_sp_input_keeps_the_current_frame_sp() {
     use super::super::tests::Fixture;
-    let source = "package main\nfunc boot(){ unsafe { *(536871168 as u32 as raw *u32)=42;for{} } }\nfunc main(){unsafe { asm noreturn(r1<-*(536870912 as raw *u32),r2<-536871172){STW r14,r2,r0,0;JZ r0,r0,r1,0} }}\n";
+    let source = "package main\nfunc Boot(){ unsafe { *(536871168 as u32 as raw *u32)=42;for{} } }\nfunc main(){unsafe { asm noreturn(r1<-*(536870912 as raw *u32),r2<-536871172){STW r14,r2,r0,0;JZ r0,r0,r1,0} }}\n";
     let fixture = Fixture::new(source);
     let compilation = crate::compile_project(&fixture.0).unwrap();
     let frame_size = compilation
@@ -537,7 +537,7 @@ fn asm_noreturn_without_sp_input_keeps_the_current_frame_sp() {
     let image =
         crate::test_support::build_image(&compilation.mir, super::runner::config()).unwrap();
     let (mut cpu, mut bus, _) = observed_machine(&image);
-    bus.write32(INPUT, image.symbols["main.boot"]).unwrap();
+    bus.write32(INPUT, image.symbols["main.Boot"]).unwrap();
     let mut entry_sp = None;
     for _ in 0..STEP_LIMIT {
         if cpu.pc() == image.symbols["main.main"] {

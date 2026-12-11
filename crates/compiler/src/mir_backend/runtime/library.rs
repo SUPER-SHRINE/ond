@@ -5,10 +5,20 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
 };
-pub(super) fn load(source: &str) -> Result<mir::Project, FrontendError> {
+pub(super) fn load<'a>(
+    source: &str,
+    entries: impl IntoIterator<Item = &'a str>,
+) -> Result<mir::Project, FrontendError> {
     let root = PathBuf::from("<ond-runtime>");
     let mut sources = SourceDb::default();
-    let file = sources.add_file(root.join("runtime.ond"), source.into());
+    // Runtime imports enter the library from generated machine code. Make
+    // the registered entry points visible to source validation as well.
+    let mut runtime = format!("{source}\nfunc RuntimeEntries() {{\n");
+    for entry in entries {
+        runtime.push_str(&format!("_ = {entry}\n"));
+    }
+    runtime.push_str("}\n");
+    let file = sources.add_file(root.join("runtime.ond"), runtime);
     // The frontend currently accepts complete projects, not library-only inputs.
     // This synthetic host is discarded before dependency selection/object emission.
     let host = sources.add_file(

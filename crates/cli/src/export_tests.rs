@@ -52,7 +52,7 @@ const Bytes=[...]u8{1,2,3}
 const Record=hidden{value:42}
 const private=99
 var Storage:Node
-func Pair(node:*Node)->(*Node,i32){return node,Count}
+func Pair(node:*Node)->(*Node,i32){secret(); _ = private; return node,Count}
 func secret(){}
 "
             .into(),

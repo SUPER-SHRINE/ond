@@ -161,11 +161,11 @@ asm output bindingがない場合も、両storeを観測する。
 <!-- ond-spec-id: conformance/cases/inline-assembly-noreturn-defer -->
 
 要件は`ASM-04`である。\
-次のsourceをbuild・linkし、実行前にINPUT先頭wordをlinked imageの`main.boot`のentry addressで初期化する。KaguraRunでは共通case契約の命令上限2,000,000内で観測する。
+次のsourceをbuild・linkし、実行前にINPUT先頭wordをlinked imageの`main.Boot`のentry addressで初期化する。KaguraRunでは共通case契約の命令上限2,000,000内で観測する。
 
 ```ond
 package main
-func boot() {
+func Boot() {
     unsafe { *(536871168 as u32 as raw *u32) = 2 }
     for {}
 }

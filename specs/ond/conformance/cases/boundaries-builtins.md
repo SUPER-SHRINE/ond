@@ -6,7 +6,8 @@ builtinの型argument、引数個数と型、戻り値型の規則を各入力�
 規範定義元: [BI-01の定義元](../../language/v1/builtins.md#1-一覧)、[BI-02の定義元](../../language/v1/builtins.md#4-len)、[BI-03の定義元](../../language/v1/builtins.md#6-thisfile)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/boundaries/builtins.rs)を参照する。
 
-入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。
+入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。\
+入力に関数 `test` がある行では、末尾の空の `main` を `func main() { _ = test }` に置換する。
 
 | Case ID | 要件ID | 入力 | 仕様由来の期待結果 | Phase・原因位置 |
 | --- | --- | --- | --- | --- |

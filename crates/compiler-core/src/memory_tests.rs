@@ -12,7 +12,7 @@ fn nested_aggregates_copy_by_value_and_pointers_alias_storage() {
         r#"package main
 type Point struct { x: i32; y: i32; }
 type Box struct { p: Point; values: [3]i32; }
-func main() {}
+func main() {_ = run }
 func run() -> (i32, i32, i32, i32, i32, i32) {
     var a = [3]i32{1: 7, 8}
     var s = Box{p: Point{x: 1}, values: a}
@@ -53,7 +53,7 @@ func run() -> (i32, i32, i32, i32, i32, i32) {
 fn aggregate_arguments_returns_and_parallel_assignment_preserve_snapshots() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = run }
 func change(a: [2]i32) -> [2]i32 { a[0] = 99; return a; }
 func tick(p: *i32) -> i32 { *p = *p + 1; return *p; }
 func run() -> (i32, i32, i32, i32) {
@@ -75,7 +75,7 @@ fn string_assignments_copy_the_descriptor_and_preserve_bytes() {
 const Text = "音\xFF\000"
 const Size = len(Text)
 const First = Text[0]
-func main() {}
+func main() {_ = run }
 func run() -> (u32, u8, u8, u8, u32) {
     var text = Text
     var copy = text
@@ -101,7 +101,7 @@ const Emoji = "😀"
 const Bytes = "\xFF\000"
 const Raw = `a
 b`
-func main() {}
+func main() {_ = run }
 func pass(value:string) -> string { return value; }
 func run() -> (u32, u32, u32, u32, u8, u8) {
     var local:string = pass("xyz")
@@ -144,7 +144,7 @@ fn strings_are_distinct_from_arrays_and_bytes_are_not_addressable() {
 fn arrays_and_strings_are_bounds_checked_but_raw_pointers_are_not() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = array; _ = text; _ = raw }
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
 func text(i: u32) -> u8 { return "ab"[i]; }
 func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
@@ -223,7 +223,7 @@ fn imported_private_fields_remain_private() {
 #[test]
 fn rejects_corrupted_place_projections_and_unordered_pointer_access() {
     let c = checked(
-        "package main\ntype S struct { X: i32; }\nfunc main() {}\nfunc read(p: *S) -> i32 { return p.X; }\n",
+        "package main\ntype S struct { X: i32; }\nfunc main() {_ = read }\nfunc read(p: *S) -> i32 { return p.X; }\n",
     );
     let mut bad = c.mir.clone();
     let function = bad.packages[0]

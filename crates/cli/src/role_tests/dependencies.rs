@@ -85,7 +85,7 @@ fn role_08_09_final_edge_selection_executes_function_definition_context() {
         f.runner(&manifest);
         if case == "ROLE-09.roleless-default" {
             f.put("child/ond.toml", "[project]\nname=\"child\"\n");
-            f.put("child/lib.ond","package child\nfunc Value(x:i32)->i32{return 10}\nfunc CommonApi()->i32{return 1}\n");
+            f.put("child/lib.ond","package child\nfunc Value(_:i32)->i32{return 10}\nfunc CommonApi()->i32{return 1}\n");
         }
         let compiled = build(&f, selected);
         assert_eq!(result(&f, selected), expected, "{case}");
@@ -116,7 +116,7 @@ fn role_02_dependency_omission_does_not_inherit_root_named_role() {
     );
     f.put(
         "child/lib.ond",
-        "package child\nfunc Value(x:i32)->i32{role Internal{return 11};return 22}\n",
+        "package child\nfunc Value(_:i32)->i32{role Internal{return 11};return 22}\n",
     );
     for selected in [None, Some("Debug"), Some("Release")] {
         build(&f, selected);

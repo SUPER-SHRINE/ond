@@ -4,7 +4,7 @@
 Ond Language v1、target `kagura-v1`、ABI `ond-kagura-v4`を適用する。\
 独立projectのmanifest、source復元、各phaseの初期状態と結果比較は[共通case契約](./README.md#入力と期待結果の読み方)に従う。\
 表中の各入力は`package main`、入力欄の宣言、`main`関数をこの順でLF区切り・末尾LFありで配置した`main.ond`とする。\
-`main`関数はKagura実行caseでは以下のtemplateを使い、その他は`func main(){}`とする。
+`main`関数はKagura実行caseでは以下のtemplate、MemoryVm実行caseでは`func main(){ _ = test }`、Core拒否caseでは`func main(){}`とする。
 
 ## 可変長呼出し
 <!-- ond-spec-id: conformance/variadic-and-switch/calls -->

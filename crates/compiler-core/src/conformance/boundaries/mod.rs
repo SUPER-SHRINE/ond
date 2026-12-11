@@ -25,10 +25,16 @@ struct Row {
 }
 impl Row {
     fn new(id: impl Into<String>, specs: &'static [&'static str], code: impl AsRef<str>) -> Self {
+        let code = code.as_ref();
+        let entry = if code.contains("func test(") {
+            "_ = test"
+        } else {
+            ""
+        };
         Self {
             id: id.into(),
             specs,
-            source: format!("package main\n{SETUP}{}\nfunc main() {{}}\n", code.as_ref()),
+            source: format!("package main\n{SETUP}{code}\nfunc main() {{{entry}}}\n"),
             error: None,
             occurrence: None,
             checks: Vec::new(),

@@ -98,7 +98,8 @@ impl BodyLowerer<'_> {
                                     );
                                 }
                                 self.names.remove(&name.name);
-                                self.constants.insert(name.name.clone(), value);
+                                self.constants.insert(name.name.clone(), (value, name.span));
+                                self.declare_local(&name.name, "local constant", name.span);
                             }
                         }
                     }
@@ -145,6 +146,7 @@ impl BodyLowerer<'_> {
                                     hir::LocalKind::User,
                                     name.span,
                                 )?;
+                                self.declare_local(&name.name, "local variable", name.span);
                                 locals.push(Some(local));
                             }
                             statements.push(hir::Stmt::LocalDecl {
@@ -206,12 +208,16 @@ impl BodyLowerer<'_> {
                             }
                             let local = match expected {
                                 Some(_) => *self.names.get(&name.name)?,
-                                None => self.add_local(
-                                    name.name.clone(),
-                                    ty,
-                                    hir::LocalKind::User,
-                                    name.span,
-                                )?,
+                                None => {
+                                    let local = self.add_local(
+                                        name.name.clone(),
+                                        ty,
+                                        hir::LocalKind::User,
+                                        name.span,
+                                    )?;
+                                    self.declare_local(&name.name, "local variable", name.span);
+                                    local
+                                }
                             };
                             locals.push(Some(local));
                         }
@@ -333,7 +339,7 @@ impl BodyLowerer<'_> {
                         .map(|target| {
                             if matches!(target, ast::Expr::Name(path) if path.segments.len() == 1 && path.segments[0].name == "_") {
                                 Some(None)
-                            } else { self.lower_target(target).map(Some) }
+                            } else { self.lower_target(target, assignment.op.is_some()).map(Some) }
                         })
                         .collect::<Option<Vec<_>>>()?;
                         let expected = targets

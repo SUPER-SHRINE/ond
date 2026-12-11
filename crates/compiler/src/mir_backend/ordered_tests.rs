@@ -264,12 +264,12 @@ fn bool_load_normalizes_and_bool_store_uses_one_byte() {
 #[test]
 fn nested_array_order_raw_offset_wrap_and_alignment_fault() {
     let (_, fault) = run(
-        "package main\nfunc main(){unsafe {var p=536870913 as raw *u16;var x=*p;}}",
+        "package main\nfunc main(){unsafe {var p=536870913 as raw *u16;var _=*p;}}",
         None,
     );
     assert!(fault);
     let (bus, fault) = run(
-        "package main\nfunc main(){unsafe {var p=536870913 as raw *u8;var x=p[4294967295];}}",
+        "package main\nfunc main(){unsafe {var p=536870913 as raw *u8;var _=p[4294967295];}}",
         None,
     );
     assert!(!fault);

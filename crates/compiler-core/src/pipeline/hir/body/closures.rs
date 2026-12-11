@@ -17,7 +17,7 @@ impl BodyLowerer<'_> {
         if let Some(local) = self.names.get(name).or_else(|| self.captures.get(name)) {
             return Some(*local);
         }
-        let ty = *self.outer_names.get(name)?;
+        let (ty, _) = *self.outer_names.get(name)?;
         let id = hir::LocalId(self.locals.len() as u32);
         self.locals.push(hir::Local {
             id,
@@ -66,11 +66,10 @@ impl BodyLowerer<'_> {
         for name in self.constants.keys() {
             outer_names.remove(name);
         }
-        outer_names.extend(
-            self.names
-                .iter()
-                .map(|(name, id)| (name.clone(), self.locals[id.0 as usize].ty)),
-        );
+        outer_names.extend(self.names.iter().map(|(name, id)| {
+            let local = &self.locals[id.0 as usize];
+            (name.clone(), (local.ty, local.span))
+        }));
         let mut child = BodyLowerer::new(self.package_id, self.universe, self.types);
         child.sources = self.sources;
         child.outer_names = outer_names;
@@ -91,6 +90,7 @@ impl BodyLowerer<'_> {
                 self.failure = child.failure.take();
                 return None;
             }
+            child.declare_local(&parameter.name, "parameter", parameter.span);
         }
         let mut block = child.lower_block(source, &returns)?;
         if let Some(diagnostic) = child.failure.take() {

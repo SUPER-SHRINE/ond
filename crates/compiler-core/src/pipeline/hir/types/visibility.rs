@@ -31,6 +31,12 @@ impl TypePackage {
             .flatten()
     }
 
+    pub(in crate::pipeline::hir) fn record_import(&self, name: &str, caller: Span) {
+        if let Some(&span) = self.import_spans.get(&(caller.file, name.into())) {
+            self.usage.borrow_mut().use_import(span);
+        }
+    }
+
     pub(in crate::pipeline::hir) fn declaration_conflicts_with_import(
         &self,
         declaration: Span,

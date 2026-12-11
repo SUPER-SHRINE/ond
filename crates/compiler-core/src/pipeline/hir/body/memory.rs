@@ -103,8 +103,30 @@ impl BodyLowerer<'_> {
         }
     }
 
-    pub(super) fn lower_target(&mut self, source: &ast::Expr) -> Option<hir::Expr> {
-        let value = self.lower_expr(source, None)?;
+    pub(super) fn lower_target(&mut self, source: &ast::Expr, read: bool) -> Option<hir::Expr> {
+        let direct = match source {
+            ast::Expr::Name(path) => match path.segments.len() {
+                1 => true,
+                2 => {
+                    !self.path_starts_with_value(path)
+                        && self
+                            .imported_package(&path.segments[0].name, path.span)
+                            .is_some()
+                }
+                _ => false,
+            },
+            ast::Expr::Selector { base, .. } => matches!(base.as_ref(), ast::Expr::Name(path)
+                if path.segments.len() == 1 && !self.path_starts_with_value(path)
+                    && self.imported_package(&path.segments[0].name, path.span).is_some()),
+            _ => false,
+        };
+        let previous = self.write_target.replace(source.span());
+        if read || !direct {
+            self.write_target = previous;
+        }
+        let result = self.lower_expr(source, None);
+        self.write_target = previous;
+        let value = result?;
         if !self.addressable(&value) {
             return self.fail(
                 source.span(),

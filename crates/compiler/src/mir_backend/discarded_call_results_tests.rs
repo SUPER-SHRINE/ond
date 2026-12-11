@@ -7,14 +7,14 @@ use ond_protocol::debug::{DebugOperation, ReturnAddressLocation};
 const EXIT: u32 = 0xffff8040;
 const SOURCE: &str = r#"package main
 var trace: u32
-var result: u32
+var Result: u32
 func mark(n:u32)->u32 { trace=trace*10+n; return n }
 func many(a:u32,b:u32,c:u32,d:u32,w:u64)->(u32,u32,u32,u32,u32) {
     return a+trace,b+20,((w>>32) as u32)+c,(w as u32)+d,c+d+50
 }
 func main() {
     var a,b,_,d,e=many(mark(1),mark(2),mark(3),mark(4),0x1122334455667788)
-    result=a+b+d+e
+    Result=a+b+d+e
 }
 "#;
 
@@ -162,7 +162,7 @@ fn run(linked: &LinkedOutput, frame: &Frame, results: &[mir::ValueId]) -> Run {
         cpu.step(&mut bus).unwrap();
         if bus.read32(EXIT).unwrap() == 0 {
             assert_eq!(cpu.reg(14), top);
-            assert_eq!(bus.read32(symbols["main.result"]).unwrap(), 0x55667cae);
+            assert_eq!(bus.read32(symbols["main.Result"]).unwrap(), 0x55667cae);
             assert_eq!(bus.read32(symbols["main.trace"]).unwrap(), 1234);
             run.steps = step;
             return run;
@@ -306,16 +306,16 @@ fn discarded_call_results_preserve_abi_debug_and_stack() {
 fn discarded_call_results_reject_opaque_calls_and_addressable_frames() {
     for source in [
         SOURCE.replace("a+trace,b+20,((w>>32) as u32)+c,", "a+trace,b+20,mark(c),"),
-        SOURCE.replace("    result=a+b+d+e", "    var p=&a\n    result=*p+b+d+e"),
+        SOURCE.replace("    Result=a+b+d+e", "    var p=&a\n    Result=*p+b+d+e"),
         SOURCE.replace(
-            "    result=a+b+d+e",
-            "    var p=many\n    p(1,2,3,4,0)\n    result=a+b+d+e",
+            "    Result=a+b+d+e",
+            "    var p=many\n    p(1,2,3,4,0)\n    Result=a+b+d+e",
         ),
         SOURCE
             .replace("var a,b,_,d,e", "var a,b,c,d,e")
-            .replace("result=a+b+d+e", "result=a+b+c+d+e"),
+            .replace("Result=a+b+d+e", "Result=a+b+c+d+e"),
         SOURCE.replace(
-            "var a,b,_,d,e=many(mark(1),mark(2),mark(3),mark(4),0x1122334455667788)\n    result=a+b+d+e",
+            "var a,b,_,d,e=many(mark(1),mark(2),mark(3),mark(4),0x1122334455667788)\n    Result=a+b+d+e",
             "many(mark(1),mark(2),mark(3),mark(4),0x1122334455667788)",
         ),
     ] {
@@ -325,8 +325,8 @@ fn discarded_call_results_reject_opaque_calls_and_addressable_frames() {
     let fixture = Fixture::new(
         r#"package main
 import "test/shared"
-var result: u32
-func main() { var _,a,_,_,_=shared.Many(); result=a }
+var Result: u32
+func main() { var _,a,_,_,_=shared.Many(); Result=a }
 "#,
     );
     std::fs::create_dir(fixture.0.join("shared")).unwrap();
@@ -355,17 +355,17 @@ fn discarded_call_results_keep_narrow_loads_and_float_bits() {
     let fixture = Fixture::new(
         r#"package main
 type Count u32
-var byte: u8
-var narrow: i16
-var bits: f32
-var count: Count
+var Byte: u8
+var Narrow: i16
+var Bits: f32
+var CountResult: Count
 func many()->(bool,u8,i16,f32,Count) { return true,171,-4660,1.25,99 as Count }
 func main() {
     var _,a,b,c,d=many()
-    byte=a
-    narrow=b
-    bits=c
-    count=d
+    Byte=a
+    Narrow=b
+    Bits=c
+    CountResult=d
 }
 "#,
     );
@@ -422,10 +422,10 @@ func main() {
             }
             cpu.step(&mut bus).unwrap();
             if bus.read32(EXIT).unwrap() == 0 {
-                assert_eq!(bus.read8(results["main.byte"]).unwrap(), 171);
-                assert_eq!(bus.read16(results["main.narrow"]).unwrap(), 0xedcc);
-                assert_eq!(bus.read32(results["main.bits"]).unwrap(), 0x3fa00000);
-                assert_eq!(bus.read32(results["main.count"]).unwrap(), 99);
+                assert_eq!(bus.read8(results["main.Byte"]).unwrap(), 171);
+                assert_eq!(bus.read16(results["main.Narrow"]).unwrap(), 0xedcc);
+                assert_eq!(bus.read32(results["main.Bits"]).unwrap(), 0x3fa00000);
+                assert_eq!(bus.read32(results["main.CountResult"]).unwrap(), 99);
                 assert_eq!(reads, [(0, 1), (1, 1), (2, 2), (4, 4), (8, 4)]);
                 steps.push(step);
                 break;

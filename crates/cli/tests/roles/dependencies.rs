@@ -30,7 +30,7 @@ fn control(f: &ProjectFixture) {
     f.put("child/ond.toml", "[project]\nname=\"child\"\n");
     f.put(
         "child/lib.ond",
-        "package child\nfunc Value(x:i32)->i32{return 10}\n",
+        "package child\nfunc Value(_:i32)->i32{return 10}\n",
     );
     accept(f, &[]);
     f.reset();
@@ -177,7 +177,7 @@ fn role_08_09_final_bool_and_edge_input_matrix() {
             f.put("child/ond.toml", "[project]\nname=\"child\"\n");
             f.put(
                 "child/lib.ond",
-                "package child\nfunc Value(x:i32)->i32{return 10}\n",
+                "package child\nfunc Value(_:i32)->i32{return 10}\n",
             );
         }
         if accepts {

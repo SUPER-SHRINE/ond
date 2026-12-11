@@ -479,9 +479,9 @@ const HASH01_PACKAGE_EMPTY: (usize, &str) = (
     543,
     "ddfcf119b113d3cc1b4ac5f20ba4de66d45122bef8186eb95de8e892163951a9",
 );
-const HASH01_PACKAGE_UNUSED_BODY: (usize, &str) = (
+const HASH01_PACKAGE_PRIVATE_BODY: (usize, &str) = (
     716,
-    "11d9f58acaba3afe4ded57b6869695f0ccf88d7a14da741c0913fe9c9d8c350e",
+    "b12115fecf594901694f53789828c0af0ea6c032f315dff006b1a9eeee214550",
 );
 
 fn hash_package(label: &str, source: &str, (length, expected): (usize, &str)) {
@@ -511,11 +511,11 @@ fn hash01_package_empty() {
     );
 }
 #[test]
-fn hash01_package_unused_body() {
+fn hash01_package_private_body() {
     hash_package(
-        "HASH-01.package-unused-body",
-        "package main\nfunc add(x:i32)->i32{return x+1}\nfunc main(){}\n",
-        HASH01_PACKAGE_UNUSED_BODY,
+        "HASH-01.package-private-body",
+        "package main\nfunc add(x:i32)->i32{return x+1}\nfunc main(){_ = add }\n",
+        HASH01_PACKAGE_PRIVATE_BODY,
     );
 }
 
@@ -676,9 +676,9 @@ package main
 type Callback func(...u32)
 type Reader interface { Read(...u32) }
 type Box struct {}
-func (b:Box) Read(xs:...u32) {}
-func Variadic(xs:...u32) {}
-func Fixed(xs:[]u32) {}
+func (b:Box) Read(_:...u32) {}
+func Variadic(_:...u32) {}
+func Fixed(_:[]u32) {}
 func main() {}
 "#,
     )
@@ -853,7 +853,7 @@ fn abi_v4_spec_wire_and_hash_vectors() {
 fn check_wide_hash_vectors(cases: &str) {
     let cases = cases.replace("\r\n", "\n");
     let mut blocks = cases.split("```json\n").skip(1);
-    for (length, digest) in [HASH01_PACKAGE_EMPTY, HASH01_PACKAGE_UNUSED_BODY] {
+    for (length, digest) in [HASH01_PACKAGE_EMPTY, HASH01_PACKAGE_PRIVATE_BODY] {
         let block = blocks.next().unwrap();
         let json = block.lines().next().unwrap().as_bytes();
         assert_eq!(json.len(), length);

@@ -144,7 +144,7 @@ fn role_07_configuration_raw_source_and_failure_cache_invalidate() {
 }
 #[test]
 fn role_02_generation_and_role_06_original_positions() {
-    let source = "package main\nvar Result:i32\nrole Debug, Development {\n    func cheat()->i32{return 99}\n    const Payload=[3]u8{17,23,31}\n    var CheatData:i32=44\n}\nfunc probe()->i32 {\n    role Debug, Development {\n        role Debug {\n            return cheat()\n        }\n        role Development {\n            return 2\n        }\n    }\n    role Release {\n        return 3\n    }\n    return 0\n}\nfunc main(){Result=probe()}\n";
+    let source = "package main\nvar Result:i32\nrole Debug, Development {\n    func cheat()->i32{return 99}\n    const Payload=[3]u8{17,23,31}\n    var CheatData:i32=44\n}\nfunc probe()->i32 {\n    role Debug, Development {\n        role Debug {\n            return cheat()\n        }\n        role Development {\n            _ = cheat(); return 2\n        }\n    }\n    role Release {\n        return 3\n    }\n    return 0\n}\nfunc main(){Result=probe()}\n";
     for (selected, line, hidden) in [
         ("", 20, vec![4, 11, 14, 18]),
         ("Debug", 11, vec![14, 18]),

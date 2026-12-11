@@ -291,7 +291,8 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 <!-- ond-spec-id: type-system/interfaces -->
 
 interface型は1個以上のmethod要件を持つ。\
-各method要件のkeyはmethod名と、名前が非公開の場合はその宣言の論理package pathで構成する。\
+各method要件には先頭がASCII大文字のmethod名を指定し、名前をkeyとする。\
+この条件を満たさないmethod要件には、名前の位置を主位置とするcompile errorを返す。\
 signatureはreceiverを含まないparameter型の列、戻り値型の列、可変長parameterの有無で構成し、同一性は[型同一性](#型同一性)に従う。\
 呼出し側から選択できるmethod要件には[methodの可視性](#method)を適用する。
 
@@ -317,7 +318,7 @@ defined typeまたはstruct型 `T` の値のmethod集合ではvalue receiver、m
 無名struct型では埋め込みfieldを経由するmethodが候補となる。\
 埋め込みstructを辿る場合は、外側の型が値かmanaged referenceかに応じてこの候補条件を埋め込み先にも適用する。\
 各keyについて[member選択](#member選択)を適用し、一意の最浅経路がmethodを指す場合にそのmethodを集合へ入れる。\
-非公開memberの照合は当該keyの宣言packageから行い、公開memberの照合には各packageから共通に見えるmemberを用いる。\
+interfaceのmethod要件との照合には各packageから共通に見える公開memberを用いる。\
 値をaddressableにできるかどうかは、この集合に影響しない。
 
 ### Interfaceへの変換

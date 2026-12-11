@@ -16,6 +16,9 @@ mod identity;
 mod identity_tests;
 mod operators;
 mod types;
+mod usage;
+#[cfg(test)]
+mod usage_tests;
 mod validation;
 use body::{BodyLowerer, lower_typed_body};
 use control_flow::{block_can_complete_normally, return_diagnostics};
@@ -426,6 +429,7 @@ fn lower_context_with_generation(
                             source_package.id,
                             &signature,
                             &decl.body,
+                            true,
                             &type_universe,
                             &mut types,
                             &loaded.sources,
@@ -543,6 +547,7 @@ fn lower_context_with_generation(
                                 source_package.id,
                                 &signature,
                                 &decl.body,
+                                true,
                                 &type_universe,
                                 &mut types,
                                 &loaded.sources,
@@ -607,6 +612,7 @@ fn lower_context_with_generation(
                                 source_package.id,
                                 &signature,
                                 &decl.body,
+                                false,
                                 &type_universe,
                                 &mut types,
                                 &loaded.sources,
@@ -678,6 +684,12 @@ fn lower_context_with_generation(
     aggregate_layout::validate(&mut types, &mut diagnostics);
 
     validation::validate_project(loaded, ast, selected, &packages, &symbols, &mut diagnostics);
+
+    if diagnostics.is_empty() {
+        for ((source, package), lowered) in ast.packages.iter().zip(&type_universe).zip(&packages) {
+            usage::validate(source, package, lowered, &types, selected, &mut diagnostics);
+        }
+    }
 
     if diagnostics.is_empty() {
         for package in &mut packages {
