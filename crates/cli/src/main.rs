@@ -1,4 +1,5 @@
 mod args;
+mod format;
 mod init;
 mod json;
 mod publish;
@@ -89,6 +90,7 @@ fn execute(command: args::Command) -> Result<(), Vec<String>> {
             Ok(())
         }
         args::Command::Init => init::run(),
+        args::Command::Format(path) => format::run(&path),
     }
 }
 fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), Vec<String>> {

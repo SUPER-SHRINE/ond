@@ -22,12 +22,19 @@ pub(crate) fn role_regions(
     configuration: Option<&RoleConfiguration>,
 ) -> Result<Vec<RoleRegion>, Diagnostics> {
     let tokens = tokenize(file, text)?;
+    role_regions_for_tokens(&tokens, configuration)
+}
+
+pub(super) fn role_regions_for_tokens(
+    tokens: &[Token],
+    configuration: Option<&RoleConfiguration>,
+) -> Result<Vec<RoleRegion>, Diagnostics> {
     let mut regions = Vec::new();
     let mut stack: Vec<Option<BTreeSet<String>>> = Vec::new();
     let mut cursor = 0;
     while cursor < tokens.len() {
         let token = &tokens[cursor];
-        if is_role_start(&tokens, cursor) {
+        if is_role_start(tokens, cursor) {
             let Some(configuration) = configuration else {
                 return Err(Diagnostics::from_single(Diagnostic::error(
                     token.span,
@@ -77,7 +84,7 @@ pub(crate) fn role_regions(
                 .intersection(&names)
                 .cloned()
                 .collect::<BTreeSet<_>>();
-            let close = matching_brace(&tokens, cursor)?;
+            let close = matching_brace(tokens, cursor)?;
             regions.push(RoleRegion {
                 start: tokens[cursor].span.start,
                 end: tokens[close].span.end,
@@ -127,7 +134,7 @@ fn matching_brace(tokens: &[Token], start: usize) -> Result<usize, Diagnostics> 
     )))
 }
 
-fn is_role_start(tokens: &[Token], cursor: usize) -> bool {
+pub(super) fn is_role_start(tokens: &[Token], cursor: usize) -> bool {
     tokens[cursor].kind == TokenKind::Identifier
         && tokens[cursor].text == "role"
         && tokens.get(cursor + 1).is_some_and(|token| {
@@ -203,12 +210,14 @@ impl Parser {
         while !(self.at(TokenKind::Eof) || nested && self.at(TokenKind::RBrace)) {
             if self.role_start() {
                 self.role_header()?;
+                self.mark(Mark::Block);
                 self.expect(TokenKind::LBrace, "`{`")?;
                 self.source_items(imports, decls, true)?;
                 self.expect(TokenKind::RBrace, "`}`")?;
             } else if self.at(TokenKind::Import) {
                 let start = self.bump().span;
                 if self.at(TokenKind::LParen) {
+                    self.mark(Mark::DeclarationGroup(TokenKind::Import));
                     self.bump();
                     if self.at(TokenKind::RParen) {
                         return Err(self.error_here("expected import specification"));

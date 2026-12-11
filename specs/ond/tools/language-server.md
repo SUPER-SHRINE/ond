@@ -32,3 +32,13 @@ commandの解釈失敗、`inspect-project`のproject読込失敗、stdio server�
 stdio serverはproject解析の診断を通知した後もmessage受付を継続する。\
 requestの処理失敗はerror応答、notificationの処理失敗は標準エラー出力へ報告し、報告後はmessage受付を継続する。\
 stdio serverはmessage境界で標準入力がEOFになった場合に正常終了する。
+
+## Document formatting
+<!-- ond-spec-id: tools/language-server/document-formatting -->
+
+初期化応答の`documentFormattingProvider`を`true`とする。\
+`textDocument/formatting`は開いている対象documentの現在のbufferに[ソース整形規則](../build/commands.md#ソース整形規則)を適用する。\
+書式はこの規則で固定し、requestの整形optionに依存しない。
+
+整形により内容が変わる場合は、UTF-16位置でdocument全体を指定する一つの`TextEdit`を返す。\
+内容が一致する場合は空の配列、対象bufferが開かれていない場合または構文errorの場合は`null`を返す。

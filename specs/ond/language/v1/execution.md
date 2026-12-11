@@ -39,11 +39,11 @@ bounds checkの失敗は追加のstack frameやheap allocationに依存しない
 - 実行projectの`main` packageはparameterと戻り値を持たない`func main()`をちょうど1個宣言する
 - `main` の return は正常終了 code `0` とする
 
-package内のsource fileをファイル名の辞書順で巡回し、各fileのimportをsource記述順に深さ優先で訪問する。\
-各packageは一度だけ初期化し、依存先の初期化を先に完了する。\
-package内のglobal initializerはsource file順、各fileの宣言順に適用する。\
-rootから到達するpackageのinitializerを実行する。\
-全globalのzero初期化を完了した後、この順序でinitializerを適用し、最後に`main.main`を呼び出す。
+全globalをzero初期化した後、rootから到達する各packageを一度ずつ初期化する。\
+各packageの初期化を始める前に、依存先の初期化をすべて完了する。\
+この依存条件を満たすpackage間の順序は実装が選ぶ。\
+package内のglobal initializerはファイル名の辞書順、各fileの宣言順に適用する。\
+すべての初期化が完了した後、`main.main`を呼び出す。
 
 Kagura targetのruntime entryと正常終了後の制御経路は[Ond for Kagura Machine Profile v1](../../targets/kagura-v1/machine.md)に従う。
 

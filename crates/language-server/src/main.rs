@@ -18,8 +18,8 @@ use std::process::ExitCode;
 
 use protocol::{
     CompletionParams, DefinitionParams, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentSymbolParams, HoverParams,
-    PrepareRenameParams, ReferenceParams, RenameParams, SemanticTokensParams, deserialize_params,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, HoverParams, PrepareRenameParams,
+    ReferenceParams, RenameParams, SemanticTokensParams, TextDocumentParams, deserialize_params,
     read_message, write_json,
 };
 use serde_json::{Value, json};
@@ -156,7 +156,7 @@ fn run_transport(
                     state.watched_files_changed(&mut writer)
                 }
                 Some("textDocument/documentSymbol") => {
-                    let params: DocumentSymbolParams = deserialize_params(message.get("params"))?;
+                    let params: TextDocumentParams = deserialize_params(message.get("params"))?;
                     let symbols = state.document_symbols(&params.text_document.uri)?;
                     write_json(
                         &mut writer,
@@ -165,6 +165,14 @@ fn run_transport(
                             "id": id,
                             "result": symbols
                         }),
+                    )
+                }
+                Some("textDocument/formatting") => {
+                    let params: TextDocumentParams = deserialize_params(message.get("params"))?;
+                    let edits = state.format_document(&params.text_document.uri)?;
+                    write_json(
+                        &mut writer,
+                        &json!({"jsonrpc": "2.0", "id": id, "result": edits}),
                     )
                 }
                 Some("textDocument/hover") => {
@@ -337,6 +345,7 @@ fn initialize_response(id: Option<Value>) -> Value {
             "capabilities": {
                 "textDocumentSync": 1,
                 "documentSymbolProvider": true,
+                "documentFormattingProvider": true,
                 "hoverProvider": true,
                 "definitionProvider": true,
                 "referencesProvider": true,
@@ -419,6 +428,56 @@ mod tests {
         assert_eq!(
             response["result"]["capabilities"]["renameProvider"]["prepareProvider"],
             true
+        );
+        assert_eq!(
+            response["result"]["capabilities"]["documentFormattingProvider"],
+            true
+        );
+    }
+
+    #[test]
+    fn formatting_returns_one_utf16_buffer_edit_and_accepts_unresolved_names() {
+        let mut state = ServerState::default();
+        let path = std::env::temp_dir().join("ond-format-buffer.ond");
+        let uri = super::util::uri_from_path(&path).unwrap();
+        let source = "package main\r\nfunc main(){unresolved(\r\"😀\")}";
+        state
+            .open_document(uri.clone(), source.into(), &mut Vec::new())
+            .unwrap();
+        let message = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "textDocument/formatting",
+            "params": {"textDocument": {"uri": uri}, "options": {"tabSize": 8, "insertSpaces": false}}
+        });
+        let body = serde_json::to_vec(&message).unwrap();
+        let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+        input.extend(body);
+        let mut reply = Vec::new();
+        run_transport(&mut Cursor::new(input), &mut reply, &mut state).unwrap();
+        let response = super::read_message(&mut Cursor::new(reply))
+            .unwrap()
+            .unwrap();
+        let formatted = "package main\nfunc main() {\n    unresolved(\"😀\")\n}\n";
+        assert_eq!(
+            response["result"],
+            json!([{
+                "range": {"start": {"line": 0, "character": 0}, "end": {
+                    "line": 2, "character": "\"😀\")}".encode_utf16().count()
+                }},
+                "newText": formatted,
+            }])
+        );
+        state
+            .open_document(uri.clone(), formatted.into(), &mut Vec::new())
+            .unwrap();
+        assert_eq!(state.format_document(&uri).unwrap(), json!([]));
+        state
+            .open_document(uri.clone(), "package main\nfunc f(".into(), &mut Vec::new())
+            .unwrap();
+        assert_eq!(
+            state.format_document(&uri).unwrap(),
+            serde_json::Value::Null
         );
     }
 

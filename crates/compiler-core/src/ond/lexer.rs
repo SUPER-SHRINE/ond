@@ -4,6 +4,7 @@ struct Lexer<'a> {
     chars: Peekable<std::str::CharIndices<'a>>,
     tokens: Vec<Token>,
     diagnostics: Diagnostics,
+    comments: Option<Vec<Span>>,
 }
 
 impl<'a> Lexer<'a> {
@@ -14,6 +15,7 @@ impl<'a> Lexer<'a> {
             chars: text.char_indices().peekable(),
             tokens: Vec::new(),
             diagnostics: Diagnostics::new(),
+            comments: None,
         }
     }
 
@@ -35,9 +37,11 @@ impl<'a> Lexer<'a> {
                 '\n' => self.maybe_insert_semi(index),
                 '/' if self.consume('/') => {
                     self.skip_line_comment();
+                    self.record_comment(index);
                 }
                 '/' if self.consume('*') => {
                     let newline = self.skip_block_comment(index);
+                    self.record_comment(index);
                     if newline {
                         self.maybe_insert_semi(index);
                     }
@@ -140,6 +144,18 @@ impl<'a> Lexer<'a> {
 
     fn bump(&mut self) -> Option<(usize, char)> {
         self.chars.next()
+    }
+
+    fn record_comment(&mut self, start: usize) {
+        if let Some(comments) = &mut self.comments {
+            let end = self.chars.peek().map_or(self.text.len(), |&(end, _)| end);
+            let end = if self.text[start..end].starts_with("//") {
+                end - usize::from(self.text[..end].ends_with('\r'))
+            } else {
+                end
+            };
+            comments.push(Span::new(self.file_id, start, end));
+        }
     }
 
     fn consume(&mut self, expected: char) -> bool {
