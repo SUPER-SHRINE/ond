@@ -2,6 +2,25 @@
 
 このファイルには、Ondの利用者に影響する主な変更を記録する。
 
+## 0.6.0
+
+### Added
+
+- `raw *T`と`unsafe`、managed reference、slice、string、struct embedding、interface合成、lambda、variadic parameter、`switch`を追加
+- `ond fmt`とLanguage Serverの整形、escape配置のhover表示を追加
+
+### Changed
+
+- Kagura向けABIを`ond-kagura-v4`、artifact contractをrevision `14`、ONDX ABI識別子を`4`に更新。旧成果物と実行fileは再ビルドが必要
+- Genericsを削除し、型変換と成果物の型情報を整理
+- 未使用の宣言とimportをcompile errorに変更
+
+### Fixed
+
+- LSPの`if`条件補完を修正
+- 型変換診断のLSP／compiler間の同等性を回帰テストに追加（動作変更なし）
+
+
 ## 0.5.0
 
 ### Added
