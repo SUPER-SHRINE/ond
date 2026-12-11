@@ -8,6 +8,7 @@ mod graph;
 mod input;
 mod requests;
 pub mod settings;
+pub use ond_compiler::mir_backend::{LocalPlacement, local_placements};
 pub use requests::{CompileRequest, CompileResult, LinkRequest, LinkResult};
 mod link;
 pub use cache::atomic_write as write_artifact;

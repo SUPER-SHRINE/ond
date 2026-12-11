@@ -4,7 +4,10 @@ use serde_json::{Value, json};
 
 use crate::completion::{completion_type_name, project_value_type_for_name};
 use crate::hover_reference::resolve_field_reference;
-use crate::hover_reference::{ResolvedTarget, resolve_local_value_reference, resolve_reference};
+use crate::hover_reference::{
+    ResolvedTarget, resolve_local_binding_declaration, resolve_local_value_reference,
+    resolve_reference,
+};
 use crate::protocol::{Position, lsp_offset};
 use crate::semantic_tokens::builtin_call_at;
 
@@ -28,6 +31,19 @@ pub fn hover_for_project(
     sources: &SourceDb,
     position: &Position,
 ) -> Option<Value> {
+    hover_for_project_with_placements(project, package, file, sources, position, None)
+}
+
+pub fn hover_for_project_with_placements(
+    project: &ast::Project,
+    package: &ast::Package,
+    file: &ast::File,
+    sources: &SourceDb,
+    position: &Position,
+    placements: Option<
+        &std::collections::BTreeMap<(std::path::PathBuf, usize), ond_cli::LocalPlacement>,
+    >,
+) -> Option<Value> {
     let source = sources.file(file.file_id);
     let offset = lsp_offset(source.text(), position).ok()?;
     if let Some(target) = find_target(file, source, offset) {
@@ -42,7 +58,19 @@ pub fn hover_for_project(
         ) {
             return Some(hover);
         }
-        return Some(render_hover(&target, source, target.name_span(), source));
+        let mut hover = render_hover(&target, source, target.name_span(), source);
+        if let Some(placements) = placements
+            && matches!(target.kind, TargetKind::Var)
+            && !target.signature.starts_with("var ")
+        {
+            append_placement(
+                &mut hover,
+                placements
+                    .get(&(source.path().to_path_buf(), target.name_start))
+                    .copied(),
+            );
+        }
+        return Some(hover);
     }
 
     if let Some(reference) = resolve_local_value_reference(file, offset) {
@@ -50,12 +78,15 @@ pub fn hover_for_project(
             project_value_type_for_name(project, package, file, &reference.name, offset)
         });
         if let Some(ty) = ty {
-            return Some(render_value_hover(
-                &reference.name,
-                &ty,
-                reference.reference,
-                source,
-            ));
+            let mut hover = render_value_hover(&reference.name, &ty, reference.reference, source);
+            if let Some(placements) = placements {
+                let placement =
+                    resolve_local_binding_declaration(file, offset).and_then(|declaration| {
+                        placements.get(&(source.path().to_path_buf(), declaration.start))
+                    });
+                append_placement(&mut hover, placement.copied());
+            }
+            return Some(hover);
         }
     }
 
@@ -204,6 +235,23 @@ fn render_value_hover(name: &str, ty: &ast::Type, range: Span, source: &SourceFi
             "end": lsp_position(source, range.end)
         }
     })
+}
+
+fn append_placement(hover: &mut Value, placement: Option<ond_cli::LocalPlacement>) {
+    let label = match placement {
+        Some(ond_cli::LocalPlacement::Stack) => "stack",
+        Some(ond_cli::LocalPlacement::GcHeap) => "GC heap",
+        None => "ー",
+    };
+    if let Some(contents) = hover.get_mut("contents") {
+        let value = contents
+            .get("value")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(value) = value {
+            contents["value"] = format!("{value}\n\nエスケープ解析: {label}").into();
+        }
+    }
 }
 
 fn render_builtin_hover(
