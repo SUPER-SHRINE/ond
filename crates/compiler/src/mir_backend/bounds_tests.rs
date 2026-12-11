@@ -144,7 +144,7 @@ func backedge_writes(i: u32, other: u32) -> u32 {
     }
     return n
 }
-func main() {}"#,
+func main() {_ = projects; _ = joins; _ = false_edge; _ = missing_path; _ = first_unproven; _ = backedge_writes }"#,
     );
     let p = fixture.core();
     for (name, want) in [
@@ -175,12 +175,12 @@ func raw(i: u32, p: *u32) -> u32 { var a: [2]u32; if i < 2 { *p = 2; return a[i]
 func raw_read(i: u32, p: *u32) -> u32 { var a: [2]u32; if i < 2 { _ = *p; return a[i] }; return 0 }
 func callable(i: u32) -> u32 { var a: [2]u32; if i < 2 { call(); return a[i] }; return 0 }
 func helper(i: u32, divisor: u32) -> u32 { var a: [2]u32; if i < 2 { var n = i / divisor; return n + a[i] }; return 0 }
-func assembly(i: u32) -> u32 { var a: [2]u32; if i < 2 { asm () { ADD r1, r0, r0, 0 }; return a[i] }; return 0 }
+func assembly(i: u32) -> u32 { var a: [2]u32; if i < 2 { unsafe { asm () { ADD r1, r0, r0, 0 } }; return a[i] }; return 0 }
 func wrapped(i: u32) -> u32 { var a: [2]u32; if i < 2 { return a[i + 4294967295] }; return 0 }
 func mismatch(i: u32) -> u32 { var a: [2]u32; if i < 3 { return a[i] }; return 0 }
 func zero(i: u32) -> u32 { var a: [0]u32; if i < 0 { return a[i] }; return 0 }
 func signed(i: i32) -> u32 { var a: [2]u32; if i < 2 { return a[i] }; return 0 }
-func main() {}"#,
+func main() { reload(0); alias(0); raw(0, nil); raw_read(0, nil); callable(0); helper(0, 1); assembly(0); wrapped(0); mismatch(0); zero(0); signed(0) }"#,
     );
     let p = fixture.core();
     for f in &p.packages[0].functions {
@@ -197,7 +197,7 @@ fn range_bounds_requires_fresh_comparison_and_does_not_guess_block_arguments() {
         r#"package main
 func stale(i: u32) -> u32 { var a: [2]u32; if i < 2 { i = 2; return a[i] }; return 0 }
 func carried(i: u32) -> u32 { var a: [2]u32; if i < 2 { return a[i] }; return 0 }
-func main() {}"#,
+func main() {_ = stale; _ = carried }"#,
     );
     let p = fixture.core();
     let stale = p.packages[0]

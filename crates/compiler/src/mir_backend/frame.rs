@@ -8,6 +8,7 @@ pub(super) struct CallFrame {
 pub(super) struct Frame {
     pub size: u32,
     locals: Vec<Option<u32>>,
+    pub promoted: std::collections::BTreeSet<mir::LocalId>,
     pub values: Vec<u32>,
     pub edges: Vec<u32>,
     pub ra: u32,
@@ -27,15 +28,21 @@ impl Frame {
         types: &mir::TypeTable,
         abi: &layout::AbiPlan,
         private_copies: &private_array_copy::Plan,
+        noescape: &gc::escape::NoEscape,
     ) -> Result<Self, Diagnostic> {
+        let promoted = gc::promoted(types, f, noescape);
         let mut cursor = 0;
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
             if matches!(i.kind, mir::InstructionKind::InlineAssembly { .. }) {
                 // asm中にcallはないのでoutgoing領域をstagingとして共用する。
                 cursor = cursor.max(128);
             }
-            if let mir::InstructionKind::Call { signature, .. } = &i.kind {
-                cursor = cursor.max(layout::abi(types, signature, i.span)?.stack_bytes);
+            if let mir::InstructionKind::Call {
+                callee, signature, ..
+            } = &i.kind
+            {
+                cursor =
+                    cursor.max(layout::call_abi(types, callee, signature, i.span)?.stack_bytes);
             }
         }
         fn reserve(c: &mut u32, size: u32, span: Span) -> Result<u32, Diagnostic> {
@@ -59,6 +66,8 @@ impl Frame {
             .map(|l| {
                 if private_copies.eliminated_locals.contains(&l.id) {
                     Ok(None)
+                } else if promoted.contains(&l.id) {
+                    slot(mir::TypeId::U32, l.span).map(Some)
                 } else {
                     slot(l.ty, l.span).map(Some)
                 }
@@ -74,7 +83,6 @@ impl Frame {
             .iter()
             .map(|v| slot(v.ty, v.span))
             .collect::<Result<Vec<_>, _>>()?;
-        // Raw address induction also uses the word padded up to the saved RA.
         let mut scratch_size = 1;
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
             if let mir::InstructionKind::AggregateCopy { source, .. } = &i.kind
@@ -90,8 +98,11 @@ impl Frame {
             .collect::<Result<Vec<_>, _>>()?;
         let mut calls = BTreeMap::new();
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
-            if let mir::InstructionKind::Call { signature, .. } = &i.kind {
-                let a = layout::abi(types, signature, i.span)?;
+            if let mir::InstructionKind::Call {
+                callee, signature, ..
+            } = &i.kind
+            {
+                let a = layout::call_abi(types, callee, signature, i.span)?;
                 let mut arguments = vec![];
                 for ty in &signature.parameters {
                     arguments.push(if layout::aggregate(types, *ty) {
@@ -108,7 +119,7 @@ impl Frame {
                 calls.insert(i.id, CallFrame { arguments, returns });
             }
         }
-        let size = layout::align(cursor, 8, f.span)?;
+        let size = layout::align(cursor, 4, f.span)?;
         if size.checked_add(abi.stack_bytes).is_none() {
             return Err(error(
                 f.span,
@@ -118,6 +129,7 @@ impl Frame {
         Ok(Self {
             size,
             locals,
+            promoted,
             values,
             edges,
             ra,

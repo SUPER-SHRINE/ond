@@ -38,12 +38,11 @@ pub enum Helper {
     URem,
     IDiv,
     IRem,
-    Alloc,
-    Free,
-    New,
+    GcAlloc,
+    SliceCopy,
 }
 impl Helper {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 31] = [
         Self::F32Add,
         Self::F32Sub,
         Self::F32Mul,
@@ -73,9 +72,8 @@ impl Helper {
         Self::URem,
         Self::IDiv,
         Self::IRem,
-        Self::Alloc,
-        Self::Free,
-        Self::New,
+        Self::GcAlloc,
+        Self::SliceCopy,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -108,9 +106,8 @@ impl Helper {
             Self::URem => "__ond_urem",
             Self::IDiv => "__ond_idiv",
             Self::IRem => "__ond_irem",
-            Self::Alloc => "__ond_alloc",
-            Self::Free => "__ond_free",
-            Self::New => "__ond_new",
+            Self::GcAlloc => "__ond_gc_alloc",
+            Self::SliceCopy => "__ond_slice_copy",
         }
     }
     /// Reserved linker symbol, not an Ond source-language name.
@@ -130,32 +127,37 @@ impl Helper {
                     _ => unreachable!(),
                 };
                 return mir::FunctionType {
+                    variadic: false,
                     parameters,
                     returns: vec![T::U64],
                 };
             }
             Self::Mul64 | Self::UDiv64 | Self::URem64 | Self::IDiv64 | Self::IRem64 => {
                 return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::U64; 2],
                     returns: vec![T::U64],
                 };
             }
             Self::IDiv | Self::IRem => {
                 return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::I32; 2],
                     returns: vec![T::U32],
                 };
             }
-            Self::Alloc | Self::New => {
+            Self::SliceCopy => {
                 return mir::FunctionType {
-                    parameters: vec![T::U32; 4],
-                    returns: vec![T::U32],
-                };
-            }
-            Self::Free => {
-                return mir::FunctionType {
+                    variadic: false,
                     parameters: vec![T::U32; 3],
                     returns: vec![],
+                };
+            }
+            Self::GcAlloc => {
+                return mir::FunctionType {
+                    variadic: false,
+                    parameters: vec![T::U32; 6],
+                    returns: vec![T::U32],
                 };
             }
             _ => {}
@@ -165,6 +167,7 @@ impl Helper {
             Self::F32FromU32 | Self::F32FromI32 | Self::F32ToU32 | Self::F32ToI32 | Self::F32Neg
         );
         mir::FunctionType {
+            variadic: false,
             parameters: if self == Self::F32FromI32 {
                 vec![T::I32]
             } else {
@@ -193,21 +196,24 @@ fn objects_with_debug(helpers: &[Helper]) -> Result<CodegenOutput, FrontendError
             debug: vec![],
         });
     }
-    let mut project = library::load(concat!(
-        include_str!("../runtime_support.ond"),
-        "\n",
-        include_str!("runtime/integer.ond"),
-        "\n",
-        include_str!("runtime/wide_integer.ond"),
-        "\n",
-        include_str!("runtime/wide_float.ond"),
-        "\n",
-        include_str!("runtime/fixed.ond"),
-        "\n",
-        include_str!("runtime/conversion.ond"),
-        "\n",
-        include_str!("runtime/heap.ond")
-    ))?;
+    let mut project = library::load(
+        concat!(
+            include_str!("../runtime_support.ond"),
+            "\n",
+            include_str!("runtime/integer.ond"),
+            "\n",
+            include_str!("runtime/wide_integer.ond"),
+            "\n",
+            include_str!("runtime/wide_float.ond"),
+            "\n",
+            include_str!("runtime/fixed.ond"),
+            "\n",
+            include_str!("runtime/conversion.ond"),
+            "\n",
+            include_str!("runtime/heap.ond")
+        ),
+        Helper::ALL.map(Helper::name),
+    )?;
     for h in helpers {
         let name = format!("runtime.{}", h.name());
         let f = project.packages[0]
@@ -216,6 +222,7 @@ fn objects_with_debug(helpers: &[Helper]) -> Result<CodegenOutput, FrontendError
             .find(|f| f.name == name)
             .ok_or_else(|| failure(format!("missing entry {name}")))?;
         let signature = mir::FunctionType {
+            variadic: false,
             parameters: f
                 .parameters
                 .iter()

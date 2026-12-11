@@ -2,7 +2,7 @@ use crate::{memory_test_vm, test_support};
 
 #[test]
 fn builtin_compound_index_captures_a_pointer_call_once() {
-    let compilation = test_support::compile("package main\nvar A:u32\nvar Trace:u32\nfunc base()->*u32{Trace=Trace*10+1;return &A}\nfunc index()->u32{Trace=Trace*10+2;return 0}\nfunc rhs()->u32{Trace=Trace*10+3;return 3}\nfunc observe()->(u32,u32){A=7;Trace=0;base()[index()]+=rhs();return A,Trace}\nfunc main(){}\n", None).unwrap();
+    let compilation = test_support::compile("package main\nvar A:[1]u32\nvar Trace:u32\nfunc base()->*[1]u32{Trace=Trace*10+1;return &A}\nfunc index()->u32{Trace=Trace*10+2;return 0}\nfunc rhs()->u32{Trace=Trace*10+3;return 3}\nfunc observe()->(u32,u32){A[0]=7;Trace=0;base()[index()]+=rhs();return A[0],Trace}\nfunc main(){_ = observe }\n", None).unwrap();
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [10, 123]
@@ -11,7 +11,7 @@ fn builtin_compound_index_captures_a_pointer_call_once() {
 
 #[test]
 fn builtin_compound_index_freezes_the_pointer_before_index_effects() {
-    let compilation = test_support::compile("package main\nvar A:u32\nvar B:u32\nvar P:*u32\nfunc index()->u32{P=&B;return 0}\nfunc observe()->(u32,u32){A=7;B=20;P=&A;P[index()]+=3;return A,B}\nfunc main(){}\n", None).unwrap();
+    let compilation = test_support::compile("package main\nvar A:[1]u32\nvar B:[1]u32\nvar P:*[1]u32\nfunc index()->u32{P=&B;return 0}\nfunc observe()->(u32,u32){A[0]=7;B[0]=20;P=&A;P[index()]+=3;return A[0],B[0]}\nfunc main(){_ = observe }\n", None).unwrap();
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [10, 20]
@@ -35,7 +35,7 @@ func observe() -> u32 {
     pointer += change(&value)
     return pointer.value
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -64,7 +64,7 @@ func observe() -> (u32, u32) {
     (&pointer)[0] += redirect(&pointer, &b)
     return a.values[0], b.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -93,7 +93,7 @@ func observe() -> (u32, u32) {
     (&pointer)[redirect(&pointer, &b)] += 1
     return a.values[0], b.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -123,7 +123,7 @@ func observe() -> u32 {
     buffer[0] += change(&buffer.values[0])
     return buffer.values[0].value
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -158,7 +158,7 @@ func observe() -> (i32, u32) {
     return value.value, len(value)
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -188,7 +188,7 @@ func observe() -> u32 {
     return *buffer[1]
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -235,7 +235,7 @@ func observe() -> u32 {
     return value.value
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -274,7 +274,7 @@ func observe() -> (u32, u32) {
     return buffer.values[0], calls
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -287,183 +287,7 @@ func main() {}
 }
 
 #[test]
-fn generic_struct_types_are_monomorphized_per_argument_list() {
-    let compilation = test_support::compile(
-        r#"package main
-
-type Box[T] struct { value: T }
-
-func observe() -> (u32, i32) {
-    left := Box[u32]{value: 7}
-    right := Box[i32]{value: -3}
-    return Box[u32]{value: left.value}.value, right.value
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("generic struct instances should compile");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [7, (-3i64) as u64]
-    );
-}
-
-#[test]
-fn generic_functions_are_monomorphized_from_explicit_type_arguments() {
-    let compilation = test_support::compile(
-        r#"package main
-
-func Identity[T](value: T) -> T {
-    return value
-}
-
-func observe() -> (u32, i32) {
-    return Identity[u32](11), Identity[i32](-4)
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("generic functions should compile");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [11, (-4i64) as u64]
-    );
-}
-
-#[test]
-fn generic_function_bodies_substitute_nested_types() {
-    test_support::compile(
-        r#"package main
-
-type Vec[T] struct {
-    data: *T
-    len: u32
-    cap: u32
-}
-
-func Make[T](cap: u32) -> Vec[T] {
-    return Vec[T]{data: alloc[T](cap), len: 0, cap: cap}
-}
-
-func observe() -> u32 {
-    values := Make[u32](3)
-    values.data[0] = 19
-    result := values.data[0] + values.cap
-    free(values.data)
-    return result
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("nested uses of a type parameter should be substituted");
-}
-
-#[test]
-fn generic_function_errors_are_anchored_at_definition_with_each_instantiation_related() {
-    let source = r#"package main
-
-func Invalid[T](value: T) -> T {
-    return value + value
-}
-
-func main() {
-    _ = Invalid[bool](true)
-    _ = Invalid[bool](false)
-}
-"#;
-    let error = test_support::compile(source, None)
-        .expect_err("an invalid generic specialization should be rejected");
-    let diagnostics = error.diagnostics();
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    let diagnostic = &diagnostics[0];
-    assert_eq!(
-        &source[diagnostic.primary.span.start..diagnostic.primary.span.end],
-        "value + value"
-    );
-    let related = diagnostic
-        .related
-        .iter()
-        .map(|related| &source[related.span.start..related.span.end])
-        .collect::<Vec<_>>();
-    assert!(related.contains(&"Invalid[bool](true)"), "{diagnostic:?}");
-    assert!(related.contains(&"Invalid[bool](false)"), "{diagnostic:?}");
-}
-
-#[test]
-fn nested_generic_errors_include_the_instantiation_chain() {
-    let source = r#"package main
-
-func Inner[T](value: T) -> T { return value + value }
-func Outer[T](value: T) -> T { return Inner[T](value) }
-
-func main() { _ = Outer[bool](true) }
-"#;
-    let error = test_support::compile(source, None)
-        .expect_err("a nested invalid generic specialization should be rejected");
-    let diagnostic = error
-        .diagnostics()
-        .iter()
-        .next()
-        .expect("nested specialization diagnostic");
-    assert_eq!(
-        &source[diagnostic.primary.span.start..diagnostic.primary.span.end],
-        "value + value"
-    );
-    assert!(
-        diagnostic
-            .related
-            .iter()
-            .any(|related| source[related.span.start..related.span.end].contains("Inner[T]")),
-        "{diagnostic:?}"
-    );
-    assert!(
-        diagnostic
-            .related
-            .iter()
-            .any(|related| source[related.span.start..related.span.end]
-                .contains("Outer[bool](true)")),
-        "{diagnostic:?}"
-    );
-    assert!(diagnostic.related.len() >= 2, "{diagnostic:?}");
-}
-
-#[test]
-fn generic_type_errors_are_retried_at_each_use_site() {
-    let source = r#"package main
-
-type Recursive[T] struct { next: Recursive[T] }
-
-func First(value: Recursive[u32]) {}
-func Second(value: Recursive[u32]) {}
-func main() {}
-"#;
-    let error = test_support::compile(source, None)
-        .expect_err("a directly recursive generic type should be rejected");
-    let diagnostics = error
-        .diagnostics()
-        .iter()
-        .filter(|diagnostic| diagnostic.message.contains("direct recursive type"))
-        .collect::<Vec<_>>();
-    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
-    for diagnostic in diagnostics {
-        assert_eq!(
-            &source[diagnostic.primary.span.start..diagnostic.primary.span.end],
-            "Recursive[u32]"
-        );
-        assert!(!diagnostic.related.is_empty(), "{diagnostic:?}");
-    }
-}
-
-#[test]
-fn constant_length_array_declarations_remain_distinct_from_generic_types() {
+fn constant_length_array_declarations_allow_identifier_lengths() {
     let compilation = test_support::compile(
         r#"package main
 
@@ -475,7 +299,7 @@ func observe() -> u32 {
     return value[0]
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -500,230 +324,11 @@ func observe() -> u32 {
     return callbacks[index]()
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
-    .expect("an indexed function value should not be mistaken for a generic call");
-}
-
-#[test]
-fn imported_generic_types_and_functions_are_specialized_in_their_owner_package() {
-    let compilation = test_support::compile(
-        r#"package main
-import "test/shared"
-
-func observe() -> u32 {
-    return shared.Wrap[u32](31).Value
-}
-
-func main() {}
-"#,
-        Some(
-            r#"package shared
-
-type Box[T] struct { Value: T }
-
-func Wrap[T](value: T) -> Box[T] {
-    return Box[T]{Value: value}
-}
-"#,
-        ),
-    )
-    .expect("exported generic declarations should work across packages");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [31]
-    );
-}
-
-#[test]
-fn local_bindings_shadow_generic_function_names() {
-    test_support::compile(
-        r#"package main
-
-func Choose[T](value: T) -> T { return value }
-func answer() -> u32 { return 42 }
-
-func observe() -> u32 {
-    Choose := [1]func() -> u32{answer}
-    var index: u32 = 0
-    return Choose[index]()
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("a local binding should shadow a package generic function");
-}
-
-#[test]
-fn duplicate_generic_declarations_are_rejected() {
-    let error = test_support::compile(
-        r#"package main
-
-type Box[T] struct { value: T }
-type Box[U] struct { value: U }
-
-func Pick[T](value: T) -> T { return value }
-func Pick[U](value: U) -> U { return value }
-
-func main() {}
-"#,
-        None,
-    )
-    .expect_err("generic declarations share the ordinary package namespace");
-
-    assert_eq!(
-        error
-            .diagnostics()
-            .iter()
-            .filter(|diagnostic| diagnostic
-                .message
-                .contains("duplicate top-level declaration"))
-            .count(),
-        2
-    );
-}
-
-#[test]
-fn generic_index_operators_are_inferred_and_specialized() {
-    let compilation = test_support::compile(
-        r#"package main
-
-type Vec[T] struct { values: [2]T }
-
-operator (values: *Vec[T]) [](index: u32) -> *T {
-    return &values.values[index]
-}
-
-operator (values: *Vec[T]) []=(index: u32, value: T) {
-    values.values[index] = value
-}
-
-func observe() -> (u32, i32) {
-    unsigned := Vec[u32]{values: [2]u32{3, 5}}
-    signed := Vec[i32]{values: [2]i32{-2, 7}}
-    (&unsigned)[1] = 11
-    (&signed)[0] = -9
-    return *(&unsigned)[1], *(&signed)[0]
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("generic index operators should infer T from Vec[T]");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [11, (-9i64) as u64]
-    );
-}
-
-#[test]
-fn generic_struct_operators_delegate_to_methods() {
-    test_support::compile(
-        r#"package main
-
-type List[T] struct { pair: *Pair[T] }
-func (list: List[T]) Get(index: u32) -> T { return list.pair.Get(index) }
-func (list: List[T]) Set(index: u32, value: T) { list.pair.Set(index, value) }
-func (list: List[T]) Len() -> u32 { return list.pair.Len() }
-
-type Pair[T] struct { values: [2]T }
-
-func (pair: *Pair[T]) Get(index: u32) -> T { return pair.values[index] }
-func (pair: *Pair[T]) Set(index: u32, value: T) { pair.values[index] = value }
-func (pair: *Pair[T]) Len() -> u32 { return 2 }
-
-operator (values: List[T]) [](index: u32) -> T {
-    return values.Get(index)
-}
-
-operator (values: List[T]) []=(index: u32, value: T) {
-    values.Set(index, value)
-}
-
-operator (values: List[T]) len() -> u32 {
-    return values.Len()
-}
-
-func observe() -> (u32, u32) {
-    pair := Pair[u32]{values: [2]u32{3, 5}}
-    var values = List[u32]{pair:&pair}
-    values[1] = 13
-    return values[1], len(values)
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("operators on a named generic struct should compile");
-}
-
-#[test]
-fn generic_binary_operators_specialize_their_bodies() {
-    let compilation = test_support::compile(
-        r#"package main
-
-type Number[T] struct { value: T }
-
-operator (lhs: Number[T]) + (rhs: Number[T]) -> Number[T] {
-    return Number[T]{value: lhs.value + rhs.value}
-}
-
-func observe() -> u32 {
-    result := Number[u32]{value: 8} + Number[u32]{value: 13}
-    return result.value
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect("a generic operator body should be lowered after substitution");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [21]
-    );
-}
-
-#[test]
-fn concrete_generic_receiver_is_rejected() {
-    let error = test_support::compile(
-        r#"package main
-
-type Number[T] struct { value: T }
-
-operator (lhs: Number[T]) + (rhs: Number[T]) -> Number[T] {
-    return lhs
-}
-
-operator (lhs: Number[u32]) + (rhs: Number[u32]) -> Number[u32] {
-    return rhs
-}
-
-func observe() -> Number[u32] {
-    return Number[u32]{value: 1} + Number[u32]{value: 2}
-}
-
-func main() {}
-"#,
-        None,
-    )
-    .expect_err("a concrete generic receiver must be rejected");
-
-    assert!(
-        error
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| diagnostic.message.contains("fresh, distinct"))
-    );
+    .expect("an indexed function value should be callable");
 }
 
 #[test]
@@ -751,7 +356,7 @@ fn unary_and_binary_forms_share_a_receiver_without_conflicting() {
         r#"package main
 type Number struct { value: u32 }
 operator (self: Number) + () -> Number { return self }
-operator (self: Number) + (other: Number) -> Number { return self }
+operator (self: Number) + (_: Number) -> Number { return self }
 func main() { value := Number{value: 1}; _ = +value; _ = value + value }
 "#,
         None,
@@ -770,7 +375,7 @@ func observe() -> (u32, u32) {
     value := Number{value: 7}
     return value + 3, (&value) * 2
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -787,8 +392,8 @@ fn operator_auto_address_requires_addressable_self() {
         r#"package main
 type Number struct { value: u32 }
 operator (self: *Number) + (other: u32) -> u32 { return self.value + other }
-func make() -> Number { return Number{value: 7} }
-func main() { _ = make() + 3 }
+func create() -> Number { return Number{value: 7} }
+func main() { _ = create() + 3 }
 "#,
         None,
     )
@@ -829,39 +434,7 @@ func main() {
 }
 
 #[test]
-fn imported_generic_operators_are_specialized_in_their_owner_package() {
-    let compilation = test_support::compile(
-        r#"package main
-import "test/shared"
-
-func observe() -> u32 {
-    values := shared.Values[u32]{Data: [1]u32{37}}
-    return *(&values)[0]
-}
-
-func main() {}
-"#,
-        Some(
-            r#"package shared
-
-type Values[T] struct { Data: [1]T }
-
-operator (values: *Values[T]) [](index: u32) -> *T {
-    return &values.Data[index]
-}
-"#,
-        ),
-    )
-    .expect("generic operators should specialize in an imported owner package");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [37]
-    );
-}
-
-#[test]
-fn generic_pointer_operators_are_found_through_a_bridge_import() {
+fn pointer_operators_are_found_through_a_bridge_import() {
     let compilation = test_support::compile_files(&[
         (
             "main.ond",
@@ -869,11 +442,11 @@ fn generic_pointer_operators_are_found_through_a_bridge_import() {
 import facade "test/bridge"
 
 func observe() -> u32 {
-    values := facade.Make[u32]()
+    values := facade.Make()
     return *(&values)[0]
 }
 
-func main() {}
+func main() {_ = observe }
 "#,
         ),
         (
@@ -881,8 +454,8 @@ func main() {}
             r#"package bridge
 import ownerpkg "test/owner"
 
-func Make[T]() -> ownerpkg.Values[T] {
-    return ownerpkg.Values[T]{Data: [1]T{37}}
+func Make() -> ownerpkg.Values {
+    return ownerpkg.Values{Data: [1]u32{37}}
 }
 "#,
         ),
@@ -890,15 +463,15 @@ func Make[T]() -> ownerpkg.Values[T] {
             "owner/owner.ond",
             r#"package owner
 
-type Values[T] struct { Data: [1]T }
+type Values struct { Data: [1]u32 }
 
-operator (values: *Values[T]) [](index: u32) -> *T {
+operator (values: *Values) [](index: u32) -> *u32 {
     return &values.Data[index]
 }
 "#,
         ),
     ])
-    .expect("generic pointer operators should be found in the receiver owner package");
+    .expect("pointer operators should be found in the receiver owner package");
 
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
@@ -907,45 +480,7 @@ operator (values: *Values[T]) [](index: u32) -> *T {
 }
 
 #[test]
-fn operator_receiver_must_be_local_and_use_declared_type_parameters() {
-    for (source, expected) in [
-        (
-            r#"package main
-type Values[T] struct { value: T }
-operator (values: *Values[T, U]) [](index: u32) -> U { trap "not implemented" }
-func main() {}
-"#,
-            "expects 1 type parameters, found 2",
-        ),
-        (
-            r#"package main
-operator (lhs: T) + (rhs: T) -> T { return lhs }
-func main() {}
-"#,
-            "operator receiver type must be declared in the same package",
-        ),
-        (
-            r#"package main
-type Pair[T, U] struct { left: T; right: U }
-operator (self: Pair[T, T]) + (other: Pair[T, T]) -> Pair[T, T] { return self }
-func main() {}
-"#,
-            "fresh, distinct",
-        ),
-    ] {
-        let error = test_support::compile(source, None)
-            .expect_err("invalid generic operator declaration should be rejected");
-        assert!(
-            error
-                .diagnostics()
-                .iter()
-                .any(|diagnostic| diagnostic.message.contains(expected))
-        );
-    }
-}
-
-#[test]
-fn imported_generic_struct_operators_are_discovered_from_the_owner_package() {
+fn imported_struct_operators_are_discovered_from_the_owner_package() {
     test_support::compile(
         r#"package main
 import "test/shared"
@@ -955,27 +490,27 @@ func (pair: *Pair) Get(index: u32) -> u32 { return pair.Values[index] }
 
 func main() {
     pair := Pair{Values: [1]u32{7}}
-    var values = shared.List[u32]{Values:pair.Values}
+    var values = shared.List{Values:pair.Values}
     _ = values[0]
 }
 "#,
         Some(
             r#"package shared
 
-type List[T] struct { Values: [1]T }
-func (values: List[T]) Get(index: u32) -> T { return values.Values[index] }
+type List struct { Values: [1]u32 }
+func (values: List) Get(index: u32) -> u32 { return values.Values[index] }
 
-operator (values: List[T]) [](index: u32) -> T {
+operator (values: List) [](index: u32) -> u32 {
     return values.Get(index)
 }
 "#,
         ),
     )
-    .expect("an imported generic struct operator should be available by operand type");
+    .expect("an imported struct operator should be available by operand type");
 }
 
 #[test]
-fn generic_struct_operators_are_found_through_a_bridge_import() {
+fn struct_operators_are_found_through_a_bridge_import() {
     test_support::compile_files(&[
         (
             "main.ond",
@@ -997,8 +532,8 @@ type Pair struct { Values: [1]u32 }
 var pair = Pair{Values: [1]u32{37}}
 func (pair: *Pair) Get(index: u32) -> u32 { return pair.Values[index] }
 
-func Make() -> ownerpkg.List[u32] {
-    return ownerpkg.List[u32]{Values:pair.Values}
+func Make() -> ownerpkg.List {
+    return ownerpkg.List{Values:pair.Values}
 }
 "#,
         ),
@@ -1006,16 +541,16 @@ func Make() -> ownerpkg.List[u32] {
             "owner/owner.ond",
             r#"package owner
 
-type List[T] struct { Values: [1]T }
-func (values: List[T]) Get(index: u32) -> T { return values.Values[index] }
+type List struct { Values: [1]u32 }
+func (values: List) Get(index: u32) -> u32 { return values.Values[index] }
 
-operator (values: List[T]) [](index: u32) -> T {
+operator (values: List) [](index: u32) -> u32 {
     return values.Get(index)
 }
 "#,
         ),
     ])
-    .expect("generic struct operators should be found in the receiver owner package");
+    .expect("struct operators should be found in the receiver owner package");
 }
 
 #[test]
@@ -1031,7 +566,7 @@ func observe() -> u32 {
     value += 2
     return value.value
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -1054,7 +589,7 @@ func observe() -> u32 {
     buffer[0] += 1
     return buffer.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -1076,33 +611,11 @@ func observe() -> u32 {
     pointer := &value
     return (&pointer) + 2
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
     .expect("**N should discover *N operator receiver");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [3]
-    );
-}
-
-#[test]
-fn generic_double_pointer_operand_finds_pointer_receiver_in_one_step() {
-    let compilation = test_support::compile(
-        r#"package main
-type N[T] struct { value: T }
-operator (self: *N[T]) + (other: T) -> T { return self.value + other }
-func observe() -> u32 {
-    value := N[u32]{value: 1}
-    pointer := &value
-    return (&pointer) + 2
-}
-func main() {}
-"#,
-        None,
-    )
-    .expect("**N[T] should discover *N[T] operator receiver");
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [3]
@@ -1126,7 +639,7 @@ func observe() -> (u32, u32) {
     (*next(&buffer, &calls))[0] += 1
     return buffer.values[0], calls
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -1168,7 +681,7 @@ fn compound_assignment_passes_the_resolved_value_receiver() {
         r#"package main
 type N struct { value: u32 }
 operator (self: N) + (other: u32) -> *N {
-    result := new(N)
+    result := &N{}
     result.value = self.value + other
     return result
 }
@@ -1196,7 +709,7 @@ func observe() -> u32 {
     (&pointer)[0] += 1
     return buffer.values[0]
 }
-func main() {}
+func main() {_ = observe }
 "#,
         None,
     )
@@ -1205,26 +718,4 @@ func main() {}
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [5]
     );
-}
-
-#[test]
-fn independent_generic_specialization_failures_are_all_reported() {
-    let source = r#"package main
-func Add[T](value: T) -> T { return value + value }
-func Sub[T](value: T) -> T { return value - value }
-func main() {
-    _ = Add[bool](true)
-    _ = Sub[bool](true)
-}
-"#;
-    let error = test_support::compile(source, None)
-        .expect_err("independent invalid specializations should both be rejected");
-    let diagnostics = error.diagnostics();
-    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
-    let primary = diagnostics
-        .iter()
-        .map(|diagnostic| &source[diagnostic.primary.span.start..diagnostic.primary.span.end])
-        .collect::<Vec<_>>();
-    assert!(primary.contains(&"value + value"), "{diagnostics:?}");
-    assert!(primary.contains(&"value - value"), "{diagnostics:?}");
 }

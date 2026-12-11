@@ -5,70 +5,15 @@ use std::collections::BTreeMap;
 pub(super) fn storage(
     types: &mir::TypeTable,
     package: &mir::Package,
+    literals: &mut strings::Literals,
 ) -> Result<(Section, Vec<Symbol>, Vec<Relocation>), Diagnostic> {
     let mut cursor = 0u32;
     let mut alignment = 1u32;
     let mut data = Vec::new();
     let mut placements = BTreeMap::<&str, (u32, u32)>::new();
-    let mut strings = Vec::<(u32, Vec<u8>)>::new();
     let mut relocations = Vec::new();
 
-    let mut terminated = package
-        .statics
-        .iter()
-        .filter(|item| item.null_terminated)
-        .map(|item| {
-            let item_layout = layout::data(types, item.value.ty, item.span)?;
-            if item_layout.alignment != 1 {
-                return Err(error(
-                    item.span,
-                    "null-terminated static must have byte alignment",
-                ));
-            }
-            let mut bytes = vec![0; item_layout.size as usize];
-            write_value(
-                types,
-                &item.value,
-                0,
-                &mut bytes,
-                &mut relocations,
-                SectionKind::Rodata,
-                item.span,
-            )?;
-            bytes.push(0);
-            Ok((item, item_layout.size, bytes))
-        })
-        .collect::<Result<Vec<_>, Diagnostic>>()?;
-    terminated.sort_by(|(left, _, left_bytes), (right, _, right_bytes)| {
-        right_bytes
-            .len()
-            .cmp(&left_bytes.len())
-            .then_with(|| left.symbol.cmp(&right.symbol))
-    });
-    for (item, logical_size, bytes) in terminated {
-        let offset = if let Some((base, stored)) =
-            strings.iter().find(|(_, stored)| stored.ends_with(&bytes))
-        {
-            let suffix = stored.len() - bytes.len();
-            let suffix = u32::try_from(suffix)
-                .map_err(|_| error(item.span, "read-only data offset overflow"))?;
-            base.checked_add(suffix)
-                .ok_or_else(|| error(item.span, "read-only data offset overflow"))?
-        } else {
-            let offset = cursor;
-            let stored_size = u32::try_from(bytes.len())
-                .map_err(|_| error(item.span, "read-only data size overflow"))?;
-            cursor = cursor
-                .checked_add(stored_size)
-                .ok_or_else(|| error(item.span, "read-only data size overflow"))?;
-            data.extend_from_slice(&bytes);
-            strings.push((offset, bytes));
-            offset
-        };
-        placements.insert(&item.symbol, (offset, logical_size));
-    }
-
-    for item in package.statics.iter().filter(|item| !item.null_terminated) {
+    for item in &package.statics {
         let item_layout = layout::data(types, item.value.ty, item.span)?;
         cursor = layout::align(cursor, item_layout.alignment, item.span)?;
         alignment = alignment.max(item_layout.alignment);
@@ -83,7 +28,7 @@ pub(super) fn storage(
             offset,
             &mut data,
             &mut relocations,
-            SectionKind::Rodata,
+            literals,
             item.span,
         )?;
         placements.insert(&item.symbol, (offset, item_layout.size));
@@ -121,13 +66,13 @@ pub(super) fn storage(
     ))
 }
 
-pub(super) fn write_value(
+fn write_value(
     types: &mir::TypeTable,
     value: &mir::StaticValue,
     offset: u32,
     data: &mut [u8],
     relocations: &mut Vec<Relocation>,
-    section: SectionKind,
+    literals: &mut strings::Literals,
     span: Span,
 ) -> Result<(), Diagnostic> {
     use mir::StaticValueKind as V;
@@ -147,7 +92,7 @@ pub(super) fn write_value(
                         offset + index * stride,
                         data,
                         relocations,
-                        section,
+                        literals,
                         span,
                     )?;
                 }
@@ -168,7 +113,7 @@ pub(super) fn write_value(
                         offset + fields[*index as usize],
                         data,
                         relocations,
-                        section,
+                        literals,
                         span,
                     )?;
                 }
@@ -184,9 +129,27 @@ pub(super) fn write_value(
         }
         V::Float32(bits) => write_scalar(types, value.ty, u64::from(*bits), offset, data, span),
         V::Bool(boolean) => write_scalar(types, value.ty, u64::from(*boolean), offset, data, span),
+        V::StringBytes(bytes) => {
+            if !bytes.is_empty() {
+                let length = u32::try_from(bytes.len())
+                    .map_err(|_| error(span, "string literal is too large"))?;
+                let start = offset as usize + 8;
+                data.get_mut(start..start + 4)
+                    .ok_or_else(|| error(span, "string descriptor exceeds read-only storage"))?
+                    .copy_from_slice(&length.to_le_bytes());
+                relocations.push(Relocation {
+                    section: SectionKind::Rodata,
+                    offset,
+                    kind: RelocationKind::Abs32,
+                    target: literals.symbol(bytes).to_owned(),
+                    addend: 0,
+                });
+            }
+            Ok(())
+        }
         V::Function { symbol, .. } => {
             relocations.push(Relocation {
-                section,
+                section: SectionKind::Rodata,
                 offset,
                 kind: RelocationKind::Abs32,
                 target: symbol.clone(),

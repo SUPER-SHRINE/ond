@@ -3,7 +3,7 @@
 
 入力bit patternに対応するbinary32値へ浮動小数点演算規則を適用し、結果をu32 bitsで記す。
 
-規範定義元: [FP-01の定義元](../../language/v1/expressions.md#floating-point-arithmetic)、[FP-02の定義元](../../language/v1/expressions.md#floating-point-arithmetic)。\
+規範定義元: [FP-01の定義元](../../language/v1/runtime-behavior.md#floating-point-arithmetic)、[FP-02の定義元](../../language/v1/runtime-behavior.md#floating-point-arithmetic)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/numeric/float_vectors.rs)を参照する。
 
 入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。
@@ -46,9 +46,9 @@
 
 ```ond
 package main
-func bits(x:f32)->u32{return *((&x) as u32 as *u32)}
-func frombits(x:u32)->f32{var f:f32;*((&f) as u32 as *u32)=x;return f}
-func main(){var address:u32=536870912;var input=address as *u32;var a=frombits(input[0]);var b=frombits(input[1]);*(536871168 as u32 as *u32)=bits(a OP b)}
+func bits(x:f32)->u32{var result:u32;unsafe{asm (r1 <- x, r2 -> result) { ADD r2, r1, r0, 0 }};return result}
+func frombits(x:u32)->f32{var result:f32;unsafe{asm (r1 <- x, r2 -> result) { ADD r2, r1, r0, 0 }};return result}
+func main(){unsafe{var input=536870912 as raw *u32;var a=frombits(input[0]);var b=frombits(input[1]);*(536871168 as raw *u32)=bits(a OP b)}}
 ```
 
 `bits`と`frombits`はこのcase群でu32 wordとf32の32bit表現をraw accessで転送するfixture関数とし、数値変換の`as f32`とは区別する。\

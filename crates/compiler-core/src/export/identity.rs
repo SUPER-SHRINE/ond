@@ -37,54 +37,34 @@ pub(crate) fn sequence(project: &hir::Project, types: &[TypeId]) -> Result<Strin
     ))
 }
 
-pub(crate) fn nominal(project: &hir::Project, id: TypeId) -> Result<(String, String), String> {
-    let definition = project.types.get(id).ok_or("missing nominal type")?;
-    let (declaration, arguments) = if let Some(instance) = project.types.generic_instance(id) {
-        (
-            instance.declaration.as_str(),
-            sequence(project, &instance.arguments)?,
-        )
-    } else {
-        (
-            definition
-                .name
-                .as_deref()
-                .ok_or("nominal type has no name")?,
-            "[]".into(),
-        )
-    };
+pub(crate) fn nominal(project: &hir::Project, id: TypeId) -> Result<String, String> {
+    let declaration = nominal_name(project, id)?;
     let (package, name) = declaration
         .rsplit_once('.')
         .ok_or("nominal type has no package")?;
-    Ok((
-        declaration.into(),
-        format!(
-            "{{\"arguments\":{arguments},\"name\":{},\"package\":{}}}",
-            quote(name),
-            quote(package)
-        ),
+    Ok(format!(
+        "{{\"name\":{},\"package\":{}}}",
+        quote(name),
+        quote(package)
     ))
 }
 
 pub(super) fn nominal_name(project: &hir::Project, id: TypeId) -> Result<String, String> {
-    let (declaration, _) = nominal(project, id)?;
-    if let Some(instance) = project.types.generic_instance(id) {
-        Ok(format!(
-            "{declaration}{}",
-            sequence(project, &instance.arguments)?
-        ))
-    } else {
-        Ok(declaration)
-    }
+    project
+        .types
+        .get(id)
+        .and_then(|definition| definition.name.clone())
+        .ok_or_else(|| "nominal type has no name".into())
 }
 
 pub(crate) fn signature(
     project: &hir::Project,
     parameters: &[TypeId],
     returns: &[TypeId],
+    variadic: bool,
 ) -> Result<String, String> {
     Ok(format!(
-        "{{\"parameters\":{},\"returns\":{}}}",
+        "{{\"parameters\":{},\"returns\":{},\"variadic\":{variadic}}}",
         sequence(project, parameters)?,
         sequence(project, returns)?
     ))
@@ -106,15 +86,25 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
         TypeKind::F64 => quote("F64"),
         TypeKind::Q16 => quote("Q16"),
         TypeKind::Q32 => quote("Q32"),
-        TypeKind::Defined { .. } => format!("{{\"Defined\":{}}}", nominal(project, id)?.1),
+        TypeKind::String => quote("String"),
+        TypeKind::Defined { .. } => format!("{{\"Defined\":{}}}", nominal(project, id)?),
         TypeKind::Pointer(inner) => format!("{{\"Pointer\":{}}}", type_expr(project, *inner)?),
+        TypeKind::RawPointer(inner) => {
+            format!("{{\"RawPointer\":{}}}", type_expr(project, *inner)?)
+        }
+        TypeKind::Slice(element) => format!("{{\"Slice\":{}}}", type_expr(project, *element)?),
         TypeKind::Array { length, element } => format!(
             "{{\"Array\":{{\"element\":{},\"length\":{length}}}}}",
             type_expr(project, *element)?
         ),
         TypeKind::Function(function) => format!(
             "{{\"Function\":{}}}",
-            signature(project, &function.parameters, &function.returns)?
+            signature(
+                project,
+                &function.parameters,
+                &function.returns,
+                function.variadic
+            )?
         ),
         TypeKind::Struct(structure) => {
             let fields = structure
@@ -134,13 +124,38 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
                         .transpose()?
                         .unwrap_or_else(|| "null".into());
                     Ok(format!(
-                        "{{\"name\":{},\"private_owner\":{owner},\"ty\":{}}}",
+                        "{{\"embedded\":{},\"name\":{},\"private_owner\":{owner},\"ty\":{}}}",
+                        field.embedded,
                         quote(&field.name),
                         type_expr(project, field.ty)?
                     ))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             format!("{{\"Struct\":[{}]}}", fields.join(","))
+        }
+        TypeKind::Interface(methods) => {
+            let methods = methods
+                .iter()
+                .map(|method| {
+                    let owner = method
+                        .key
+                        .private_owner
+                        .as_deref()
+                        .map(quote)
+                        .unwrap_or_else(|| "null".into());
+                    Ok(format!(
+                        "{{\"name\":{},\"private_owner\":{owner},\"signature\":{}}}",
+                        quote(&method.key.name),
+                        signature(
+                            project,
+                            &method.signature.parameters,
+                            &method.signature.returns,
+                            method.signature.variadic,
+                        )?
+                    ))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            format!("{{\"Interface\":[{}]}}", methods.join(","))
         }
         TypeKind::Pending => return Err("cannot export pending type identity".into()),
     })

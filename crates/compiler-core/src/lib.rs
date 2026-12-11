@@ -185,11 +185,9 @@ mod control_flow_tests;
 #[cfg(test)]
 mod defer_tests;
 #[cfg(test)]
+mod dispatch_tests;
+#[cfg(test)]
 mod function_type_tests;
-#[cfg(test)]
-mod generic_diagnostic_tests;
-#[cfg(test)]
-mod generic_identity_tests;
 #[cfg(test)]
 mod global_tests;
 #[cfg(test)]
@@ -213,11 +211,15 @@ mod operator_overload_tests;
 #[cfg(test)]
 mod project_contract_tests;
 #[cfg(test)]
+mod raw_pointer_tests;
+#[cfg(test)]
 mod review_regression_tests;
 #[cfg(test)]
 mod role_tests;
 #[cfg(test)]
 mod semantic_tests;
+#[cfg(test)]
+mod slice_tests;
 #[cfg(test)]
 mod specification_decision_tests;
 #[cfg(test)]

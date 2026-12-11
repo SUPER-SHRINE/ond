@@ -25,10 +25,16 @@ struct Row {
 }
 impl Row {
     fn new(id: impl Into<String>, specs: &'static [&'static str], code: impl AsRef<str>) -> Self {
+        let code = code.as_ref();
+        let entry = if code.contains("func test(") {
+            "_ = test"
+        } else {
+            ""
+        };
         Self {
             id: id.into(),
             specs,
-            source: format!("package main\n{SETUP}{}\nfunc main() {{}}\n", code.as_ref()),
+            source: format!("package main\n{SETUP}{code}\nfunc main() {{{entry}}}\n"),
             error: None,
             occurrence: None,
             checks: Vec::new(),
@@ -113,8 +119,8 @@ fn matrix_inventory() {
     for (name, rows, expected) in [
         ("conversions and nil", conversions::rows(), 866),
         ("operators", operators::rows(), 322),
-        ("builtins", builtins::rows(), 67),
-        ("declarations", declarations::rows(), 60),
+        ("builtins", builtins::rows(), 27),
+        ("declarations", declarations::rows(), 59),
     ] {
         assert_eq!(
             rows.len(),
@@ -130,5 +136,5 @@ fn matrix_inventory() {
             "{name}: missing positive controls"
         );
     }
-    assert_eq!(ids().len(), 1315);
+    assert_eq!(ids().len(), 1274);
 }

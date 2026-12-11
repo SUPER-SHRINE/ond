@@ -23,7 +23,7 @@ fn discards_preserve_calls_and_multi_value_positions() {
 var Log: i32
 func mark(v: i32) -> i32 { Log = Log * 10 + v; return v }
 func pair() -> (i32, i32) { return mark(1), mark(2) }
-func main() {}
+func main() {_ = result }
 func result() -> (i32, i32) {
     var _, a = pair()
     _, b := pair()
@@ -53,7 +53,7 @@ fn blank_parameters_keep_argument_slots_but_no_binding() {
         result(
             r#"package main
 func choose(_: i32, value: i32, _: bool) -> i32 { return value }
-func main() {}
+func main() {_ = result }
 func result() -> i32 { return choose(10, 42, true) }
 "#
         ),
@@ -66,10 +66,10 @@ fn short_declarations_reuse_only_current_scope_variables() {
     assert_eq!(
         result(
             r#"package main
-func main() {}
+func main() {_ = result }
 func result() -> (i32, i32) {
     a := 1
-    { a, _ := 2, true; a, b := 3, 4; _ = b }
+    { a, _ := 2, true; a, b := 3, 4; _ = a; _ = b }
     a, b := 5, 6
     const _, _ = 1, true
     const _: *u8 = nil
@@ -85,7 +85,7 @@ func result() -> (i32, i32) {
 #[test]
 fn discard_never_suppresses_evaluation_faults() {
     let c = compile(
-        "package main\nfunc main() {}\nfunc result() { var z: i32; _ = 1 / z }\n",
+        "package main\nfunc main() {_ = result }\nfunc result() { var z: i32; _ = 1 / z }\n",
         None,
     )
     .unwrap();
@@ -217,7 +217,7 @@ const (A = 1)
 var (B: i32)
 type (S struct { Value: i32 })
 func id(x: i32) -> i32 { return x }
-func main() { ;; }
+func main() { ;; _ = result }
 func result() -> i32 {
     ; var (x = A); const (C = 2)
     for ; x < 3; x = x + 1 { ; }
@@ -238,7 +238,7 @@ fn call_statements_are_allowed_in_control_flow_clauses() {
             r#"package main
 var N: i32
 func step() { N = N + 1 }
-func main() {}
+func main() {_ = result }
 func result() -> i32 {
     if step(); N == 1 { step() }
     for step(); N < 5; step() {}
@@ -264,9 +264,9 @@ fn non_call_expression_statements_and_missing_separators_are_rejected() {
             "true",
         ),
         (
-            "new(i32)",
+            "&[1]u8{}",
             "expression statement must be a function call",
-            "new(i32)",
+            "&[1]u8{}",
         ),
         (
             "f() + 1",

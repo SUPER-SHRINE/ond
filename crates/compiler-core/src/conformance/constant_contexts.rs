@@ -8,7 +8,7 @@ pub(super) const CASES: &[Case] = &[
         layer: Layer::Core,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = false && (1 / 0 == 0)\nfunc f() -> bool { return true; }\nfunc array(x: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {}\n",
+            text: "package main\nconst X = false && (1 / 0 == 0)\nfunc f() -> bool { return true; }\nfunc array(_: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {_ = f; _ = array }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -24,7 +24,7 @@ pub(super) const CASES: &[Case] = &[
         layer: Layer::Core,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = true || (1 / 0 == 0)\nfunc f() -> bool { return true; }\nfunc array(x: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {}\n",
+            text: "package main\nconst X = true || (1 / 0 == 0)\nfunc f() -> bool { return true; }\nfunc array(_: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {_ = f; _ = array }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -97,7 +97,7 @@ pub(super) const CASES: &[Case] = &[
         layer: Layer::Core,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = len(\"音\")\nfunc f() -> bool { return true; }\nfunc array(x: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {}\n",
+            text: "package main\nconst X = len(\"音\")\nfunc f() -> bool { return true; }\nfunc array(_: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {_ = f; _ = array }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -113,7 +113,7 @@ pub(super) const CASES: &[Case] = &[
         layer: Layer::Core,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = false && ((250 + 5) as u8 == 0)\nfunc f() -> bool { return true; }\nfunc array(x: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {}\n",
+            text: "package main\nconst X = false && ((250 + 5) as u8 == 0)\nfunc f() -> bool { return true; }\nfunc array(_: u8) -> [2]u8 { return [2]u8{}; }\nfunc main() {_ = f; _ = array }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -300,7 +300,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = false && ((250 + 6) as u8 == 0)\nfunc f(x: u8) -> bool { return true; }\nfunc main() {}\n",
+            text: "package main\nconst X = false && ((250 + 6) as u8 == 0)\nfunc f(_: u8) -> bool { return true; }\nfunc main() {_ = f }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -316,7 +316,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = true || ((250 + 6) as u8 == 0)\nfunc f(x: u8) -> bool { return true; }\nfunc main() {}\n",
+            text: "package main\nconst X = true || ((250 + 6) as u8 == 0)\nfunc f(_: u8) -> bool { return true; }\nfunc main() {_ = f }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -332,7 +332,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = (1 > 2) && ((250 + 6) as u8 == 0)\nfunc f(x: u8) -> bool { return true; }\nfunc main() {}\n",
+            text: "package main\nconst X = (1 > 2) && ((250 + 6) as u8 == 0)\nfunc f(_: u8) -> bool { return true; }\nfunc main() {_ = f }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",
@@ -348,7 +348,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nconst X = false && (true && ((250 + 6) as u8 == 0))\nfunc f(x: u8) -> bool { return true; }\nfunc main() {}\n",
+            text: "package main\nconst X = false && (true && ((250 + 6) as u8 == 0))\nfunc f(_: u8) -> bool { return true; }\nfunc main() {_ = f }\n",
         }],
         expected: Expected::Accept(&[Check::HirConstant {
             package: ".",

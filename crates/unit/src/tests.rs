@@ -591,6 +591,8 @@ fn debug_rejects_invalid_build_source_ranges_and_frames() {
     assert!(validate_debug(&p.image, &d, &p.bytes).is_err());
     let mut d = p.debug.clone();
     d.functions[0].frame_size = 4;
+    assert!(validate_debug(&p.image, &d, &p.bytes).is_ok());
+    d.functions[0].frame_size = 2;
     assert!(validate_debug(&p.image, &d, &p.bytes).is_err());
     let mut d = p.debug.clone();
     d.ranges[0].source.as_mut().unwrap().line = 0;
@@ -753,5 +755,5 @@ fn generated_imports_are_unique_and_include_all_registered_functions() {
     let text = crate::build::source(&c);
     assert_eq!(text.matches("import ").count(), 1);
     assert!(text.contains("        p0.Run,\n        p0.Other,\n"));
-    assert!(text.contains("var selected: u32 = *(1016 as *u32)"));
+    assert!(text.contains("var selected: u32 = *(1016 as raw *u32)"));
 }

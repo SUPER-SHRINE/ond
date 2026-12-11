@@ -39,7 +39,7 @@ role未指定の構成では共通sourceだけを選択する。\
 選択したRoleDeclはその位置でblock内のSourceItem列へ展開し、順序を保つ。\
 選択したRoleStmtはそのblockを1個の文として実行し、非選択のrole blockはeffectもruntime条件評価も持たない。\
 return到達判定、break/continue、deferの位置と登録には、選択後の文列へ[通常の文規則](./statements.md)を適用する。\
-role構文自体はloopまたはdeferの境界を追加しない。
+role構文自体はloopの境界を追加せず、deferは選択後の各到達で登録する。
 
 実効対象集合が空のrole blockはどのroleでも選択しない。\
 そこでも次節の字句・構文・role名検査を行い、名前解決、補完候補、生成の対象は空とする。
@@ -64,9 +64,9 @@ import pathの解決、package到達性とimport循環は選択したImportDecl�
 
 source上でrole blockの内側にない位置を通常role文脈、内側にある位置をその実効対象集合Cのrole文脈とする。\
 Rの全要素を指定したrole blockもrole文脈であり、通常role文脈と区別する。\
-role内の関数、method、operatorとgeneric宣言の本体、signature、initializerは定義位置の文脈を継承し、call元や具体化要求元の文脈で置換しない。
+role内の関数、method、operatorの本体とsignature、および宣言のinitializerは定義位置の文脈を継承する。
 
-同じproject内の名前解決では、既存のscope、公開/private、型parameterの制約を満たす宣言のうち、次の条件を満たすものを候補とする。\
+同じproject内の名前解決では、既存のscope、公開/private、型の制約を満たす宣言のうち、次の条件を満たすものを候補とする。\
 import aliasにも同じ条件を適用する。
 
 | 参照位置 | 通常role文脈の宣言 | role内の宣言（実効対象集合D） |
@@ -95,7 +95,7 @@ RoleStmtのblockは独立したblock scopeであり、そのlocal宣言はblock�
 
 LSPはカーソル位置のrole文脈において、前節の名前解決で候補となる宣言を補完候補とする。\
 role文脈内では通常宣言とCのすべてのroleで同一宣言として成立する候補を示し、通常role文脈ではrole限定宣言を示さない。\
-local名、private名、member、genericの既存のscopeと型制約を保つ。
+local名、private名、memberの既存のscopeと型制約を保つ。
 
 project境界を越える依存APIの補完と名前解決には、その解析対象rootの[依存edgeで解決した選択role](../../build/roles.md#依存edgeのrole選択)から得る公開宣言を用いる。\
 定義元の文脈とproject境界は[境界規則](../../build/roles.md#project境界)に従う。

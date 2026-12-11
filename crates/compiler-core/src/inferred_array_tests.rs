@@ -34,7 +34,7 @@ fn length_is_maximum_index_plus_one_not_last_index() {
 
 #[test]
 fn inferred_arrays_compose_with_constants_fixed_types_and_calls() {
-    let result = compile("package main\nconst C = [...][2]u8{[...]u8{4, 7}, [...]u8{2, 3}}\nvar G: [2]u8 = [...]u8{8, 9}\nfunc main() {}\nfunc id(a: [2]u8) -> [2]u8 { return a; }\nfunc result() -> u8 { var a: [2]u8 = id([...]u8{1, 2}); a = [...]u8{5, 6}; return a[1] + G[0] + C[0][1]; }\n", None).unwrap();
+    let result = compile("package main\nconst C = [...][2]u8{[...]u8{4, 7}, [...]u8{2, 3}}\nvar G: [2]u8 = [...]u8{8, 9}\nfunc main() {_ = result }\nfunc id(a: [2]u8) -> [2]u8 { return a; }\nfunc result() -> u8 { var a: [2]u8 = id([...]u8{1, 2}); a = [...]u8{5, 6}; return a[1] + G[0] + C[0][1]; }\n", None).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![21]
@@ -43,7 +43,7 @@ fn inferred_arrays_compose_with_constants_fixed_types_and_calls() {
 
 #[test]
 fn runtime_elements_keep_source_order_and_holes_are_zero() {
-    let result = compile("package main\nvar count: i32\nfunc main() {}\nfunc next() -> i32 { count = count + 1; return count; }\nfunc result() -> i32 { var a = [...]i32{3: next(), 0: next(), next()}; return a[3] * 100 + a[0] * 10 + a[1] + a[2]; }\n", None).unwrap();
+    let result = compile("package main\nvar count: i32\nfunc main() {_ = result }\nfunc next() -> i32 { count = count + 1; return count; }\nfunc result() -> i32 { var a = [...]i32{3: next(), 0: next(), next()}; return a[3] * 100 + a[0] * 10 + a[1] + a[2]; }\n", None).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![123]
@@ -96,11 +96,6 @@ fn invalid_inference_is_a_source_error() {
         ("var x: [2]u8 = [...]u8{1}", "type mismatch", "[...]u8{1}"),
         (
             "var x: [...]u8",
-            "inferred array length requires a composite literal",
-            "[...]u8",
-        ),
-        (
-            "var x = new([...]u8)",
             "inferred array length requires a composite literal",
             "[...]u8",
         ),

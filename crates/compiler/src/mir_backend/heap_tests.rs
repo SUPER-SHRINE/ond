@@ -1,71 +1,145 @@
-use super::tests::run;
-use super::tests::{Fixture, machine};
-use kagura::Bus;
+use super::tests::{Fixture, execute_steps, run};
+
 #[test]
-fn allocation_zeroing_reuse_and_explicit_initialization_execute() {
+fn managed_array_access_and_interior_identity() {
     run(
-        "type S struct{a:u8;b:u16;c:[2]u32;}\nvar G:*S\nfunc calc()->u32{G=new(S);if G==nil{return 999};var value=G.a as u32+G.b as u32+G.c[1];G.c[0]=77;value=value+G.c[0];free(G);return value}",
+        r#"
+func calc() -> u32 {
+    var p = &[3]u32{1, 2, 3}
+    var i: u32 = 1
+    var element = &p[i]
+    p[i] = 40
+    *element += 2
+    if element != &(*p)[i] || element == &p[0] || element == nil { return 0 }
+    return p[i]
+}"#,
         "calc()",
-        77,
-    );
-    run(
-        "func calc()->u32{var a=alloc[u8](16);a[0]=99;free(a);var b=new([16]u8);var value=(*b)[0] as u32;if (b as u32)==(a as u32){value=value+1};free(b);return value}",
-        "calc()",
-        1,
-    );
-    run(
-        "type Z struct{}\nfunc calc()->u32{var a=new(Z);var b=new([0]u16);var c=alloc[u8](0);free(c);var ok:u32;if a!=nil && b!=nil && c==nil{ok=1};free(a);free(b);return ok}",
-        "calc()",
-        1,
-    );
-}
-#[test]
-fn first_fit_splitting_coalescing_and_tail_reclamation_execute() {
-    run(
-        "func calc()->u32{var a=alloc[u8](32);var b=alloc[u8](8);free(a);var c=alloc[u8](8);var d=alloc[u8](8);var score:u32;if c==a{score=score+1};if (d as u32)==(c as u32)+12{score=score+2};free(c);free(d);var e=alloc[u8](32);if e==a{score=score+4};free(e);free(b);var f=alloc[u8](48);if f==a{score=score+8};free(f);return score}",
-        "calc()",
-        15,
-    );
-    run(
-        "func calc()->u32{var a=alloc[u8](8);var b=alloc[u8](8);var c=alloc[u8](8);var d=alloc[u8](8);free(a);free(c);free(b);var e=alloc[u8](32);var score:u32;if e==a{score=1};free(e);free(d);return score}",
-        "calc()",
-        1,
-    );
-}
-#[test]
-fn failed_allocation_and_overflow_preserve_existing_memory() {
-    run(
-        "func calc()->u32{var a=alloc[u8](8);a[0]=42;var b=alloc[u8](4294967295);var c=alloc[u8](65536);var d=new([65536]u8);var result=a[0] as u32;if b==nil && c==nil && d==nil{result=result+1};free(a);return result}",
-        "calc()",
-        43,
-    );
-    run(
-        "func calc()->u32{var a=alloc[u8](4);var b=alloc[u8](4);var c=alloc[u8](4);var value=((a as u32)|(b as u32)|(c as u32))&3;free(a);free(b);free(c);return value}",
-        "calc()",
-        0,
+        42,
     );
 }
 
 #[test]
-fn heap_can_fill_exactly_to_stack_bottom_and_recover_after_oom() {
-    let f = Fixture::new(
-        "package main\ntype Z struct{}\nfunc main(){var first=alloc[u8](1);free(first);var n:u32=61440-(first as u32);var full=alloc[u8](n);full[n-1]=165;var empty=new(Z);var score:u32;if empty==nil{score=1};free(full);var again=new(Z);if again!=nil{score=score+2};free(again);*(4294934608 as u32 as *u32) = score}",
-    );
-    let bytes = crate::test_support::compile_image(&f.0).unwrap();
-    let (mut cpu, mut bus, top) = machine(&bytes);
-    let bottom = top - 8192;
-    bus.write32(bottom, 0xfeedcafe).unwrap();
-    let mut done = false;
-    for _ in 0..200000 {
-        cpu.step(&mut bus).unwrap();
-        if bus.read32(0xffff8040).unwrap() != 0xdeadbeef {
-            done = true;
-            break;
-        }
+fn collector_reclaims_cycles_and_preserves_interior_and_global_roots() {
+    let file = Fixture::new(
+        r#"
+package main
+type Node struct { value:u32; edge:*Node; pad:[32]u32 }
+var Global: [1]*Node
+func create(value:u32) -> *Node {
+    var p = &Node{value:value}
+    p.edge = p
+    return p
+}
+func fill(n:u32) {
+    var i:u32
+    for i < n {
+        create(i)
+        i += 1
     }
-    assert!(done);
-    assert_eq!(bus.read32(0xffff8050).unwrap(), 3);
-    assert_eq!(bus.read32(bottom).unwrap(), 0xfeedcafe);
-    assert_eq!(bus.read8(bottom - 1).unwrap(), 165);
-    assert_eq!(cpu.reg(14), top);
+}
+func preserve() -> u32 {
+    var p = create(19)
+    var interior = &p.value
+    p = nil
+    var callback:func(u32) = fill
+    callback(480)
+    return *interior + Global[0].edge.value
+}
+
+func main() {
+    Global[0] = create(23)
+    var value = preserve()
+    unsafe { *(4294934608 as raw *u32) = value }
+}
+"#,
+    );
+    let image = crate::test_support::compile_image(&file.0).unwrap();
+    assert_eq!(execute_steps(&image, 2_000_000), 42);
+}
+
+#[test]
+fn escaping_loop_declarations_have_distinct_storage() {
+    run(
+        r#"
+func calc() -> u32 {
+    var destinations:[2]*u32
+    var i:u32
+    for i < 2 {
+        var x:u32 = 20 + i
+        destinations[i] = &x
+        i += 1
+    }
+    if destinations[0] == destinations[1] { return 0 }
+    return *destinations[0] + *destinations[1] + 1
+}"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn cached_escape_summary_controls_cross_package_stack_borrows() {
+    use crate::mir_backend::{codegen_artifacts, runtime::Helper};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let fixture =
+        Fixture::new("package main\nimport \"test/borrow\"\nfunc main(){borrow.Get(&[1]u32{42})}");
+    std::fs::create_dir(fixture.0.join("borrow")).unwrap();
+    std::fs::write(
+        fixture.0.join("borrow/source.ond"),
+        "package borrow\nfunc Get(p:*[1]u32)->u32 { return p[0] }",
+    )
+    .unwrap();
+    let project = fixture.core();
+    let root = BTreeSet::from([String::from(".")]);
+    let (_, summaries) = codegen_artifacts(&project, &root, None, &BTreeMap::new()).unwrap();
+    let summary = summaries["test/borrow"].clone();
+    assert_eq!(summary.noescape.values().next().unwrap(), &[0]);
+
+    for understood in [true, false] {
+        let mut incoming = summary.clone();
+        if !understood {
+            incoming.version += 1;
+        }
+        let cached = BTreeMap::from([(String::from("test/borrow"), Some(incoming))]);
+        let (output, _) = codegen_artifacts(&project, &root, None, &cached).unwrap();
+        assert_eq!(
+            output.objects[0]
+                .relocations
+                .iter()
+                .any(|reloc| reloc.target == Helper::GcAlloc.symbol()),
+            !understood,
+        );
+    }
+}
+
+#[test]
+fn collection_drops_a_projected_root_before_its_replacement() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Record struct { value:u32; padding:[32]u32 }
+func create(value:u32) -> *Record { return &Record{value:value} }
+func main() {
+    var slots:[1]*Record
+    slots[0] = create(19)
+    slots[0] = create(42)
+    var result = slots[0].value
+    unsafe { *(4294934608 as raw *u32) = result }
+}
+"#,
+    );
+    let first = crate::test_support::compile_image(&fixture.0).unwrap();
+    let block_size = 4 + 32 * 4 + 8;
+    std::fs::write(
+        fixture.0.join("ond.toml"),
+        format!(
+            "[project]\nname=\"test\"\n[target.kagura]\nstack=8192\nram={}\n",
+            first.heap_base - 0x1000 + block_size + 8192
+        ),
+    )
+    .unwrap();
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(image.stack_bottom - image.heap_base, block_size);
+    assert_eq!(execute_steps(&image, 100_000), 42);
 }

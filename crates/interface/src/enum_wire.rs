@@ -1,5 +1,5 @@
 //! Unit enum values use JSON strings; only data variants use tagged objects.
-use crate::{Field, Kind, Signature, TypeRef, Value, ValueKind};
+use crate::{Field, InterfaceMethod, Kind, Signature, TypeRef, Value, ValueKind};
 use serde::{Deserialize, Deserializer, de::Error};
 
 impl<'de> Deserialize<'de> for Kind {
@@ -9,9 +9,12 @@ impl<'de> Deserialize<'de> for Kind {
         enum Payload {
             Pointer(TypeRef),
             Array { length: u32, element: TypeRef },
+            Slice(TypeRef),
             Function(Signature),
             Struct(Vec<Field>),
+            Interface(Vec<InterfaceMethod>),
             Defined(TypeRef),
+            RawPointer(TypeRef),
         }
         #[derive(Deserialize)]
         #[serde(untagged)]
@@ -34,13 +37,17 @@ impl<'de> Deserialize<'de> for Kind {
                 "F64" => Kind::F64,
                 "Q16" => Kind::Q16,
                 "Q32" => Kind::Q32,
+                "String" => Kind::String,
                 _ => return Err(D::Error::custom("invalid primitive type variant")),
             },
             Wire::Payload(payload) => match payload {
                 Payload::Pointer(value) => Kind::Pointer(value),
+                Payload::RawPointer(value) => Kind::RawPointer(value),
+                Payload::Slice(element) => Kind::Slice(element),
                 Payload::Array { length, element } => Kind::Array { length, element },
                 Payload::Function(value) => Kind::Function(value),
                 Payload::Struct(value) => Kind::Struct(value),
+                Payload::Interface(value) => Kind::Interface(value),
                 Payload::Defined(value) => Kind::Defined(value),
             },
         })
@@ -57,6 +64,7 @@ impl<'de> Deserialize<'de> for ValueKind {
             Fixed16(u32),
             Fixed32(u64),
             Bool(bool),
+            String(Vec<u8>),
             Composite(Vec<(u32, Value)>),
         }
         #[derive(Deserialize)]
@@ -78,6 +86,7 @@ impl<'de> Deserialize<'de> for ValueKind {
                 Payload::Fixed16(value) => ValueKind::Fixed16(value),
                 Payload::Fixed32(value) => ValueKind::Fixed32(value),
                 Payload::Bool(value) => ValueKind::Bool(value),
+                Payload::String(value) => ValueKind::String(value),
                 Payload::Composite(value) => ValueKind::Composite(value),
             },
         })

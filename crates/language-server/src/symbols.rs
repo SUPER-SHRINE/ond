@@ -146,24 +146,21 @@ mod tests {
         let mut sources = SourceDb::default();
         let root = std::env::temp_dir().join("ond-lsp-related-diagnostic");
         let use_file = sources.add_file(root.join("main.ond"), "use".into());
-        let definition_file = sources.add_file(root.join("generic.ond"), "definition".into());
-        let diagnostic = Diagnostic::error(Span::new(use_file, 0, 3), "invalid instance")
-            .with_related(
-                Span::new(definition_file, 0, 10),
-                "generic definition failed here",
-            );
+        let definition_file = sources.add_file(root.join("definition.ond"), "definition".into());
+        let diagnostic = Diagnostic::error(Span::new(use_file, 0, 3), "invalid reference")
+            .with_related(Span::new(definition_file, 0, 10), "declaration failed here");
 
         let value = to_lsp_diagnostic(&diagnostic, &sources);
         assert_eq!(value["range"]["end"]["character"], 3);
         assert_eq!(
             value["relatedInformation"][0]["message"],
-            "generic definition failed here"
+            "declaration failed here"
         );
         assert!(
             value["relatedInformation"][0]["location"]["uri"]
                 .as_str()
                 .unwrap()
-                .ends_with("generic.ond")
+                .ends_with("definition.ond")
         );
     }
 }

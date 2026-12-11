@@ -93,7 +93,7 @@ pub fn validate_debug(image: &Executable, debug: &DebugInfo, bytes: &[u8]) -> Re
             || end > text_end
             || end > u64::from(u32::MAX)
             || !valid_source(f.source.as_ref())
-            || !f.frame_size.is_multiple_of(8)
+            || !f.frame_size.is_multiple_of(4)
         {
             return Err(fail());
         }
@@ -110,7 +110,7 @@ pub fn validate_debug(image: &Executable, debug: &DebugInfo, bytes: &[u8]) -> Re
                 || u64::from(r.address) > end
                 || !r.address.is_multiple_of(4)
                 || previous_row.is_some_and(|a| a >= r.address)
-                || !r.cfa_sp_offset.is_multiple_of(8)
+                || !r.cfa_sp_offset.is_multiple_of(4)
                 || r.cfa_sp_offset > f.frame_size
             {
                 return Err(fail());

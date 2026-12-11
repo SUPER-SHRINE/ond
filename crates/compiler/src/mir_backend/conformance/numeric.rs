@@ -2,7 +2,7 @@ use super::runner::*;
 use kagura::FaultCode;
 use ond_compiler_core::test_vectors::{INTEGERS, floats, integers};
 use std::collections::BTreeMap;
-const BITS: &str = "func bits(x:f32)->u32{return *((&x) as u32 as *u32)}\nfunc frombits(x:u32)->f32{var f:f32;*((&f) as u32 as *u32) = x;return f}";
+const BITS: &str = "func Bits(x:f32)->u32{var b:u32;unsafe { asm(r1 <- x,r2 -> b){ ADD r2,r1,r0,0 } };return b}\nfunc Frombits(x:u32)->f32{var f:f32;unsafe { asm(r1 <- x,r2 -> f){ ADD r2,r1,r0,0 } };return f}";
 
 #[test]
 fn shared_336_integer_vectors_execute_on_kagura() {
@@ -26,12 +26,12 @@ fn shared_336_integer_vectors_execute_on_kagura() {
             op => format!("a {op} b"),
         };
         let result = if comparison {
-            format!("var r:u32;if {expression}{{r=1}};*({OUTPUT} as u32 as *u32) = r")
+            format!("var r:u32;if {expression}{{r=1}};*({OUTPUT} as raw *u32) = r")
         } else {
-            format!("*({OUTPUT} as u32 as *u32) = ({expression}) as u32")
+            format!("*({OUTPUT} as raw *u32) = ({expression}) as u32")
         };
         let source = format!(
-            "package main\nfunc main(){{var addressA:u32={INPUT};var addressB:u32={};var pointerA = addressA as *u32;var pointerB = addressB as *u32;var a=(*pointerA) as {};var b=(*pointerB) as {b_ty};{result}}}",
+            "package main\nfunc main(){{ unsafe {{ var addressA:u32={INPUT};var addressB:u32={};var pointerA = addressA as raw *u32;var pointerB = addressB as raw *u32;var a=(*pointerA) as {};var b=(*pointerB) as {b_ty};_ = b;{result} }} }}",
             INPUT + 4,
             v.source_ty
         );
@@ -62,7 +62,7 @@ fn shared_25_float_bit_vectors_execute_on_kagura() {
     let mut cache = BTreeMap::new();
     for v in floats::VECTORS {
         let source = format!(
-            "package main\n{BITS}\nfunc main(){{var a=frombits(*({INPUT} as u32 as *u32));var b=frombits(*({} as u32 as *u32));*({OUTPUT} as u32 as *u32) = bits(a {} b)}}",
+            "package main\n{BITS}\nfunc main(){{ unsafe {{ var a=Frombits(*({INPUT} as u32 as raw *u32));var b=Frombits(*({} as u32 as raw *u32));*({OUTPUT} as u32 as raw *u32) = Bits(a {} b) }} }}",
             INPUT + 4,
             v.op
         );
@@ -96,7 +96,7 @@ fn all_twelve_float_conversion_directions_and_boundaries_execute() {
     ] {
         let t = INTEGERS.iter().find(|t| t.name == ty).unwrap();
         let source = format!(
-            "package main\n{BITS}\nfunc main(){{var address:u32={INPUT};var input=address as *u32;var a=(*input) as {ty};*({OUTPUT} as u32 as *u32) = bits(a as f32)}}"
+            "package main\n{BITS}\nfunc main(){{ unsafe {{ var address:u32={INPUT};var input=address as raw *u32;var a=(*input) as {ty};*({OUTPUT} as u32 as raw *u32) = Bits(a as f32) }} }}"
         );
         let bytes = compile(&[("main.ond", &source)]);
         let mut rows = vec![(t.min as u32, min), (t.max as u32, max)];
@@ -140,7 +140,7 @@ fn all_twelve_float_conversion_directions_and_boundaries_execute() {
     ] {
         let t = INTEGERS.iter().find(|t| t.name == ty).unwrap();
         let source = format!(
-            "package main\n{BITS}\nfunc main(){{var address:u32={INPUT};var input=address as *u32;var a=frombits(*input);var p={OUTPUT} as *{ty};*p=a as {ty}}}"
+            "package main\n{BITS}\nfunc main(){{ unsafe {{ var address:u32={INPUT};var input=address as raw *u32;var a=Frombits(*input);var p={OUTPUT} as raw *{ty};*p=a as {ty} }} }}"
         );
         // Read narrow stores as raw words: the untouched upper bytes stay sentinel.
         let bytes = compile(&[("main.ond", &source)]);

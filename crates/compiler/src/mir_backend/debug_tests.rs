@@ -17,20 +17,20 @@ func snapshot() {
 func direct() {
     var src: [5]u8
     var dst: [5]u8
-    dst = src
+    dst = src; _ = dst[0]
 }
 func small(flag: bool) {
     var src: [2]bool
     src[1] = flag
     var dst: [2]bool
-    dst = src
+    dst = src; _ = dst[0]
 }
 func one() {
     var src: [1]bool
     var dst: [1]bool
-    dst = src
+    dst = src; _ = dst[0]
 }
-func main() {}",
+func main() {_ = snapshot; _ = direct; _ = small; _ = one }",
     );
     let compilation = crate::compile_project(&fixture.0).unwrap();
     let metadata = crate::program::ProgramMetadata::from_mir(&compilation.mir).unwrap();
@@ -147,7 +147,7 @@ func main() {}",
 #[test]
 fn numeric_helper_call_slots_have_call_ranges_and_preserve_other_classifications() {
     let fixture = Fixture::new(
-        "package main\nfunc udiv(a:u32,b:u32)->u32{return a/b}\nfunc urem(a:u32,b:u32)->u32{return a%b}\nfunc sdiv(a:i32,b:i32)->i32{return a/b}\nfunc srem(a:i32,b:i32)->i32{return a%b}\nfunc fdiv(a:f32,b:f32)->f32{return a/b}\nfunc fadd(a:f32,b:f32)->f32{return a+b}\nfunc fsub(a:f32,b:f32)->f32{return a-b}\nfunc fmul(a:f32,b:f32)->f32{return a*b}\nfunc feq(a:f32,b:f32)->bool{return a==b}\nfunc fne(a:f32,b:f32)->bool{return a!=b}\nfunc flt(a:f32,b:f32)->bool{return a<b}\nfunc fle(a:f32,b:f32)->bool{return a<=b}\nfunc fgt(a:f32,b:f32)->bool{return a>b}\nfunc fge(a:f32,b:f32)->bool{return a>=b}\nfunc fneg(a:f32)->f32{return -a}\nfunc itof(a:i32)->f32{return a as f32}\nfunc utof(a:u32)->f32{return a as f32}\nfunc ftoi(a:f32)->i32{return a as i32}\nfunc ftou(a:f32)->u32{return a as u32}\nfunc add(a:i32,b:i32)->i32{return a+b}\nfunc ineg(a:i32)->i32{return -a}\nfunc cast(a:i32)->i16{return a as i16}\nfunc identity(a:f32)->f32{return a}\nfunc main(){udiv(8,2)}\n",
+        "package main\nfunc udiv(a:u32,b:u32)->u32{return a/b}\nfunc Urem(a:u32,b:u32)->u32{return a%b}\nfunc Sdiv(a:i32,b:i32)->i32{return a/b}\nfunc Srem(a:i32,b:i32)->i32{return a%b}\nfunc Fdiv(a:f32,b:f32)->f32{return a/b}\nfunc Fadd(a:f32,b:f32)->f32{return a+b}\nfunc Fsub(a:f32,b:f32)->f32{return a-b}\nfunc Fmul(a:f32,b:f32)->f32{return a*b}\nfunc Feq(a:f32,b:f32)->bool{return a==b}\nfunc Fne(a:f32,b:f32)->bool{return a!=b}\nfunc Flt(a:f32,b:f32)->bool{return a<b}\nfunc Fle(a:f32,b:f32)->bool{return a<=b}\nfunc Fgt(a:f32,b:f32)->bool{return a>b}\nfunc Fge(a:f32,b:f32)->bool{return a>=b}\nfunc Fneg(a:f32)->f32{return -a}\nfunc Itof(a:i32)->f32{return a as f32}\nfunc Utof(a:u32)->f32{return a as f32}\nfunc Ftoi(a:f32)->i32{return a as i32}\nfunc Ftou(a:f32)->u32{return a as u32}\nfunc Add(a:i32,b:i32)->i32{return a+b}\nfunc Ineg(a:i32)->i32{return -a}\nfunc Cast(a:i32)->i16{return a as i16}\nfunc Identity(a:f32)->f32{return a}\nfunc main(){udiv(8,2)}\n",
     );
     let project = fixture.core();
     let selected = project
@@ -178,7 +178,7 @@ fn numeric_helper_call_slots_have_call_ranges_and_preserve_other_classifications
                 .filter(|r| r.start <= offset && offset < r.end)
                 .min_by_key(|r| r.end - r.start)
                 .unwrap();
-            let expected = if matches!(range.function.as_str(), "main.ftoi" | "main.ftou") {
+            let expected = if matches!(range.function.as_str(), "main.Ftoi" | "main.Ftou") {
                 DebugOperation::InvalidConversion
             } else {
                 DebugOperation::Call
@@ -186,7 +186,7 @@ fn numeric_helper_call_slots_have_call_ranges_and_preserve_other_classifications
             assert_eq!(range.operation, expected, "{range:?}");
         }
     }
-    for function in ["main.add", "main.ineg", "main.cast", "main.identity"] {
+    for function in ["main.Add", "main.Ineg", "main.Cast", "main.Identity"] {
         let f = debug
             .functions
             .iter()
@@ -211,7 +211,7 @@ fn numeric_helper_call_slots_have_call_ranges_and_preserve_other_classifications
             range.function == function && range.operation == DebugOperation::Call
         }));
     }
-    for function in ["main.ftoi", "main.ftou"] {
+    for function in ["main.Ftoi", "main.Ftou"] {
         assert!(debug.ranges.iter().any(|range| {
             range.function == function && range.operation == DebugOperation::InvalidConversion
         }));
@@ -233,7 +233,7 @@ fn numeric_helper_call_slots_have_call_ranges_and_preserve_other_classifications
 #[test]
 fn helper_stack_overflow_keeps_near_and_far_caller_unwind_metadata() {
     let fixture = Fixture::new(
-        "package main\nfunc calc(x:u32,y:u32)->u32{return x/y}\nfunc main(){var z=calc(8,2)}\n",
+        "package main\nfunc calc(x:u32,y:u32)->u32{return x/y}\nfunc main(){var z=calc(8,2); _ = z}\n",
     );
     let compilation = crate::pipeline::compile_project(&fixture.0).unwrap();
     let supplied = CodegenOutput {
@@ -398,31 +398,31 @@ fn helper_stack_overflow_keeps_near_and_far_caller_unwind_metadata() {
 fn executed_numeric_faults_match_the_linked_debug_operation() {
     for (source, expected) in [
         (
-            "package main\nfunc conv(value:f32)->i32{return value as i32}\nfunc main(){var result=conv(2147483648.0)}",
+            "package main\nfunc conv(value:f32)->i32{return value as i32}\nfunc main(){var _=conv(2147483648.0)}",
             DebugOperation::InvalidConversion,
         ),
         (
-            "package main\nfunc main(){var x:f32=-2147483904.0;var y=x as i32}",
+            "package main\nfunc main(){var x:f32=-2147483904.0;var _=x as i32}",
             DebugOperation::InvalidConversion,
         ),
         (
-            "package main\nfunc main(){var x:f32=4294967296.0;var y=x as u32}",
+            "package main\nfunc main(){var x:f32=4294967296.0;var _=x as u32}",
             DebugOperation::InvalidConversion,
         ),
         (
-            "package main\nfunc main(){var x:i32=1;var z:i32=0;var y=x/z}",
+            "package main\nfunc main(){var x:i32=1;var z:i32=0;var _=x/z}",
             DebugOperation::DivisionByZero,
         ),
         (
-            "package main\nfunc main(){var x:i32=1;var z:i32=0;var y=x%z}",
+            "package main\nfunc main(){var x:i32=1;var z:i32=0;var _=x%z}",
             DebugOperation::DivisionByZero,
         ),
         (
-            "package main\nfunc main(){var x:u32=1;var z:u32=0;var y=x/z}",
+            "package main\nfunc main(){var x:u32=1;var z:u32=0;var _=x/z}",
             DebugOperation::DivisionByZero,
         ),
         (
-            "package main\nfunc main(){var x:u32=1;var z:u32=0;var y=x%z}",
+            "package main\nfunc main(){var x:u32=1;var z:u32=0;var _=x%z}",
             DebugOperation::DivisionByZero,
         ),
     ] {
@@ -480,7 +480,8 @@ fn executed_numeric_faults_match_the_linked_debug_operation() {
 
 #[test]
 fn fault01_raw_unaligned_reports_load_instruction_pc() {
-    let source = "package main\nfunc main(){var p=536870913 as u32 as *u32;_=*p}\n";
+    let source =
+        "package main\nfunc main(){ unsafe { var p=536870913 as u32 as raw *u32;_=*p } }\n";
     let fixture = Fixture::new(source);
     let compilation = crate::pipeline::compile_project(&fixture.0).unwrap();
     let startup = crate::program::program_startup(

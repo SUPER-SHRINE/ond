@@ -26,7 +26,7 @@ impl BodyLowerer<'_> {
             if !inline_asm::scalar(self.types, value.ty) {
                 self.recovered_diagnostics.push(crate::Diagnostic::error(
                     binding.value.span(),
-                    "asm binding requires a scalar type, not an aggregate",
+                    "asm binding requires a single-word ABI value",
                 ));
                 valid = false;
             }
@@ -38,7 +38,7 @@ impl BodyLowerer<'_> {
             }
         }
         if !valid {
-            // 原因診断は上で回収済み。block回復時のgeneric派生診断を抑える。
+            // 原因診断は上で回収済み。block回復時の派生診断を抑える。
             self.suppressed_failure = true;
         }
         valid.then(|| hir::Stmt::InlineAssembly {
@@ -62,6 +62,6 @@ impl BodyLowerer<'_> {
         if self.read_only_target(&binding.value) {
             return self.fail(binding.value.span(), "asm output cannot write a constant");
         }
-        self.lower_target(&binding.value)
+        self.lower_target(&binding.value, binding.direction.input())
     }
 }

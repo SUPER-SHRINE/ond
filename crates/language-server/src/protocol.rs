@@ -34,7 +34,7 @@ pub struct FileEvent {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct DocumentSymbolParams {
+pub struct TextDocumentParams {
     #[serde(rename = "textDocument")]
     pub text_document: TextDocumentIdentifier,
 }

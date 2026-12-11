@@ -114,8 +114,13 @@ pub(crate) fn elide_narrow_f32_roundtrips(function: &mut Function, direct: &BTre
 
 fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut(&mut ValueId)) {
     fn place_operands(place: &mut Place, visit: &mut impl FnMut(&mut ValueId)) {
-        if let PlaceBase::Pointer(value) = &mut place.base {
-            visit(value);
+        match &mut place.base {
+            PlaceBase::Pointer(value) => visit(value),
+            PlaceBase::SliceElement { slice, index } => {
+                visit(slice);
+                visit(index);
+            }
+            _ => {}
         }
         for projection in &mut place.projections {
             if let Projection::Index { index, .. } | Projection::Offset { index } = projection {
@@ -130,15 +135,42 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
                 visit(value);
             }
         }
-        InstructionKind::Constant(_) => {}
+        InstructionKind::Constant(_) | InstructionKind::LocalStorageLive(_) => {}
+        InstructionKind::PackClosure { environment, .. }
+        | InstructionKind::CaptureEnvironment { base: environment } => visit(environment),
         InstructionKind::Unary { operand, .. } | InstructionKind::Cast { value: operand, .. } => {
             visit(operand);
         }
         InstructionKind::Binary { lhs, rhs, .. }
+        | InstructionKind::StringConcat { lhs, rhs }
+        | InstructionKind::StringEqual { lhs, rhs }
         | InstructionKind::Check(Check::SignedDivisionOverflow { lhs, rhs }) => {
             visit(lhs);
             visit(rhs);
         }
+        InstructionKind::SliceMake { length, capacity } => {
+            visit(length);
+            visit(capacity);
+        }
+        InstructionKind::SliceAppend { slice, values, .. } => {
+            visit(slice);
+            values.iter_mut().for_each(visit);
+        }
+        InstructionKind::SliceRange { slice, lo, hi } => {
+            visit(slice);
+            visit(lo);
+            visit(hi);
+        }
+        InstructionKind::SliceMeasure { slice, .. } => visit(slice),
+        InstructionKind::StringIndex { base, index } => {
+            visit(base);
+            visit(index);
+        }
+        InstructionKind::StringConvert { value }
+        | InstructionKind::InterfacePack { value, .. }
+        | InstructionKind::InterfaceNarrow { value }
+        | InstructionKind::InterfaceReceiver { value }
+        | InstructionKind::InterfaceLookup { value, .. } => visit(value),
         InstructionKind::AddressOf(place) | InstructionKind::Load { place, .. } => {
             place_operands(place, visit);
         }
@@ -154,7 +186,13 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             place_operands(source, visit);
             place_operands(destination, visit);
         }
-        InstructionKind::Check(Check::Bounds { index, length }) => {
+        InstructionKind::Check(
+            Check::Bounds { index, length }
+            | Check::SliceBounds {
+                index,
+                slice: length,
+            },
+        ) => {
             visit(index);
             visit(length);
         }

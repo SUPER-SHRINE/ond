@@ -8,15 +8,22 @@ impl BodyLowerer<'_> {
         block: &ast::Block,
         returns: &[crate::semantic::TypeId],
     ) -> Option<hir::Block> {
+        self.scoped_statements(&block.statements, block.span, returns)
+    }
+
+    pub(super) fn scoped_statements(
+        &mut self,
+        statements: &[ast::Stmt],
+        span: crate::source::Span,
+        returns: &[crate::semantic::TypeId],
+    ) -> Option<hir::Block> {
         let names = self.names.clone();
         let constants = self.constants.clone();
-        let null_terminated_constants = self.null_terminated_constants.clone();
         let poisoned_names = self.poisoned_names.clone();
         let scope = std::mem::take(&mut self.scope_names);
-        let result = self.lower_block(block, returns);
+        let result = self.lower_statements(statements, span, returns);
         self.names = names;
         self.constants = constants;
-        self.null_terminated_constants = null_terminated_constants;
         self.poisoned_names = poisoned_names;
         self.scope_names = scope;
         result
@@ -39,22 +46,31 @@ impl BodyLowerer<'_> {
         block: &ast::Block,
         returns: &[crate::semantic::TypeId],
     ) -> Option<hir::Block> {
+        self.lower_statements(&block.statements, block.span, returns)
+    }
+
+    fn lower_statements(
+        &mut self,
+        source: &[ast::Stmt],
+        span: crate::source::Span,
+        returns: &[crate::semantic::TypeId],
+    ) -> Option<hir::Block> {
         let mut statements = Vec::new();
-        for statement in &block.statements {
+        for statement in source {
             let names = self.names.clone();
             let constants = self.constants.clone();
-            let null_terminated_constants = self.null_terminated_constants.clone();
             let scope_names = self.scope_names.clone();
             let poisoned_names = self.poisoned_names.clone();
             let locals_len = self.locals.len();
             let statics_len = self.statics.len();
             let loop_depth = self.loop_depth;
-            let defer_depth = self.defer_depth;
-            let next_defer_id = self.next_defer_id;
+            let defer_state = self.defer_state.clone();
+            let source_values_len = self.source_values.len();
             let statements_len = statements.len();
             let lowered = (|| -> Option<()> {
                 match statement {
                     ast::Stmt::InlineAssembly(statement) => {
+                        self.require_unsafe(statement.span)?;
                         statements.push(self.lower_asm(statement)?);
                     }
                     ast::Stmt::Const(declaration) => {
@@ -71,9 +87,7 @@ impl BodyLowerer<'_> {
                             for value in &spec.values {
                                 evaluated.push(self.constant_expr(value, ty)?);
                             }
-                            for ((name, source), value) in
-                                spec.names.iter().zip(&spec.values).zip(evaluated)
-                            {
+                            for (name, value) in spec.names.iter().zip(evaluated) {
                                 if name.name == "_" {
                                     continue;
                                 }
@@ -84,20 +98,8 @@ impl BodyLowerer<'_> {
                                     );
                                 }
                                 self.names.remove(&name.name);
-                                let null_terminated = matches!(
-                                    source,
-                                    ast::Expr::Literal(ast::Literal::String(_, _))
-                                ) || matches!(source, ast::Expr::Name(path)
-                                if path.segments.len() == 1
-                                    && self.null_terminated_constants.contains(
-                                        &path.segments[0].name
-                                    ));
-                                if null_terminated {
-                                    self.null_terminated_constants.insert(name.name.clone());
-                                } else {
-                                    self.null_terminated_constants.remove(&name.name);
-                                }
-                                self.constants.insert(name.name.clone(), value);
+                                self.constants.insert(name.name.clone(), (value, name.span));
+                                self.declare_local(&name.name, "local constant", name.span);
                             }
                         }
                     }
@@ -144,6 +146,7 @@ impl BodyLowerer<'_> {
                                     hir::LocalKind::User,
                                     name.span,
                                 )?;
+                                self.declare_local(&name.name, "local variable", name.span);
                                 locals.push(Some(local));
                             }
                             statements.push(hir::Stmt::LocalDecl {
@@ -205,12 +208,16 @@ impl BodyLowerer<'_> {
                             }
                             let local = match expected {
                                 Some(_) => *self.names.get(&name.name)?,
-                                None => self.add_local(
-                                    name.name.clone(),
-                                    ty,
-                                    hir::LocalKind::User,
-                                    name.span,
-                                )?,
+                                None => {
+                                    let local = self.add_local(
+                                        name.name.clone(),
+                                        ty,
+                                        hir::LocalKind::User,
+                                        name.span,
+                                    )?;
+                                    self.declare_local(&name.name, "local variable", name.span);
+                                    local
+                                }
                             };
                             locals.push(Some(local));
                         }
@@ -300,7 +307,7 @@ impl BodyLowerer<'_> {
                                     return self.fail(path.span, "cannot assign to a constant");
                                 }
                                 if path.segments.len() == 1
-                                    && !self.names.contains_key(&path.segments[0].name)
+                                    && !self.has_local(&path.segments[0].name)
                                 {
                                     let name = &path.segments[0].name;
                                     if let Some(package) = self
@@ -332,7 +339,7 @@ impl BodyLowerer<'_> {
                         .map(|target| {
                             if matches!(target, ast::Expr::Name(path) if path.segments.len() == 1 && path.segments[0].name == "_") {
                                 Some(None)
-                            } else { self.lower_target(target).map(Some) }
+                            } else { self.lower_target(target, assignment.op.is_some()).map(Some) }
                         })
                         .collect::<Option<Vec<_>>>()?;
                         let expected = targets
@@ -383,12 +390,6 @@ impl BodyLowerer<'_> {
                         }
                     }
                     ast::Stmt::Return(statement) => {
-                        if self.defer_depth > 0 {
-                            return self.fail(
-                                statement.span,
-                                "return is not allowed inside a defer block",
-                            );
-                        }
                         let expected = returns.iter().copied().map(Some).collect::<Vec<_>>();
                         let values = self.lower_values(
                             &statement.values,
@@ -402,22 +403,7 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Defer(statement) => {
-                        if self.defer_depth > 0 {
-                            return self.fail(statement.span, "defer blocks cannot be nested");
-                        }
-                        if self.loop_depth > 0 {
-                            return self.fail(statement.span, "defer is not allowed inside a loop");
-                        }
-                        let id = self.next_defer_id;
-                        self.next_defer_id += 1;
-                        self.defer_depth += 1;
-                        let deferred = self.scoped_block(&statement.block, returns);
-                        self.defer_depth -= 1;
-                        statements.push(hir::Stmt::Defer {
-                            id,
-                            block: deferred?,
-                            span: statement.span,
-                        });
+                        statements.push(self.lower_defer(statement)?);
                     }
                     ast::Stmt::Trap { message, span } => {
                         statements.push(hir::Stmt::Trap {
@@ -427,6 +413,12 @@ impl BodyLowerer<'_> {
                     }
                     ast::Stmt::Block(block) => {
                         statements.push(hir::Stmt::Block(self.scoped_block(block, returns)?))
+                    }
+                    ast::Stmt::Unsafe(block) => {
+                        let previous = std::mem::replace(&mut self.in_unsafe, true);
+                        let lowered = self.scoped_block(block, returns);
+                        self.in_unsafe = previous;
+                        statements.push(hir::Stmt::Block(lowered?));
                     }
                     ast::Stmt::If(stmt) => {
                         let names = self.names.clone();
@@ -541,29 +533,36 @@ impl BodyLowerer<'_> {
                     ast::Stmt::Break(span) | ast::Stmt::Continue(span) => {
                         return self.fail(*span, "break/continue requires an enclosing loop");
                     }
+                    ast::Stmt::Switch(stmt) => statements.push(self.lower_switch(stmt, returns)?),
+                    ast::Stmt::Fallthrough(span) => {
+                        return self.fail(
+                            *span,
+                            "fallthrough must be the final statement of a non-final switch clause",
+                        );
+                    }
                 }
                 Some(())
             })();
             if lowered.is_none() {
                 self.names = names;
                 self.constants = constants;
-                self.null_terminated_constants = null_terminated_constants;
                 self.scope_names = scope_names;
                 self.poisoned_names = poisoned_names;
                 self.locals.truncate(locals_len);
+                self.captures
+                    .retain(|_, local| (local.0 as usize) < locals_len);
+                self.non_addressable_locals
+                    .retain(|local| (local.0 as usize) < locals_len);
                 self.statics.truncate(statics_len);
+                self.source_values.truncate(source_values_len);
                 self.loop_depth = loop_depth;
-                self.defer_depth = defer_depth;
-                self.next_defer_id = next_defer_id;
+                self.defer_state = defer_state;
                 statements.truncate(statements_len);
                 self.recover_failure(statement_span(statement));
                 poison_declared_names(statement, &mut self.poisoned_names);
             }
         }
-        Some(hir::Block {
-            statements,
-            span: block.span,
-        })
+        Some(hir::Block { statements, span })
     }
 }
 
@@ -600,8 +599,10 @@ fn statement_span(statement: &ast::Stmt) -> crate::source::Span {
         ast::Stmt::Defer(statement) => statement.span,
         ast::Stmt::InlineAssembly(statement) => statement.span,
         ast::Stmt::Trap { span, .. } | ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
-        ast::Stmt::Block(statement) => statement.span,
+        ast::Stmt::Block(statement) | ast::Stmt::Unsafe(statement) => statement.span,
         ast::Stmt::If(statement) => statement.span,
         ast::Stmt::For(statement) => statement.span,
+        ast::Stmt::Switch(statement) => statement.span,
+        ast::Stmt::Fallthrough(span) => *span,
     }
 }

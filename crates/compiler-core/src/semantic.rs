@@ -1,18 +1,8 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
 
 use crate::project::PackageId;
 use crate::source::Span;
-
-/// Target-neutral runtime operations; allocation layout is resolved downstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Intrinsic {
-    New(TypeId),
-    Alloc(TypeId),
-    Free,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeId(pub u32);
@@ -31,6 +21,7 @@ impl TypeId {
     pub const F64: Self = Self(10);
     pub const Q16: Self = Self(11);
     pub const Q32: Self = Self(12);
+    pub const STRING: Self = Self(13);
 }
 
 impl fmt::Display for TypeId {
@@ -42,25 +33,15 @@ impl fmt::Display for TypeId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeTable {
     definitions: Vec<TypeDefinition>,
-    generic_instances: BTreeMap<TypeId, GenericInstance>,
     struct_layout_sites: Vec<StructLayoutSite>,
     struct_layout_queries: Vec<(TypeId, Span)>,
     records_struct_layout_sites: bool,
-    struct_layout_specialization: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct StructLayoutSite {
     pub(crate) id: TypeId,
     pub(crate) span: Span,
-    pub(crate) requests: Vec<Span>,
-    pub(crate) specialization: Option<Arc<str>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GenericInstance {
-    pub declaration: String,
-    pub arguments: Vec<TypeId>,
 }
 
 impl Default for TypeTable {
@@ -76,19 +57,6 @@ impl TypeTable {
         name: &str,
     ) {
         for definition in &mut self.definitions {
-            if let Some(instance) = self.generic_instances.get_mut(&definition.id) {
-                // Generic declarations use logical owners, while their span is
-                // the application site and may belong to another package.
-                if let Some(suffix) = instance.declaration.strip_prefix("..") {
-                    instance.declaration = format!("{name}.{suffix}");
-                    if let Some(old) = &mut definition.name
-                        && let Some(suffix) = old.strip_prefix("..")
-                    {
-                        *old = format!("{name}.{suffix}");
-                    }
-                }
-                continue;
-            }
             if !files.contains(&definition.span.file) {
                 continue;
             }
@@ -102,11 +70,9 @@ impl TypeTable {
     pub fn new() -> Self {
         let mut table = Self {
             definitions: Vec::new(),
-            generic_instances: BTreeMap::new(),
             struct_layout_sites: Vec::new(),
             struct_layout_queries: Vec::new(),
             records_struct_layout_sites: true,
-            struct_layout_specialization: None,
         };
         for (name, kind) in [
             ("bool", TypeKind::Bool),
@@ -122,6 +88,7 @@ impl TypeTable {
             ("f64", TypeKind::F64),
             ("q16", TypeKind::Q16),
             ("q32", TypeKind::Q32),
+            ("string", TypeKind::String),
         ] {
             table.push(Some(name.to_string()), kind, Span::synthetic());
         }
@@ -132,22 +99,11 @@ impl TypeTable {
         &self.definitions
     }
 
-    pub(crate) fn record_struct_layout_site(
-        &mut self,
-        id: TypeId,
-        span: Span,
-        requests: Vec<Span>,
-    ) {
-        self.struct_layout_sites.push(StructLayoutSite {
-            id,
-            span,
-            requests,
-            specialization: self.struct_layout_specialization.clone(),
-        });
-    }
-
-    pub(crate) fn set_struct_layout_specialization(&mut self, specialization: Option<&str>) {
-        self.struct_layout_specialization = specialization.map(Arc::from);
+    pub(crate) fn record_struct_layout_site(&mut self, id: TypeId, span: Span) {
+        // Interning ignores spans. Keep each use's diagnostic origin separately.
+        if self.records_struct_layout_sites {
+            self.struct_layout_sites.push(StructLayoutSite { id, span });
+        }
     }
 
     pub(crate) fn take_struct_layout_sites(&mut self) -> Vec<StructLayoutSite> {
@@ -162,10 +118,6 @@ impl TypeTable {
         let result = resolve(self);
         self.set_struct_layout_site_recording(recording);
         result
-    }
-
-    pub(crate) fn records_struct_layout_sites(&self) -> bool {
-        self.records_struct_layout_sites
     }
 
     pub(crate) fn set_struct_layout_site_recording(&mut self, enabled: bool) -> bool {
@@ -201,28 +153,6 @@ impl TypeTable {
 
     pub fn reserve_defined(&mut self, name: String, span: Span) -> TypeId {
         self.push(Some(name), TypeKind::Pending, span)
-    }
-
-    pub fn reserve_generic_defined(
-        &mut self,
-        name: String,
-        declaration: String,
-        arguments: Vec<TypeId>,
-        span: Span,
-    ) -> TypeId {
-        let id = self.reserve_defined(name, span);
-        self.generic_instances.insert(
-            id,
-            GenericInstance {
-                declaration,
-                arguments,
-            },
-        );
-        id
-    }
-
-    pub fn generic_instance(&self, id: TypeId) -> Option<&GenericInstance> {
-        self.generic_instances.get(&id)
     }
 
     pub fn define(&mut self, id: TypeId, kind: TypeKind) {
@@ -281,6 +211,33 @@ impl TypeTable {
                     | TypeKind::I32
                     | TypeKind::U64
                     | TypeKind::I64
+            )
+        )
+    }
+
+    pub(crate) fn is_raw_pointer(&self, id: TypeId) -> bool {
+        matches!(self.underlying_kind(id), Some(TypeKind::RawPointer(_)))
+    }
+
+    pub(crate) fn allows_raw_pointer_cast(&self, from: TypeId, to: TypeId) -> bool {
+        (from == TypeId::U32 && self.is_raw_pointer(to))
+            || (self.is_raw_pointer(from) && to == TypeId::U32)
+            || self.underlying_id(from) == self.underlying_id(to)
+    }
+
+    pub(crate) fn is_raw_memory_scalar(&self, id: TypeId) -> bool {
+        matches!(
+            self.underlying_kind(id),
+            Some(
+                TypeKind::Bool
+                    | TypeKind::U8
+                    | TypeKind::I8
+                    | TypeKind::U16
+                    | TypeKind::I16
+                    | TypeKind::U32
+                    | TypeKind::I32
+                    | TypeKind::F32
+                    | TypeKind::Q16
             )
         )
     }
@@ -347,10 +304,19 @@ impl TypeTable {
                     | TypeKind::I32
                     | TypeKind::F32
                     | TypeKind::Q16
+                    | TypeKind::RawPointer(_),
+                ) => Ok((4, 4)),
+                Some(
+                    TypeKind::U64
+                    | TypeKind::I64
+                    | TypeKind::F64
+                    | TypeKind::Q32
                     | TypeKind::Pointer(_)
                     | TypeKind::Function(_),
-                ) => Ok((4, 4)),
-                Some(TypeKind::U64 | TypeKind::I64 | TypeKind::F64 | TypeKind::Q32) => Ok((8, 4)),
+                ) => Ok((8, 4)),
+                Some(TypeKind::Slice(_)) => Ok((16, 4)),
+                Some(TypeKind::String) => Ok((12, 4)),
+                Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
                     let (size, alignment) = visit(table, *element, depth + 1)?;
                     Ok((
@@ -422,13 +388,47 @@ pub enum TypeKind {
     Function(FunctionType),
     Array { length: u32, element: TypeId },
     Struct(StructType),
+    Interface(Vec<InterfaceMethod>),
     Defined { underlying: TypeId },
+    RawPointer(TypeId),
+    Slice(TypeId),
+    String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FunctionType {
     pub parameters: Vec<TypeId>,
     pub returns: Vec<TypeId>,
+    /// The final ABI parameter is a slice when source calls accept a variadic tail.
+    pub variadic: bool,
+}
+
+impl FunctionType {
+    pub(crate) fn same_abi(&self, other: &Self) -> bool {
+        self.parameters == other.parameters && self.returns == other.returns
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MethodKey {
+    pub name: String,
+    pub private_owner: Option<String>,
+}
+
+impl MethodKey {
+    pub(crate) fn new(name: &str, package: &str) -> Self {
+        Self {
+            name: name.into(),
+            private_owner: (!name.as_bytes().first().is_some_and(u8::is_ascii_uppercase))
+                .then(|| package.into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InterfaceMethod {
+    pub key: MethodKey,
+    pub signature: FunctionType,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -440,6 +440,7 @@ pub struct StructType {
 pub struct StructField {
     pub name: String,
     pub ty: TypeId,
+    pub embedded: bool,
     /// Private names are package-qualified; exported names have no owner.
     pub private_owner: Option<PackageId>,
     /// Diagnostic origin only, never part of structural type identity.
@@ -448,7 +449,10 @@ pub struct StructField {
 
 impl PartialEq for StructField {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.ty == other.ty && self.private_owner == other.private_owner
+        self.name == other.name
+            && self.ty == other.ty
+            && self.private_owner == other.private_owner
+            && self.embedded == other.embedded
     }
 }
 
@@ -459,6 +463,7 @@ impl Hash for StructField {
         self.name.hash(state);
         self.ty.hash(state);
         self.private_owner.hash(state);
+        self.embedded.hash(state);
     }
 }
 
@@ -472,19 +477,6 @@ impl fmt::Display for TypeDisplay<'_> {
         let Some(definition) = self.table.get(self.id) else {
             return write!(f, "<invalid-type#{}>", self.id.0);
         };
-        if let Some(instance) = self.table.generic_instance(self.id) {
-            let declaration = instance
-                .declaration
-                .strip_prefix("..")
-                .unwrap_or(&instance.declaration);
-            let arguments = instance
-                .arguments
-                .iter()
-                .map(|argument| self.table.display(*argument).to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return write!(f, "{declaration}[{arguments}]");
-        }
         if let Some(name) = &definition.name {
             return f.write_str(name);
         }
@@ -503,12 +495,23 @@ impl fmt::Display for TypeDisplay<'_> {
             TypeKind::F64 => f.write_str("f64"),
             TypeKind::Q16 => f.write_str("q16"),
             TypeKind::Q32 => f.write_str("q32"),
+            TypeKind::String => f.write_str("string"),
             TypeKind::Pointer(inner) => write!(f, "*{}", self.table.display(*inner)),
+            TypeKind::RawPointer(inner) => write!(f, "raw *{}", self.table.display(*inner)),
             TypeKind::Function(signature) => {
                 let parameters = signature
                     .parameters
                     .iter()
-                    .map(|ty| self.table.display(*ty).to_string())
+                    .enumerate()
+                    .map(|(index, ty)| {
+                        if signature.variadic
+                            && index + 1 == signature.parameters.len()
+                            && let Some(TypeKind::Slice(element)) = self.table.kind(*ty)
+                        {
+                            return format!("...{}", self.table.display(*element));
+                        }
+                        self.table.display(*ty).to_string()
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 let returns = signature
@@ -519,6 +522,8 @@ impl fmt::Display for TypeDisplay<'_> {
                     .join(", ");
                 write!(f, "func({parameters}) -> ({returns})")
             }
+            TypeKind::Slice(element) => write!(f, "[]{}", self.table.display(*element)),
+            TypeKind::Interface(_) => f.write_str("interface"),
             TypeKind::Array { length, element } => {
                 write!(f, "[{length}]{}", self.table.display(*element))
             }

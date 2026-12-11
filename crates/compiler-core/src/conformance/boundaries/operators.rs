@@ -17,7 +17,7 @@ pub(super) fn rows() -> Vec<Row> {
             } else {
                 integer
                     || (*ty == "f32" && (comparison || matches!(op, "+" | "-" | "*" | "/")))
-                    || (matches!(*ty, "bool" | "*u8" | "*i32" | "func()") && equality)
+                    || (matches!(*ty, "bool" | "*u8" | "*i32") && equality)
             };
             let rhs = if shift { "u32" } else { ty };
             let result = if comparison || logical { "bool" } else { ty };
@@ -31,6 +31,8 @@ pub(super) fn rows() -> Vec<Row> {
                 row
             } else if logical {
                 row.reject(IDENTICAL, "lhs")
+            } else if *ty == "func()" && equality {
+                row.reject("function values can only be compared to nil", expr)
             } else {
                 row.reject("invalid binary operand type", expr)
             });

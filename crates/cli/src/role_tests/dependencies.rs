@@ -32,7 +32,7 @@ fn id(result: &CompileResult, package: &str) -> String {
         .clone()
 }
 #[test]
-fn role_08_09_final_edge_selection_executes_generic_definition_context() {
+fn role_08_09_final_edge_selection_executes_function_definition_context() {
     for (case, manifest, selected, expected) in [
         (
             "ROLE-08.final-bool / ROLE-09.selected-api",
@@ -85,7 +85,7 @@ fn role_08_09_final_edge_selection_executes_generic_definition_context() {
         f.runner(&manifest);
         if case == "ROLE-09.roleless-default" {
             f.put("child/ond.toml", "[project]\nname=\"child\"\n");
-            f.put("child/lib.ond","package child\nfunc Value[T](x:T)->i32{return 10}\nfunc CommonApi()->i32{return 1}\n");
+            f.put("child/lib.ond","package child\nfunc Value(_:i32)->i32{return 10}\nfunc CommonApi()->i32{return 1}\n");
         }
         let compiled = build(&f, selected);
         assert_eq!(result(&f, selected), expected, "{case}");
@@ -116,7 +116,7 @@ fn role_02_dependency_omission_does_not_inherit_root_named_role() {
     );
     f.put(
         "child/lib.ond",
-        "package child\nfunc Value[T](x:T)->i32{role Internal{return 11};return 22}\n",
+        "package child\nfunc Value(_:i32)->i32{role Internal{return 11};return 22}\n",
     );
     for selected in [None, Some("Debug"), Some("Release")] {
         build(&f, selected);
@@ -150,7 +150,7 @@ fn role_08_same_project_import_and_role_wrapper_private_api_execute() {
         "runner/local/l.ond",
         "package local\nfunc Read()->i32{return 5}\n",
     );
-    f.put("runner/main.ond","package main\nimport \"child\"\nimport \"runner/local\"\nvar Result:i32\nfunc main(){Result=child.Value[i32](7)+local.Read()}\n");
+    f.put("runner/main.ond","package main\nimport \"child\"\nimport \"runner/local\"\nvar Result:i32\nfunc main(){Result=child.Value(7)+local.Read()}\n");
     build(&f, None);
     assert_eq!(result(&f, None), 25, "ROLE-08.same-project-import");
     f.put("child/lib.ond","package child\ntype Counter struct{value:i32}\nfunc privateValue()->i32{return 7}\nfunc (c:Counter) privateRead()->i32{return c.value}\nrole Test {func VerifyPrivate()->i32{var c=Counter{value:13};return privateValue()+c.privateRead()}}\n");
@@ -194,7 +194,7 @@ fn role_10_agreeing_paths_execute_once_per_shared_project_identity() {
     );
     f.put(
         "other/lib.ond",
-        "package other\nimport \"child\"\nfunc Read()->i32{return child.Value[i32](2)}\n",
+        "package other\nimport \"child\"\nfunc Read()->i32{return child.Value(2)}\n",
     );
     let diamond = build(&f, None);
     assert_eq!(result(&f, None), 20, "ROLE-10.diamond-agreement");

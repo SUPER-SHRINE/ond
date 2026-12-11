@@ -5,6 +5,9 @@ mod bounds_tests;
 #[cfg(test)]
 mod branch_tests;
 mod calls;
+mod composition;
+#[cfg(test)]
+mod composition_tests;
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]
@@ -12,11 +15,14 @@ mod debug_tests;
 mod discarded_call_results;
 #[cfg(test)]
 mod discarded_call_results_tests;
+#[cfg(test)]
+mod dispatch_tests;
 mod emit;
 mod frame;
 #[cfg(test)]
 mod frame_tests;
 mod function;
+pub(crate) mod gc;
 #[cfg(test)]
 mod global_tests;
 mod globals;
@@ -46,12 +52,17 @@ mod private_copy_loop_tests;
 mod quotient_reuse;
 #[cfg(test)]
 mod quotient_reuse_tests;
-mod raw_induction;
 mod readonly;
 mod return_relay;
 #[cfg(test)]
 mod return_relay_tests;
 pub mod runtime;
+mod slices;
+#[cfg(test)]
+mod slices_tests;
+mod strings;
+#[cfg(test)]
+mod strings_tests;
 #[cfg(test)]
 mod test_build_tests;
 #[cfg(test)]
@@ -63,14 +74,100 @@ use crate::{
     source::Span,
 };
 use ond_compiler_core::mir;
+use ond_protocol::EscapeSummary;
 use ond_protocol::debug::{
     DebugObject, ObjectDebugRange, ObjectFunctionDebug, ObjectUnwindRow, SourceLocation,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
 pub struct CodegenOutput {
     pub objects: Vec<Object>,
     pub debug: Vec<DebugObject>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalPlacement {
+    Stack,
+    GcHeap,
+}
+
+/// Compute the backend's actual placement for source locals in validated owner snapshots.
+/// This plans frames but does not lower functions or emit code.
+pub fn local_placements(
+    cache: &ond_compiler_core::SemanticCache,
+) -> BTreeMap<(std::path::PathBuf, usize), LocalPlacement> {
+    let mut summaries: BTreeMap<String, ond_protocol::EscapeSummary> = BTreeMap::new();
+    let mut placements = BTreeMap::new();
+    cache.for_each_validated_mir(|owner, project, sources| {
+        let cached = project
+            .packages
+            .iter()
+            .filter(|package| package.logical_path != owner)
+            .map(|package| {
+                (
+                    package.logical_path.clone(),
+                    summaries.get(&package.logical_path).cloned(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let external: gc::escape::NoEscape = summaries
+            .values()
+            .flat_map(|summary| {
+                summary
+                    .noescape
+                    .iter()
+                    .map(|(name, indices)| (name.clone(), indices.clone()))
+            })
+            .collect();
+        let (noescape, emitted) = gc::escape::summarize_with_external(project, &cached, &external);
+        summaries.extend(emitted);
+        for package in project.packages.iter().filter(|p| p.logical_path == owner) {
+            for function in &package.functions {
+                let signature = mir::FunctionType {
+                    variadic: false,
+                    parameters: function
+                        .parameters
+                        .iter()
+                        .map(|id| function.locals[id.0 as usize].ty)
+                        .collect(),
+                    returns: function.returns.clone(),
+                };
+                let Ok(abi) = layout::abi(&project.types, &signature, function.span) else {
+                    continue;
+                };
+                let aggregates =
+                    local_aggregate::LocalAggregates::new(&project.types, function, &abi);
+                let copies = if aggregates.is_none() {
+                    private_array_copy::Plan::new(&project.types, function, &abi)
+                } else {
+                    private_array_copy::Plan::default()
+                };
+                let Ok(frame) =
+                    frame::Frame::new(function, &project.types, &abi, &copies, &noescape)
+                else {
+                    continue;
+                };
+                for local in &function.locals {
+                    if local.kind == mir::LocalKind::Temporary
+                        || local.name.is_none()
+                        || local.span.is_synthetic()
+                        || copies.eliminated_locals.contains(&local.id)
+                    {
+                        continue;
+                    }
+                    let placement = if frame.promoted.contains(&local.id) {
+                        LocalPlacement::GcHeap
+                    } else {
+                        LocalPlacement::Stack
+                    };
+                    let source = sources.file(local.span.file);
+                    placements.insert((source.path().to_path_buf(), local.span.start), placement);
+                }
+            }
+        }
+    });
+    placements
 }
 
 fn error(span: Span, message: impl Into<String>) -> Diagnostic {
@@ -128,7 +225,22 @@ pub fn codegen_selected_with_debug(
         &std::collections::BTreeMap<crate::source::FileId, String>,
     )>,
 ) -> Result<CodegenOutput, FrontendError> {
-    codegen_selected_using(project, selected, debug_sources, raw_induction::lower)
+    codegen_artifacts(project, selected, debug_sources, &BTreeMap::new()).map(|(code, _)| code)
+}
+
+/// Use escape summaries from reused dependencies and emit summaries for rebuilt packages.
+pub fn codegen_artifacts(
+    project: &mir::Project,
+    selected: &BTreeSet<String>,
+    debug_sources: Option<(
+        &crate::source::SourceDb,
+        &BTreeMap<crate::source::FileId, String>,
+    )>,
+    cached: &BTreeMap<String, Option<EscapeSummary>>,
+) -> Result<(CodegenOutput, BTreeMap<String, EscapeSummary>), FrontendError> {
+    let (known, summaries) = gc::escape::summarize(project, cached);
+    let code = codegen_selected_using(project, selected, debug_sources, &known, function::lower)?;
+    Ok((code, summaries))
 }
 
 fn codegen_selected_using(
@@ -138,9 +250,9 @@ fn codegen_selected_using(
         &crate::source::SourceDb,
         &std::collections::BTreeMap<crate::source::FileId, String>,
     )>,
+    noescape: &gc::escape::NoEscape,
     lower: impl Fn(
         &mir::Project,
-        &[mir::Global],
         &mir::Function,
         &mut emit::Emitter,
     ) -> Result<function::PendingFunctionDebug, Diagnostic>,
@@ -159,18 +271,19 @@ fn codegen_selected_using(
                 continue;
             }
             let mut emitter = emit::Emitter::default();
+            emitter.noescape = noescape.clone();
             let mut debug = DebugObject {
                 package: package.logical_path.clone(),
                 ..DebugObject::default()
             };
             let (global_data, bss, mut symbols, mut global_relocations) =
                 globals::storage(&project.types, package)?;
-            let (rodata, rodata_symbols, rodata_relocations) =
-                readonly::storage(&project.types, package)?;
+            let (mut rodata, rodata_symbols, mut rodata_relocations) =
+                readonly::storage(&project.types, package, &mut emitter.strings)?;
             symbols.extend(rodata_symbols);
             for f in package.functions.iter().chain(package.initializer.iter()) {
                 let start = emitter.offset(f.span)?;
-                let pending = lower(project, &package.globals, f, &mut emitter)?;
+                let pending = lower(project, f, &mut emitter)?;
                 let size = emitter.offset(f.span)? - start;
                 let source = debug_sources
                     .and_then(|(sources, paths)| source_location(sources, paths, f.span));
@@ -207,7 +320,11 @@ fn codegen_selected_using(
                     }));
                 symbols.push(Symbol {
                     name: f.name.clone(),
-                    binding: SymbolBinding::Exported,
+                    binding: if f.name.starts_with(mir::INTERFACE_ADAPTER_PREFIX) {
+                        SymbolBinding::Local
+                    } else {
+                        SymbolBinding::Exported
+                    },
                     kind: SymbolKind::Function,
                     section: Some(SectionKind::Text),
                     offset: start,
@@ -243,6 +360,15 @@ fn codegen_selected_using(
                     }],
                 });
             }
+            emitter.strings.write(&mut rodata, &mut symbols)?;
+            composition::write_tables(package, &mut rodata, &mut symbols, &mut rodata_relocations)?;
+            std::mem::take(&mut emitter.gc).write(
+                &project.types,
+                package,
+                &mut rodata,
+                &mut symbols,
+                &mut rodata_relocations,
+            )?;
             let (data, mut relocations) = emitter.finish()?;
             relocations.append(&mut global_relocations);
             relocations.extend(rodata_relocations);

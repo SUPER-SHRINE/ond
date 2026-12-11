@@ -18,7 +18,7 @@ impl BodyLowerer<'_> {
             return None;
         }
         let name = path.segments[0].name.as_str();
-        let shadowed = self.names.contains_key(name)
+        let shadowed = self.has_local(name)
             || self.constants.contains_key(name)
             || self
                 .universe
@@ -61,13 +61,29 @@ impl BodyLowerer<'_> {
                 span: *span,
             });
         }
-        self.fail(*span, "len requires an array or matching operator")
+        if matches!(
+            self.types.underlying_kind(value.ty),
+            Some(TypeKind::Slice(_) | TypeKind::String)
+        ) {
+            return Some(hir::Expr {
+                kind: hir::ExprKind::SliceMeasure {
+                    slice: Box::new(value),
+                    capacity: false,
+                },
+                ty: TypeId::U32,
+                span: *span,
+            });
+        }
+        self.fail(
+            *span,
+            "len requires an array, slice, string, or matching operator",
+        )
     }
 
     pub(super) fn value_builtin(&self, source: &ast::Expr) -> bool {
         matches!(
             self.builtin_name(source),
-            Some("len" | "thisFile" | "thisLine")
+            Some("len" | "cap" | "append" | "thisFile" | "thisLine")
         )
     }
 
@@ -138,26 +154,9 @@ impl BodyLowerer<'_> {
             },
             str::to_string,
         );
-        self.source_builtin_depth += 1;
-        let array = self.lower_string_bytes(path.into_bytes(), *span, None);
-        self.source_builtin_depth -= 1;
-        let array = array?;
-        let element = hir::Expr {
-            kind: hir::ExprKind::Index {
-                base: Box::new(array),
-                index: Box::new(hir::Expr {
-                    kind: hir::ExprKind::Integer(0),
-                    ty: TypeId::U32,
-                    span: *span,
-                }),
-            },
-            ty: TypeId::U8,
-            span: *span,
-        };
-        let pointer = self.types.pointer(TypeId::U8, *span);
         Some(hir::Expr {
-            kind: hir::ExprKind::AddressOf(Box::new(element)),
-            ty: pointer,
+            kind: hir::ExprKind::SourceFile(path.into_bytes()),
+            ty: TypeId::STRING,
             span: *span,
         })
     }
@@ -168,46 +167,18 @@ impl BodyLowerer<'_> {
         span: Span,
         expected: Option<TypeId>,
     ) -> Option<hir::Expr> {
-        let length = match u32::try_from(bytes.len()) {
-            Ok(length) => length,
-            Err(_) => return self.fail(span, "string literal is too large"),
-        };
-        let literal_ty = self.types.intern(
-            TypeKind::Array {
-                length,
-                element: TypeId::U8,
-            },
-            span,
-        );
-        if expected.is_some_and(|expected| expected != literal_ty) {
-            return self.fail(
-                span,
-                "string literal type must exactly match the destination array type",
-            );
+        if u32::try_from(bytes.len()).is_err() {
+            return self.fail(span, "string literal is too large");
         }
-        let values = bytes
-            .into_iter()
-            .enumerate()
-            .map(|(index, byte)| {
-                (
-                    index as u32,
-                    hir::Expr {
-                        kind: hir::ExprKind::Integer(u64::from(byte)),
-                        ty: TypeId::U8,
-                        span,
-                    },
-                )
-            })
-            .collect();
-        let value = hir::Expr {
-            kind: hir::ExprKind::Composite(values),
-            ty: literal_ty,
-            span,
-        };
-        if self.constant_depth == 0 {
-            Some(self.anonymous_static(value, span, true))
-        } else {
-            Some(value)
+        if let Some(expected) = expected
+            && expected != TypeId::STRING
+        {
+            return self.type_mismatch(span, expected, TypeId::STRING);
         }
+        Some(hir::Expr {
+            kind: hir::ExprKind::StringBytes(bytes),
+            ty: TypeId::STRING,
+            span,
+        })
     }
 }

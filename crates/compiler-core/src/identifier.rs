@@ -34,6 +34,7 @@ pub(crate) fn builtin_type(name: &str) -> bool {
             | "f64"
             | "q16"
             | "q32"
+            | "string"
     )
 }
 
@@ -44,14 +45,14 @@ pub(crate) fn reserved_builtin(name: &str) -> bool {
     builtin_type(name)
         || matches!(
             name,
-            "alloc"
-                | "free"
-                | "len"
+            "len"
+                | "cap"
+                | "make"
+                | "append"
                 | "trap"
                 | "sizeof"
                 | "alignof"
                 | "thisFile"
                 | "thisLine"
-                | "new"
         )
 }

@@ -30,7 +30,7 @@ fn generation(label: &str, declaration: &str) -> Value {
     .unwrap()
 }
 fn owner(variant: &str, name: &str) -> Value {
-    json!({"declaration":{variant:{"package":"main","name":name}},"receiver_arguments":[],"type_arguments":[]})
+    json!({variant:{"package":"main","name":name}})
 }
 fn value(ty: Value, kind: Value) -> Value {
     json!({"ty":ty,"kind":kind})
@@ -66,20 +66,20 @@ fn assert_constants(generation: &Value, owner: Value, values: Vec<Value>) {
 fn maximal_and_duplicate_constants() {
     let g = generation(
         "generation-maximal",
-        "func value(x:i32)->i32{return x+((1+2)*3)}",
+        "func Value(x:i32)->i32{return x+((1+2)*3)}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("I32"), 9)],
     );
     let g = generation(
         "generation-duplicate",
-        "func value(x:i32)->i32{if x>0{return x+1};return x+1}",
+        "func Value(x:i32)->i32{if x>0{return x+1};return x+1}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("I32"), 0), integer(json!("I32"), 1)],
     );
 }
@@ -88,7 +88,7 @@ fn maximal_and_duplicate_constants() {
 fn source_information_calls_add_only_source_types() {
     let g = generation(
         "generation-source-information",
-        "func value(){_=thisFile();_=thisLine()}",
+        "func Value(){_=thisFile();_=thisLine()}",
     );
     assert_eq!(g["constants"], json!([]));
     assert!(
@@ -100,13 +100,14 @@ fn source_information_calls_add_only_source_types() {
         "{g}"
     );
     assert!(g["types"].as_array().unwrap().contains(&json!("U32")));
-    let g=generations("generation-source-information-contexts","package main\nfunc value[T](x:T)->T{_=thisLine();return x}\nfunc emit(line:u32){}\nfunc main(){_=false&&(thisLine()==0);defer {emit(thisLine())};_=value[u8](1)}\n",None).remove("main").unwrap();
+    assert!(g["types"].as_array().unwrap().contains(&json!("String")));
+    let g=generations("generation-source-information-contexts","package main\nfunc Value(x:u8)->u8{_=thisLine();return x}\nfunc emit(_:u32){}\nfunc main(){_=false&&(thisLine()==0);defer emit(thisLine());_=Value(1)}\n",None).remove("main").unwrap();
     assert!(
         g["constants"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|constant| constant["owner"]["declaration"]["Function"]["name"] == "main"),
+            .all(|constant| constant["owner"]["Function"]["name"] == "main"),
         "{g}"
     );
     assert!(g["types"].as_array().unwrap().contains(&json!("U32")));
@@ -149,10 +150,10 @@ fn short_circuit_preserves_types_and_declaration_values() {
 fn type_length_contributes_only_to_type_shape() {
     let g = generation("generation-length", "type A [1+2]u8");
     assert_eq!(g["constants"], json!([]));
-    assert_eq!(g["instances"], json!([]));
-    let identity = json!({"package":"main","name":"A","arguments":[]});
+    assert!(g.get("instances").is_none());
+    let identity = json!({"package":"main","name":"A"});
     let mut types = vec![
-        json!({"Function":{"parameters":[],"returns":[]}}),
+        json!({"Function":{"parameters":[],"returns":[],"variadic":false}}),
         json!({"Defined":identity}),
         array(3, json!("U8")),
         json!("U8"),
@@ -166,22 +167,23 @@ fn type_length_contributes_only_to_type_shape() {
 }
 
 #[test]
-fn intrinsic_call_results_are_source_types_in_all_value_contexts() {
+fn managed_address_results_are_source_types_in_value_contexts() {
     let mut expected = vec![
         json!("U8"),
-        json!("U32"),
-        json!({"Pointer":"U8"}),
-        json!({"Function":{"parameters":[],"returns":[]}}),
+        array(1, json!("U8")),
+        json!({"Pointer":array(1, json!("U8"))}),
+        json!({"Function":{"parameters":[{"Pointer":array(1, json!("U8"))}],"returns":[],"variadic":false}}),
+        json!({"Function":{"parameters":[],"returns":[],"variadic":false}}),
     ];
     expected.sort_by_key(Value::to_string);
     for (label, body) in [
-        ("discard", "_=alloc[u8](1)"),
-        ("statement", "alloc[u8](1)"),
-        ("declaration", "var p=alloc[u8](1);_=p"),
+        ("discard", "_=&[1]u8{}"),
+        ("argument", "Accept(&[1]u8{})"),
+        ("declaration", "var p=&[1]u8{};_=p"),
     ] {
         let g = generations(
-            &format!("generation-alloc-{label}"),
-            &format!("package main\nfunc main(){{{body}}}\n"),
+            &format!("generation-managed-address-{label}"),
+            &format!("package main\nfunc Accept(_:*[1]u8){{}}\nfunc main(){{{body}}}\n"),
             None,
         )
         .remove("main")
@@ -191,20 +193,20 @@ fn intrinsic_call_results_are_source_types_in_all_value_contexts() {
 }
 
 #[test]
-fn root_generic_nominals_use_manifest_identity_in_generation_and_interface() {
-    let f = Fixture::new("generation-root-generic");
+fn root_nominals_use_manifest_identity_in_generation_and_interface() {
+    let f = Fixture::new("generation-root-nominal");
     fs::write(f.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
-    fs::write(f.0.join("main.ond"),"package main\ntype Box[T] struct{Value:T}\ntype Public struct{Value:Box[u8]}\nfunc main(){var b:Box[u8];_=b}\n").unwrap();
+    fs::write(f.0.join("main.ond"),"package main\ntype box struct{Value:u8}\ntype Public struct{Value:box}\nfunc main(){var b:box;_=b}\n").unwrap();
     let (compilation, generation) = ond_compiler_core::compile_loaded_project_with_generation(
         crate::input::load(&f.request()).unwrap(),
     )
     .unwrap();
     let g: Value = serde_json::from_str(&generation.packages["p"]).unwrap();
-    let boxed = json!({"package":"p","name":"Box","arguments":["U8"]});
-    let public = json!({"package":"p","name":"Public","arguments":[]});
+    let boxed = json!({"package":"p","name":"box"});
+    let public = json!({"package":"p","name":"Public"});
     let mut nominals = vec![
-        json!({"identity":boxed,"underlying":{"Struct":[{"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}),
-        json!({"identity":public,"underlying":{"Struct":[{"name":"Value","ty":{"Defined":boxed},"private_owner":null}]},"methods":[]}),
+        json!({"identity":boxed,"underlying":{"Struct":[{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}),
+        json!({"identity":public,"underlying":{"Struct":[{"embedded":false,"name":"Value","ty":{"Defined":boxed},"private_owner":null}]},"methods":[]}),
     ];
     nominals.sort_by_key(|value| value["identity"].to_string());
     assert_eq!(g["nominals"], json!(nominals));
@@ -217,21 +219,21 @@ fn root_generic_nominals_use_manifest_identity_in_generation_and_interface() {
         interface
             .types
             .iter()
-            .any(|ty| ty.name.as_deref() == Some("p.Box[\"U8\"]")),
+            .any(|ty| ty.name.as_deref() == Some("p.box")),
         "{interface:?}"
     );
 }
 
 #[test]
-fn root_normalization_preserves_a_foreign_named_generic_owner() {
-    let f = Fixture::new("generation-foreign-main-generic");
+fn root_normalization_preserves_a_foreign_nominal_owner() {
+    let f = Fixture::new("generation-foreign-nominal");
     fs::write(f.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
-    fs::write(f.0.join("main.ond"),"package main\nimport other \"foreign\"\ntype Public struct{Value:other.Box[u8]}\nfunc main(){}\n").unwrap();
+    fs::write(f.0.join("main.ond"),"package main\nimport other \"foreign\"\ntype Public struct{Value:other.Box}\nfunc main(){}\n").unwrap();
     let request = f.request();
     crate::dependency_test_support::source(
         &f.0,
         "foreign/box.ond",
-        "package foreign\ntype Box[T] struct{Value:T}\n",
+        "package foreign\ntype Box struct{Value:u8}\n",
     );
     let (compilation, generation) = ond_compiler_core::compile_loaded_project_with_generation(
         crate::input::load(&request).unwrap(),
@@ -243,8 +245,7 @@ fn root_normalization_preserves_a_foreign_named_generic_owner() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|nominal| nominal["identity"]
-                == json!({"package":"foreign","name":"Box","arguments":["U8"]})),
+            .any(|nominal| nominal["identity"] == json!({"package":"foreign","name":"Box"})),
         "{g}"
     );
     let interface = ond_compiler_core::export::package(&compilation.hir, "p").unwrap();
@@ -252,7 +253,7 @@ fn root_normalization_preserves_a_foreign_named_generic_owner() {
         interface
             .types
             .iter()
-            .any(|ty| ty.name.as_deref() == Some("foreign.Box[\"U8\"]")),
+            .any(|ty| ty.name.as_deref() == Some("foreign.Box")),
         "{interface:?}"
     );
 }
@@ -264,13 +265,9 @@ fn nested_static_and_strings_include_semantic_aggregates() {
     let outer = composite(array(2, inner), vec![a.clone(), b.clone()]);
     let g = generation("generation-grid", "const Grid=[2][1]u8{[1]u8{3},[1]u8{4}}");
     assert_constants(&g, owner("Constant", "Grid"), vec![outer, a, b]);
-    let inner = array(2, json!("U8"));
-    let bytes = composite(
-        inner.clone(),
-        vec![integer(json!("U8"), 97), integer(json!("U8"), 98)],
-    );
-    let outer = composite(array(1, inner), vec![bytes.clone()]);
-    let g = generation("generation-text", "const Text=[1][2]u8{\"ab\"}");
+    let bytes = value(json!("String"), json!({"String":[97,98]}));
+    let outer = composite(array(1, json!("String")), vec![bytes.clone()]);
+    let g = generation("generation-text", "const Text=[1]string{\"ab\"}");
     assert_constants(
         &g,
         owner("Constant", "Text"),
@@ -278,52 +275,49 @@ fn nested_static_and_strings_include_semantic_aggregates() {
     );
     let g = generation(
         "generation-runtime-text",
-        "func value(){var t=[1][2]u8{\"ab\"};_=t}",
+        "func Value(){var t=[1]string{\"ab\"};_=t}",
     );
-    assert_constants(&g, owner("Function", "value"), vec![outer, bytes]);
+    assert_constants(&g, owner("Function", "Value"), vec![outer, bytes]);
 }
 
 #[test]
 fn static_storage_retains_constant_scalar_parents() {
-    let bytes = composite(
-        array(2, json!("U8")),
-        vec![integer(json!("U8"), 97), integer(json!("U8"), 98)],
-    );
+    let bytes = value(json!("String"), json!({"String":[97,98]}));
     let g = generation(
         "generation-static-len",
-        "func value()->u32{return len(\"ab\")}",
+        "func Value()->u32{return len(\"ab\")}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("U32"), 2), bytes.clone()],
     );
     let g = generation(
         "generation-static-index",
-        "func value()->u8{return \"ab\"[0]}",
+        "func Value()->u8{return \"ab\"[0]}",
     );
     assert_constants(
         &g,
-        owner("Function", "value"),
+        owner("Function", "Value"),
         vec![integer(json!("U8"), 97), bytes],
     );
     let g = generation(
         "generation-named-index",
-        "const A=[1]u8{3}\nfunc value()->u8{return A[0]}",
+        "const A=[1]u8{3}\nfunc Value()->u8{return A[0]}",
     );
     assert!(
         g["constants"]
             .as_array()
             .unwrap()
-            .contains(&json!({"owner":owner("Function","value"),"value":integer(json!("U8"),3)})),
+            .contains(&json!({"owner":owner("Function", "Value"),"value":integer(json!("U8"),3)})),
         "{g}"
     );
 }
 #[test]
 fn imported_methods_close_types_and_adjusted_receiver_types() {
-    let g=generations("generation-method-types","package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b;b.Set(1);lib.Identity[u8](1)}\n",Some("package lib\ntype hidden struct{}\ntype Box struct{}\nfunc(b:Box) Method(x:hidden)->hidden{return x}\nfunc(b:*Box) Set(v:u8){}\nfunc Identity[T](x:T)->T{return x}\n")).remove("main").unwrap();
-    let hidden = json!({"package":"main/lib","name":"hidden","arguments":[]});
-    let boxed = json!({"Defined":{"package":"main/lib","name":"Box","arguments":[]}});
+    let g=generations("generation-method-types","package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b;b.Set(1);lib.Identity(1)}\n",Some("package lib\ntype hidden struct{}\ntype Box struct{}\nfunc(b:Box) Method(x:hidden)->hidden{return x}\nfunc(b:*Box) Set(_:u8){}\nfunc Identity(x:u8)->u8{return x}\n")).remove("main").unwrap();
+    let hidden = json!({"package":"main/lib","name":"hidden"});
+    let boxed = json!({"Defined":{"package":"main/lib","name":"Box"}});
     assert!(
         g["nominals"]
             .as_array()
@@ -334,66 +328,45 @@ fn imported_methods_close_types_and_adjusted_receiver_types() {
     );
     for ty in [
         json!({"Pointer":boxed}),
-        json!({"Function":{"parameters":["U8"],"returns":["U8"]}}),
+        json!({"Function":{"parameters":["U8"],"returns":["U8"],"variadic":false}}),
     ] {
         assert!(g["types"].as_array().unwrap().contains(&ty), "{ty}: {g}");
     }
 }
 
 #[test]
-fn generic_instances_and_constant_owners_use_source_identity() {
+fn constant_owners_and_methods_use_declaration_identity() {
     let generations = generations(
-        "generation-instances",
-        r#"package main
-import "main/lib"
-func observe()->u32{var b:lib.Box[u8];var f:func(u8)->u8=lib.Identity[u8];return (lib.Identity[u8](1) as u32)+(f(2) as u32)+lib.Identity[u32](4)+(b.Get() as u32)+((b+3) as u32)}
-func main(){}
-"#,
+        "generation-declaration-owners",
+        "package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b.Get();_=b+1}\n",
         Some(
-            r#"package lib
-type Box[T] struct{Value:T}
-type Holder struct{Small:Box[u8];Nested:Box[Box[u8]]}
-func Identity[T](x:T)->T{return x}
-func Unused[T](x:T)->T{return x}
-func (b:Box[T]) Get()->T{_=7;return b.Value}
-operator (b:Box[T]) +(rhs:T)->T{_=8;return b.Value+rhs}
-"#,
+            "package lib\ntype Box struct{Value:u8}\nfunc (b:Box) Get()->u8{_=7;return b.Value}\noperator (b:Box) +(rhs:u8)->u8{_=8;return b.Value+rhs}\n",
         ),
     );
     let g = &generations["main/lib"];
-    let function = |ty: &str| json!({"declaration":{"Function":{"name":"Identity","package":"main/lib"}},"receiver_arguments":[],"type_arguments":[ty]});
-    let method = json!({"declaration":{"Method":{"package":"main/lib","receiver":"Box","name":"Get","pointer_receiver":false}},"receiver_arguments":["U8"],"type_arguments":[]});
-    let operator = json!({"declaration":{"Operator":{"package":"main/lib","receiver":"Box","token":"+","operand_count":2,"pointer_receiver":false}},"receiver_arguments":["U8"],"type_arguments":[]});
-    let mut expected = vec![
-        json!({"identity":function("U8"),"signature":{"parameters":["U8"],"returns":["U8"]}}),
-        json!({"identity":function("U32"),"signature":{"parameters":["U32"],"returns":["U32"]}}),
-        json!({"identity":method,"signature":{"parameters":[],"returns":["U8"]}}),
-        json!({"identity":operator,"signature":{"parameters":["U8"],"returns":["U8"]}}),
-    ];
-    expected.sort_by_key(Value::to_string);
-    assert_eq!(g["instances"], json!(expected));
-    assert_eq!(generations["main"]["instances"], json!([]));
+    let method = json!({"Method":{"package":"main/lib","receiver":"Box","name":"Get","pointer_receiver":false}});
+    let operator = json!({"Operator":{"package":"main/lib","receiver":"Box","token":"+","operand_count":2,"pointer_receiver":false}});
+    assert!(g.get("instances").is_none());
     let mut constants = vec![
         json!({"owner":method,"value":integer(json!("I32"),7)}),
         json!({"owner":operator,"value":integer(json!("I32"),8)}),
     ];
     constants.sort_by_key(Value::to_string);
     assert_eq!(g["constants"], json!(constants));
+    let identity = json!({"package":"main/lib","name":"Box"});
     assert_eq!(
         g["interface"]["exports"],
-        json!({"Holder":{"Type":{"Defined":{"package":"main/lib","name":"Holder","arguments":[]}}}})
+        json!({"Box":{"Type":{"Defined":identity}}})
     );
     let boxed = g["nominals"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|nominal| {
-            nominal["identity"] == json!({"package":"main/lib","name":"Box","arguments":["U8"]})
-        })
+        .find(|nominal| nominal["identity"] == identity)
         .unwrap();
     assert_eq!(
         boxed["methods"],
-        json!([{"name":"Get","identity":method,"pointer_receiver":false,"signature":{"parameters":[],"returns":["U8"]}}])
+        json!([{"name":"Get","identity":method,"pointer_receiver":false,"private_owner":null,"signature":{"parameters":[],"returns":["U8"],"variadic":false}}])
     );
 }
 
@@ -402,21 +375,13 @@ fn address_operands_keep_maximal_static_member_values() {
     for (label, source, extra) in [
         (
             "named-address",
-            "const A=[1]u8{97}\nfunc observe(){_=&A[0]}",
+            "const A=[1]u8{97}\nfunc Observe(){_=&A[0]}",
             vec![],
         ),
         (
             "field-address",
-            "type S struct{Value:u8}\nconst A=S{Value:97}\nfunc observe(){_=&A.Value}",
+            "type S struct{Value:u8}\nconst A=S{Value:97}\nfunc Observe(){_=&A.Value}",
             vec![],
-        ),
-        (
-            "text-address",
-            "func observe(){_=&\"ab\"[0]}",
-            vec![composite(
-                array(2, json!("U8")),
-                vec![integer(json!("U8"), 97), integer(json!("U8"), 98)],
-            )],
         ),
     ] {
         let g = generation(label, source);
@@ -424,7 +389,7 @@ fn address_operands_keep_maximal_static_member_values() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|v| v["owner"] == owner("Function", "observe"))
+            .filter(|v| v["owner"] == owner("Function", "Observe"))
             .cloned()
             .collect::<Vec<_>>();
         actual.sort_by_key(Value::to_string);
@@ -432,7 +397,7 @@ fn address_operands_keep_maximal_static_member_values() {
         values.push(integer(json!("U8"), 97));
         let mut expected = values
             .into_iter()
-            .map(|v| json!({"owner":owner("Function","observe"),"value":v}))
+            .map(|v| json!({"owner":owner("Function", "Observe"),"value":v}))
             .collect::<Vec<_>>();
         expected.sort_by_key(Value::to_string);
         assert_eq!(actual, expected, "{label}");
@@ -444,14 +409,14 @@ fn address_operands_keep_maximal_static_member_values() {
 
 #[test]
 fn qualified_field_types_survive_value_node_coalescing() {
-    let lib = "package lib\ntype Node struct{next:*Node;Value:u8}\nconst A=Node{Value:7}\nfunc Get[T](v:T)->T{return v}\n";
+    let lib = "package lib\ntype Node struct{next:*Node;Value:u8}\nconst A=Node{Value:7}\nfunc Get(v:u32)->u32{return v}\n";
     let mut previous = None;
     for access in ["lib.A.Value", "(lib.A).Value"] {
-        let g=generations("qualified-field-types",&format!("package main\nimport \"main/lib\"\nfunc f()->u32{{return ({access} as u32)+lib.Get[u32](1)}}\nfunc main(){{}}\n"),Some(lib)).remove("main").unwrap();
-        let identity = json!({"package":"main/lib","name":"Node","arguments":[]});
+        let g=generations("qualified-field-types",&format!("package main\nimport \"main/lib\"\nfunc F()->u32{{return ({access} as u32)+lib.Get(1)}}\nfunc main(){{}}\n"),Some(lib)).remove("main").unwrap();
+        let identity = json!({"package":"main/lib","name":"Node"});
         assert_eq!(
             g["nominals"],
-            json!([{"identity":identity,"underlying":{"Struct":[{"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}])
+            json!([{"identity":identity,"underlying":{"Struct":[{"embedded":false,"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]},"methods":[]}])
         );
         assert!(
             g["types"]
@@ -467,10 +432,10 @@ fn qualified_field_types_survive_value_node_coalescing() {
             json!("U32"),
             json!({"Defined":identity}),
             json!({"Pointer":{"Defined":identity}}),
-            json!({"Struct":[{"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"name":"Value","ty":"U8","private_owner":null}]}),
-            json!({"Function":{"parameters":[],"returns":[]}}),
-            json!({"Function":{"parameters":[],"returns":["U32"]}}),
-            json!({"Function":{"parameters":["U32"],"returns":["U32"]}}),
+            json!({"Struct":[{"embedded":false,"name":"next","ty":{"Pointer":{"Defined":identity}},"private_owner":"main/lib"},{"embedded":false,"name":"Value","ty":"U8","private_owner":null}]}),
+            json!({"Function":{"parameters":[],"returns":[],"variadic":false}}),
+            json!({"Function":{"parameters":[],"returns":["U32"],"variadic":false}}),
+            json!({"Function":{"parameters":["U32"],"returns":["U32"],"variadic":false}}),
         ];
         expected_types.sort_by_key(Value::to_string);
         assert_eq!(g["types"], json!(expected_types));

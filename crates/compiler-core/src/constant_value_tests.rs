@@ -50,7 +50,7 @@ fn constant_composites_skip_rhs_value_errors() {
             (format!("true || ({rhs})"), 1),
         ] {
             let source = format!(
-                "package main\ntype S struct {{ value: bool; }}\nconst A = [1]bool{{{logical}}}\nconst B = S{{value: {logical}}}\nconst Size = len([1]bool{{{logical}}})\nfunc main() {{}}\nfunc result() -> (bool, bool, bool, bool, u32, u32) {{ const LocalA = [1]bool{{{logical}}}; const LocalB = S{{value: {logical}}}; const LocalSize = len([1]bool{{{logical}}}); return A[0], LocalA[0], B.value, LocalB.value, Size, LocalSize; }}\n"
+                "package main\ntype S struct {{ value: bool; }}\nconst A = [1]bool{{{logical}}}\nconst B = S{{value: {logical}}}\nconst Size = len([1]bool{{{logical}}})\nfunc main() {{ _ = result }}\nfunc result() -> (bool, bool, bool, bool, u32, u32) {{ const LocalA = [1]bool{{{logical}}}; const LocalB = S{{value: {logical}}}; const LocalSize = len([1]bool{{{logical}}}); return A[0], LocalA[0], B.value, LocalB.value, Size, LocalSize; }}\n"
             );
             let result = compile(&source, None).unwrap();
             assert_eq!(
@@ -88,7 +88,7 @@ fn skipped_composite_rhs_still_requires_valid_names_and_types() {
 fn runtime_composite_logical_values_preserve_effects_and_source_order() {
     let result = compile(
         r#"package main
-func main() {}
+func main() {_ = result }
 func flag(trace: *u32, digit: u32, value: bool) -> bool {
     *trace = *trace * 10 + digit
     return value;
@@ -126,8 +126,8 @@ fn skipped_casts_at_value_boundaries_never_reach_mir() {
     let c = compile(
         r#"package main
 var G = false
-func main() {}
-func f(x: u8) -> bool { return true; }
+func main() {_ = result }
+func f(_: u8) -> bool { return true; }
 func id(x: bool) -> bool { return x; }
 func result() -> (bool, bool, bool, bool) {
     var x = false && ((250 + 6) as u8 == 0)
@@ -193,11 +193,11 @@ fn rejects_overflow_at_all_value_boundaries() {
         "var x = S{x: 128 << 1}",
         "var x = 2147483647 + 1",
         "_ = 2147483647 + 1",
-        "*(0 as u32 as *u32) = 4294967295 + 1",
+        "unsafe { *(0 as raw *u32) = 4294967295 + 1 }",
         "var x: u8 = 1; x = x + (128 << 1)",
     ] {
         let source = format!(
-            "package main\ntype S struct {{ x: u8; }}\nfunc take(x: u8) {{}}\nfunc main() {{}}\nfunc test() -> u8 {{ {body}; return 0; }}\n"
+            "package main\ntype S struct {{ x: u8; }}\nfunc take(x: u8) {{}}\nfunc main() {{ _ = test }}\nfunc test() -> u8 {{ {body}; return 0; }}\n"
         );
         let error = compile(&source, None).unwrap_err();
         assert!(
@@ -221,7 +221,7 @@ fn rejects_overflow_at_all_value_boundaries() {
 fn exact_values_flow_through_globals_assignments_arguments_and_returns() {
     let expr = "(2000000000 * 2000000000 * 2000000000 * 2000000000 * 2000000000) / (2000000000 * 2000000000 * 2000000000 * 2000000000 * 2000000000)";
     let source = format!(
-        "package main\nvar G = {expr}\nfunc main() {{}}\nfunc id(x: i32) -> i32 {{ return x; }}\nfunc result() -> i32 {{ var x: i32; x = {expr}; var y = id({expr}); var a = [1]i32{{{expr}}}; return G + x + y + a[0] + ({expr}); }}\n"
+        "package main\nvar G = {expr}\nfunc main() {{ _ = result }}\nfunc id(x: i32) -> i32 {{ return x; }}\nfunc result() -> i32 {{ var x: i32; x = {expr}; var y = id({expr}); var a = [1]i32{{{expr}}}; return G + x + y + a[0] + ({expr}); }}\n"
     );
     let result = compile(&source, None).unwrap();
     assert_eq!(
@@ -248,7 +248,7 @@ fn exact_values_flow_through_globals_assignments_arguments_and_returns() {
 
 #[test]
 fn runtime_variables_are_not_promoted_to_constants() {
-    let result = compile("package main\nvar G: u8 = 128\nfunc main() {}\nfunc test() -> u8 { var x: u8 = 128; var y = x << 1; return y + G; }\n", None).unwrap();
+    let result = compile("package main\nvar G: u8 = 128\nfunc main() {_ = test }\nfunc test() -> u8 { var x: u8 = 128; var y = x << 1; return y + G; }\n", None).unwrap();
     assert!(
         result
             .mir
@@ -267,7 +267,7 @@ fn runtime_variables_are_not_promoted_to_constants() {
     );
     // The MIR shift remains typed u8, preserving its runtime wrap contract.
     let result = compile(
-        "package main\nfunc main() {}\nfunc test() -> u8 { return (250 + 10) - 10; }\n",
+        "package main\nfunc main() { _ = test }\nfunc test() -> u8 { return (250 + 10) - 10; }\n",
         None,
     )
     .unwrap();
@@ -279,7 +279,7 @@ fn runtime_variables_are_not_promoted_to_constants() {
 
 #[test]
 fn short_circuit_skips_rhs_while_array_len_evaluates_its_operand() {
-    let result = compile("package main\nfunc main() {}\nfunc array() -> [2]u8 { return [2]u8{}; }\nfunc test() -> bool { if (1 + 1) == 2 { return false && (1 / 0 == 0); }; return true; }\nfunc size() -> u32 { return len(array()); }\n", None).unwrap();
+    let result = compile("package main\nfunc main() {_ = test; _ = size }\nfunc array() -> [2]u8 { return [2]u8{}; }\nfunc test() -> bool { if (1 + 1) == 2 { return false && (1 / 0 == 0); }; return true; }\nfunc size() -> u32 { return len(array()); }\n", None).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.test", &[]).unwrap(),
         vec![0]
@@ -320,7 +320,7 @@ fn array_len_rejects_literal_cast_overflow_at_value_boundaries() {
         "return len([1]u8{(250 + 6) as u8})",
     ] {
         let source = format!(
-            "package main\nfunc main() {{}}\nfunc result() -> u32 {{ {body}; return 0; }}\n"
+            "package main\nfunc main() {{ _ = result }}\nfunc result() -> u32 {{ {body}; return 0; }}\n"
         );
         let error = compile(&source, None).unwrap_err();
         assert!(
@@ -339,7 +339,7 @@ fn short_circuit_skips_casts_inside_and_around_array_len() {
         ("true || (len([1]u8{(250 + 6) as u8}) == 1)", 1),
     ] {
         let source = format!(
-            "package main\nconst Value = {expression}\nfunc main() {{}}\nfunc result() -> (bool, bool, bool) {{ var value = {expression}; return Value, value, {expression}; }}\n"
+            "package main\nconst Value = {expression}\nfunc main() {{ _ = result }}\nfunc result() -> (bool, bool, bool) {{ var value = {expression}; return Value, value, {expression}; }}\n"
         );
         let result = compile(&source, None).unwrap();
         assert_eq!(
@@ -374,7 +374,7 @@ fn array_len_rejects_direct_operand_calls_in_constants_even_when_len_is_skipped(
 fn array_len_preserves_one_operand_side_effect_and_runtime_faults() {
     let result = compile(
         r#"package main
-func main() {}
+func main() {_ = result }
 func array(calls: *u32, index: u32) -> [2]u8 {
     *calls += 1
     var values = [1]u8{}

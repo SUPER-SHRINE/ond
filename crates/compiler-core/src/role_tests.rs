@@ -55,7 +55,7 @@ fn case(id: &str, selected: &str, items: &str, accept: bool, token: Option<&str>
     let fixture = Fixture::new(selected);
     // 拒否検査の前提として、同じ設定とrole構文の成功経路を確認する。
     fixture
-        .compile("package main\nrole Debug { func available(){} }\nfunc main(){}\n")
+        .compile("package main\nrole Debug { func Available(){} }\nfunc main(){}\n")
         .expect("role syntax control must compile");
     let source = format!("package main\n{items}\nfunc main(){{}}\n");
     let result = fixture.compile(&source);
@@ -200,7 +200,7 @@ role_case!(
     contextual_name,
     "ROLE-03.contextual-name",
     "",
-    "func role(){}; func call(){role()}",
+    "func role(){}; func Call(){role()}",
     true,
     None
 );
@@ -224,7 +224,7 @@ role_case!(
     subset,
     "ROLE-04.subset",
     "Debug",
-    "role Debug, Development {func sharedRole(){}}; role Debug {func call(){sharedRole()}}",
+    "role Debug, Development {func sharedRole(){}}; role Debug {func Call(){sharedRole()}}",
     true,
     None
 );
@@ -240,7 +240,7 @@ role_case!(
     disjoint_name,
     "ROLE-04.disjoint-name",
     "Debug",
-    "role Debug {func f(){}}; role Development {func f(){}}",
+    "role Debug {func F(){}}; role Development {func F(){}}",
     true,
     None
 );
@@ -256,7 +256,7 @@ role_case!(
     no_binding_union,
     "ROLE-04.no-binding-union",
     "Debug",
-    "role Debug {func f(){}}; role Development {func f(){}}; role Debug, Development {func call(){f()}}",
+    "role Debug {func F(){}}; role Development {func F(){}}; role Debug, Development {func call(){f()}}",
     false,
     Some("f()")
 );
@@ -264,7 +264,7 @@ role_case!(
     inherited_body,
     "ROLE-04.inherited-body",
     "Debug",
-    "role Debug {func only(){ };func call(){only()}}",
+    "role Debug {func only(){ };func Call(){only()}}",
     true,
     None
 );
@@ -272,7 +272,7 @@ role_case!(
     definition_context,
     "ROLE-04.definition-context",
     "Debug",
-    "role Debug {func only(){}}; func generic[T](v:T){only()}; role Debug {func call(){generic[i32](1)}}",
+    "role Debug {func only(){}}; func ordinary(v:i32){only()}; role Debug {func call(){ordinary(1)}}",
     false,
     Some("only()")
 );
@@ -288,18 +288,18 @@ role_case!(
     local_shadow,
     "ROLE-04.local-shadow",
     "Debug",
-    "func f(){var x:i32=1; role Debug {var x:i32=2; x=3}; x=4}",
+    "func F(){var x:i32=1; role Debug {var x:i32=2; x=3; _=x}; x=4; _=x}",
     true,
     None
 );
 
-const SELECTION: &str = "package main\nvar Result: i32\nrole Debug, Development {\n    func cheat() -> i32 { return 99 }\n    const Payload = [3]u8{17, 23, 31}\n    var CheatData: i32 = 44\n}\nfunc probe() -> i32 {\n    role Debug, Development {\n        role Debug { return cheat() }\n        role Development { return 2 }\n    }\n    role Release { return 3 }\n    return 0\n}\nfunc main() { Result = probe() }\n";
+const SELECTION: &str = "package main\nvar Result: i32\nrole Debug, Development {\n    func cheat() -> i32 { return 99 }\n    const Payload = [3]u8{17, 23, 31}\n    var CheatData: i32 = 44\n}\nfunc probe() -> i32 {\n    role Debug, Development {\n        role Debug { return cheat() }\n        role Development { _ = cheat(); return 2 }\n    }\n    role Release { return 3 }\n    return 0\n}\nfunc main() { Result = probe() }\n";
 
 #[test]
 fn non_function_bindings_and_members_obey_role_visibility() {
     // ROLE-04、language/role-visibility: 宣言種別によらず同じ候補条件を適用する。
     for (kind, ordinary, declaration, operation) in [
-        ("type", "", "type Hidden struct {}", "var value: Hidden"),
+        ("type", "", "type Hidden struct {}", "var _: Hidden"),
         ("constant", "", "const Secret:i32=7", "_=Secret"),
         ("global", "", "var Secret:i32=7", "Secret=8"),
         (
@@ -311,7 +311,7 @@ fn non_function_bindings_and_members_obey_role_visibility() {
         (
             "operator",
             "type S struct {}",
-            "operator (s:S) + (other:S)->S{return s}",
+            "operator (s:S) + (_:S)->S{return s}",
             "var s:S; _=s+s",
         ),
     ] {
@@ -319,7 +319,7 @@ fn non_function_bindings_and_members_obey_role_visibility() {
         let definitions = format!("package main\n{ordinary}\nrole Debug {{{declaration}}}\n");
         fixture
             .compile(&format!(
-                "{definitions}role Debug {{func use(){{{operation}}}}}\nfunc main(){{}}\n"
+                "{definitions}role Debug {{func use(){{{operation}}}}}\nfunc main(){{role Debug {{use()}}}}\n"
             ))
             .unwrap_or_else(|error| panic!("ROLE-04 {kind} role-visible control: {error:?}"));
         assert!(
@@ -341,7 +341,7 @@ fn signatures_types_and_initializers_inherit_definition_context() {
         (
             "signature",
             "type Hidden struct {}",
-            "func identity(value:Hidden)->Hidden{return value}",
+            "func Identity(value:Hidden)->Hidden{return value}",
         ),
         (
             "type-underlying",
@@ -400,10 +400,10 @@ fn role_declaration_blocks_preserve_source_item_separator_grammar() {
 }
 
 role_case!(
-    unused_generic_body_keeps_definition_context,
-    "ROLE-04.definition-context.unused-generic",
+    unused_function_body_keeps_definition_context,
+    "ROLE-04.definition-context.unused-function",
     "Debug",
-    "role Debug {func only(){}}; func unused[T](value:T){only()}",
+    "role Debug {func only(){}}; func unused(value:i32){only()}",
     false,
     Some("only()")
 );
@@ -460,7 +460,7 @@ fn aliases_and_package_qualified_names_keep_role_context() {
         "tools/t.ond",
         "package tools\nfunc Value()->i32{return 7}\nrole Debug { func Hidden(){} }\n",
     );
-    let source = "package main\nrole Debug { import \"game/tools\" }\nrole Debug { func invoke()->i32{return tools.Value()} }\nfunc main(){}\n";
+    let source = "package main\nrole Debug { import \"game/tools\" }\nrole Debug { func invoke()->i32{return tools.Value()} }\nfunc main(){role Debug {_ = invoke}}\n";
     let compilation = fixture.compile(source).unwrap();
     assert_eq!(execute(&compilation.mir, "main.invoke", &[]).unwrap(), [7]);
     assert!(
@@ -507,9 +507,9 @@ fn dependency_role_is_not_inherited_from_the_caller() {
     );
     fixture.put(
         "library/lib.ond",
-        "package library\nfunc Value[T](x:T)->i32 {role Internal {return 11};return 22}\n",
+        "package library\nfunc Value(_:i32)->i32 {role Internal {return 11};return 22}\n",
     );
-    fixture.put("main.ond", "package main\nimport \"library\"\nfunc probe()->i32{return library.Value[i32](7)}\nfunc main(){}\n");
+    fixture.put("main.ond", "package main\nimport \"library\"\nfunc probe()->i32{return library.Value(7)}\nfunc main(){_ = probe}\n");
     let dependency = fixture.0.join("library").canonicalize().unwrap();
     let external = std::collections::BTreeMap::from([(
         "library/lib.ond".into(),
@@ -542,7 +542,7 @@ fn dependency_role_is_not_inherited_from_the_caller() {
 #[test]
 fn role_07_loaded_snapshot_and_semantic_cache_preserve_optional_selection() {
     let fixture = Fixture::new("");
-    fixture.put("main.ond", "package main\nfunc probe()->i32{role Debug {return 99};role Release {return 3};return 0}\nfunc main(){}\n");
+    fixture.put("main.ond", "package main\nfunc probe()->i32{role Debug {return 99};role Release {return 3};return 0}\nfunc main(){_ = probe}\n");
     let common = crate::load_project(&fixture.0).unwrap();
     let mut debug = common.clone();
     debug.sources.select_role(&debug.root, "Debug").unwrap();
@@ -603,7 +603,7 @@ fn role_03_single_role_block_grammar_preserves_runtime_if_else() {
     let fixture = Fixture::new("Debug");
     fixture
         .compile(
-            "package main\nfunc probe()->i32{if true {return 1} else {return 2}}\nfunc main(){}\n",
+            "package main\nfunc probe()->i32{if true {return 1} else {return 2}}\nfunc main(){_ = probe}\n",
         )
         .unwrap();
     for source in [
@@ -626,8 +626,8 @@ fn unused_qualified_type_alias_case(
     let fixture = Fixture::new("Debug");
     fixture.put("tools/t.ond", "package tools\ntype Visible struct{}\n");
     let item = match kind {
-        "signature" => "func unused[T](value:tools.Visible){}",
-        "underlying" => "type Unused[T] struct{value:tools.Visible}",
+        "signature" => "func Unused(_:tools.Visible){}",
+        "underlying" => "type Unused struct{value:tools.Visible}",
         _ => unreachable!(),
     };
     fixture
@@ -648,8 +648,8 @@ fn unused_qualified_type_alias_case(
             panic!("language/role-visibility {kind}: {targets}→{reference:?}: {error:?}")
         });
     } else {
-        let error = result
-            .expect_err("role-limited alias must be hidden in this unused generic definition");
+        let error =
+            result.expect_err("role-limited alias must be hidden in this unused definition");
         let start = source.rfind("tools.Visible").unwrap();
         assert!(
             error.diagnostics().iter().any(|diagnostic| {

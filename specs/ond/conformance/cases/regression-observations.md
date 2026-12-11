@@ -20,7 +20,7 @@ const (A = 1)
 var (B: i32)
 type (S struct { Value: i32 })
 func id(x: i32) -> i32 { return x }
-func main() { ;; }
+func main() { ;; _ = result }
 func result() -> i32 {
     ; var (x = A); const (C = 2)
     for ; x < 3; x = x + 1 { ; }
@@ -41,7 +41,7 @@ func result() -> i32 {
 package main
 var N: i32
 func step() { N = N + 1 }
-func main() {}
+func main() { _ = result }
 func result() -> i32 {
     if step(); N == 1 { step() }
     for step(); N < 5; step() {}
@@ -61,7 +61,7 @@ package main
 var Log: i32
 func mark(v: i32) -> i32 { Log = Log * 10 + v; return v }
 func pair() -> (i32, i32) { return mark(1), mark(2) }
-func main() {}
+func main() { _ = result }
 func result() -> (i32, i32) {
     var _, a = pair()
     _, b := pair()
@@ -81,7 +81,7 @@ func result() -> (i32, i32) {
 ```ond
 package main
 func choose(_: i32, value: i32, _: bool) -> i32 { return value }
-func main() {}
+func main() { _ = result }
 func result() -> i32 { return choose(10, 42, true) }
 ```
 
@@ -94,7 +94,7 @@ func result() -> i32 { return choose(10, 42, true) }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func result() { var z: i32; _ = 1 / z }
 ```
 
@@ -107,10 +107,10 @@ func result() { var z: i32; _ = 1 / z }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func result() -> (i32, i32) {
     a := 1
-    { a, _ := 2, true; a, b := 3, 4; _ = b }
+    { a, _ := 2, true; a, b := 3, 4; _ = a; _ = b }
     a, b := 5, 6
     const _, _ = 1, true
     const _: *u8 = nil
@@ -128,7 +128,7 @@ func result() -> (i32, i32) {
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func result() -> i32 { var a: struct { x: i32; }; a.x = 7; var b: struct { x: i32; }; b = echo(a); var f: func(v: struct { x: i32; }) -> struct { x: i32; } = echo; b = f(b); return b.x; }
 ```
 
@@ -147,7 +147,7 @@ func echo(v: struct { x: i32; }) -> struct { x: i32; } { return v; }
 入力1・`main.ond`:
 ```ond
 package main
-func main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; b = a; var f: func(first: struct { x: i32; }) -> [2]u8; var g: func(second: struct { x: i32; }) -> [2]u8; g = f; }
+func main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; b = a; var f: func(first: struct { x: i32; }) -> [2]u8; var g: func(second: struct { x: i32; }) -> [2]u8; g = f; _ = b; _ = g; }
 ```
 
 ## defined_structs_stay_distinct_but_matching_underlying_casts_work
@@ -161,7 +161,7 @@ func main() { var a: [2]*struct { x: [3]u8; }; var b: [2]*struct { x: [3]u8; }; 
 package main
 type A struct { x: i32; }
 type B struct { x: i32; }
-func main() {}
+func main() { _ = result }
 func result() -> i32 { var a = A{x: 7}; var b = a as B; return b.x; }
 ```
 
@@ -172,6 +172,45 @@ type A struct { x: i32; }
 type B struct { x: i32; }
 func main() { var a: A; var b: B = a; }
 ```
+
+## 異なるpackageの型の明示変換
+<!-- ond-spec-id: conformance/regression/cross-package-underlying-casts -->
+
+要件は`TYPE-02`とし、[型同一性と明示変換](../../language/v1/types.md#型同一性)から期待を導く。\
+各行は[共通の入力規則](./README.md#入力と期待結果の読み方)のmanifestを使う独立projectとする。\
+`shared/shared.ond`と`main.ond`は次の全文とし、表に差分がある場合はその差分を適用する。各fileに末尾LFを含める。
+
+`shared/shared.ond`:
+
+```ond
+package shared
+type Record struct { Value:u32; hidden:u32; }
+func Make()->Record { return Record{Value:7,hidden:11} }
+func Hidden(v:Record)->u32 { return v.hidden }
+type Public struct { Value:u32; }
+func MakePublic()->Public { return Public{Value:7} }
+```
+
+`main.ond`:
+
+```ond
+package main
+import "test/shared"
+type Alias shared.Record
+func observe()->u32 {
+    original:=shared.Make()
+    converted:=original as Alias
+    restored:=converted as shared.Record
+    return restored.Value+shared.Hidden(restored)
+}
+func main() { _ = observe }
+```
+
+| Case ID | main.ondの差分 | 操作と期待 |
+| --- | --- | --- |
+| TYPE-02.cross-package-explicit | 変更なし | MemoryVmでmain.observe([])を1回呼び返値[18] |
+| TYPE-02.cross-package-private-field | Alias宣言を <code>type Alias struct { Value:u32; hidden:u32; }</code> に差し替え | Coreで非公開fieldの所属packageが異なる型への明示変換を拒否し、原因位置を該当する変換operandへ対応づける |
+| TYPE-02.cross-package-field-name | Alias宣言を <code>type Alias struct { Other:u32; }</code> に、observe宣言を <code>func observe() { original:=shared.MakePublic(); _=original as Alias }</code> に差し替え | Coreで同じlayoutでもfield名が異なる型への明示変換を拒否し、原因位置を該当する変換operandへ対応づける |
 
 ## nested_aggregates_copy_by_value_and_pointers_alias_storage
 <!-- ond-spec-id: conformance/regression/nested-aggregates-copy-by-value-and-pointers-alias-storage -->
@@ -184,7 +223,7 @@ func main() { var a: A; var b: B = a; }
 package main
 type Point struct { x: i32; y: i32; }
 type Box struct { p: Point; values: [3]i32; }
-func main() {}
+func main() { _ = run }
 func run() -> (i32, i32, i32, i32, i32, i32) {
     var a = [3]i32{1: 7, 8}
     var s = Box{p: Point{x: 1}, values: a}
@@ -206,7 +245,7 @@ func run() -> (i32, i32, i32, i32, i32, i32) {
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = run }
 func change(a: [2]i32) -> [2]i32 { a[0] = 99; return a; }
 func tick(p: *i32) -> i32 { *p = *p + 1; return *p; }
 func run() -> (i32, i32, i32, i32) {
@@ -218,42 +257,24 @@ func run() -> (i32, i32, i32, i32) {
 }
 ```
 
-## string_literals_are_mutable_byte_array_values_and_copy_independently
+## 文字列と変換先byte sliceの独立性
 <!-- ond-spec-id: conformance/regression/string-literals-are-mutable-byte-array-values-and-copy-independently -->
 
-要件: `STR-02`。\
-操作・期待: MemoryVm: main.run([]) -> [5,233,42,159,0]
+要件は`STR-02`とする。[文字列とラムダのcase](./string-lambda-defer.md#文字列の演算と変換)で、文字列と明示変換で得たbyte slice双方の値を観測する。
 
-入力1・`main.ond`:
-```ond
-package main
-const Text = "音\xFF\000"
-const Size = len(Text)
-const First = Text[0]
-func main() {}
-func run() -> (u32, u8, u8, u8, u32) {
-    var text = Text
-    var copy = text
-    text[3] = 42
-    text[1] = 0
-    var empty: [0]u8 = ""
-    return Size, First, text[3], copy[1], len(empty)
-}
-```
-
-## arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_not
+## 配列と文字列のbounds検査
 <!-- ond-spec-id: conformance/regression/arrays-including-string-literals-are-bounds-checked-but-raw-pointers-are-not -->
 
 要件: `BOUND-01, MEM-04`。\
-操作・期待: MemoryVm: main.array([1]) -> [0]。main.array([2])、main.text([2])、main.array([18446744073709551615])、main.text([18446744073709551615])はbounds fault。各呼出しはfresh状態。rawのguard形状は実装追跡だけに含める
+操作・期待: MemoryVm: main.array([1]) -> [0]。main.array([2])、main.text([2])、main.array([18446744073709551615])、main.text([4294967295])はbounds fault。各呼出しはfresh状態。rawのguard形状は実装追跡だけに含める
 
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = array; _ = text; _ = raw }
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
-func text(i: i32) -> u8 { return "ab"[i]; }
-func raw(p: *u8, i: u32) -> u8 { return p[i]; }
+func text(i: u32) -> u8 { return "ab"[i]; }
+func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
 ```
 
 ## array_len_preserves_one_operand_side_effect_and_runtime_faults
@@ -265,7 +286,7 @@ func raw(p: *u8, i: u32) -> u8 { return p[i]; }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = result }
 func array(calls: *u32, index: u32) -> [2]u8 {
     *calls += 1
     var values = [1]u8{}
@@ -289,7 +310,7 @@ func result(index: u32) -> (u32, u32) {
 ```ond
 package main
 var count: i32
-func main() {}
+func main() { _ = result }
 func next() -> i32 { count = count + 1; return count; }
 func result() -> i32 { var a = [...]i32{3: next(), 0: next(), next()}; return a[3] * 100 + a[0] * 10 + a[1] + a[2]; }
 ```
@@ -303,7 +324,7 @@ func result() -> i32 { var a = [...]i32{3: next(), 0: next(), next()}; return a[
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = run }
 func pair(x: i32) -> (i32, i32) { return x, x + 1; }
 func forward(x: i32) -> (i32, i32) { return pair(x); }
 func run() -> (i32, i32) {
@@ -344,7 +365,7 @@ func main() { nothing()
 ```ond
 package main
 import "test/shared"
-func main() {}
+func main() { _ = run; _ = even }
 func run() -> i32 { return shared.Double(later(3)); }
 func later(x: i32) -> i32 { return x + 1; }
 func even(x: i32) -> bool {
@@ -372,7 +393,7 @@ func Double(x: i32) -> i32 { return x * 2; }
 入力1・`main.ond`:
 ```ond
 package main
-func main() {}
+func main() { _ = run; _ = through; _ = local }
 func pair(a: i32, b: i32) -> (i32, i32) { return a, b; }
 func choose() -> func(a: i32, b: i32) -> (i32, i32) { return pair; }
 func left() -> i32 { return 7; }
@@ -403,7 +424,7 @@ var Zero: i32
 var Number = 9
 var Values = Pair{first: 4, second: 5}
 var Text = "abc"
-func main() {}
+func main() { _ = result }
 func result() -> (i32, i32, i32, i32, u32) {
     return Zero, Number, Values.first, Values.second, len(Text)
 }
@@ -421,7 +442,7 @@ package main
 import "test/shared"
 const Width = shared.Base + 2
 type Buffer [Width * 2]u8
-func main() {}
+func main() { _ = value }
 func value() -> i32 {
 const x = Width * 3
 { const x = 1
@@ -530,7 +551,6 @@ func main() { {body} }
 | --- | --- |
 | <code>1 + 2</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>true</code> | compile error。原因位置は入力の不成立箇所 |
-| <code>new(i32)</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>f() + 1</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>f() as i32</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>if 1; true {}</code> | compile error。原因位置は入力の不成立箇所 |
@@ -599,7 +619,7 @@ func Private() -> struct { x: i32; } { var v: struct { x: i32; }; return v; }
 ```ond
 package main
 import "test/shared"
-func main() {}
+func main() { _ = result }
 func result() -> i32 { var v: struct { X: i32; } = shared.Public(); return v.X; }
 ```
 
@@ -628,7 +648,6 @@ func main() { {source}; }
 | <code>var x = [...]u8{256}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x: [2]u8 = [...]u8{1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x: [...]u8</code> | compile error。原因位置は入力の不成立箇所 |
-| <code>var x = new([...]u8)</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = [...][...]u8{[...]u8{1}}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = [. . .]u8{1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = [....]u8{1}</code> | compile error。原因位置は入力の不成立箇所 |
@@ -704,7 +723,7 @@ func main() {
 | <code>var p = Point{1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var p = Point{missing: 1}</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var p: Point<br>p.missing = 1</code> | compile error。原因位置は入力の不成立箇所 |
-| <code>var p = &amp;Point{x: 1}</code> | compile error。原因位置は入力の不成立箇所 |
+| <code>var p = &amp;Point{x: 1}.x</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = *1</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var p: *u8<br>var i: i32<br>var x = p[i]</code> | compile error。原因位置は入力の不成立箇所 |
 | <code>var x = len(1)</code> | compile error。原因位置は入力の不成立箇所 |
@@ -717,7 +736,7 @@ func main() {
 各操作はMemoryVm phaseのfresh状態で行う。
 ```ond
 package main
-func main() {}
+func main() { _ = shortAnd; _ = shortOr; _ = nested; _ = loops; _ = scopes; _ = branches; _ = swap }
 func shortAnd(x: i32) -> bool { return x != 0 && 10 / x > 1
 }
 func shortOr(x: i32) -> bool { return x == 0 || 10 / x > 1
@@ -796,7 +815,7 @@ func swap(x: i32) -> i32 {
 ```ond
 package main
 DECLARATION
-func make() -> i32 { return 1; }
+func makeValue() -> i32 { return 1; }
 func pair() -> (i32, i32) { return 1, 2; }
 func main() {}
 ```
@@ -805,7 +824,7 @@ func main() {}
 | --- |
 | <code>var Value = make()</code> |
 | <code>var A = 1<br>var B = A</code> |
-| <code>var Value = new(i32)</code> |
+| <code>type Point struct { x: i32 }<br>var Value = &amp;Point{x: 1}</code> |
 | <code>var A, B = pair()</code> |
 
 ## reports_cycles_and_private_imports

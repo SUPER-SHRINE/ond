@@ -22,8 +22,8 @@ identifierの同一性はsourceの符号位置列で決まり、公開判定は�
 予約語は次の集合である。
 
 ```text
-package import const var type func struct return defer
-break continue if else for true false nil as new
+package import const var type func struct interface return defer
+break continue if else for switch case default fallthrough true false nil as unsafe
 ```
 
 `operator`、`trap`、`len`、`role`は文脈により構文またはbuiltinを表すidentifierであり、bindingの成立条件は[scope規則](./names-and-scopes.md)に従う。\
@@ -64,7 +64,7 @@ exponentは省略可能な`+`または`-`と1個以上の10進数字である。
 decimal floatでは小数点を除いた仮数の10進整数をD、小数点後の数字数をf、exponentの符号付き10進整数をe（省略時0）とし、正確値をD × 10^(e-f)とする。\
 hexadecimal floatではprefixと小数点を除いた仮数の16進整数をH、小数点後の16進数字数をf、p/P後の符号付き10進整数をpとし、正確値をH × 2^(p-4f)とする。\
 小数点を省略した仮数のfは0とする。\
-単項`+`/`-`は[整数演算](./expressions.md#integer-arithmetic)、[浮動小数点演算](./expressions.md#floating-point-arithmetic)、[固定小数点演算](./expressions.md#fixed-point-arithmetic)の定義に従う。
+単項`+`/`-`は[整数演算](./runtime-behavior.md#integer-arithmetic)、[浮動小数点演算](./runtime-behavior.md#floating-point-arithmetic)、[固定小数点演算](./runtime-behavior.md#fixed-point-arithmetic)の定義に従う。
 
 quoted stringは`"`で囲み、通常文字とescapeをbyte列へdecodeする。\
 通常文字とUnicode escapeはUTF-8でencodeし、直接のCRは保持する。\
@@ -90,7 +90,7 @@ import pathとtrap reasonではdecode結果がUTF-8であることを追加の�
 <!-- ond-spec-id: syntax/semicolons-and-line-breaking -->
 
 各章のEBNFはsemicolonを明示したtoken列を記述する。\
-sourceの改行またはEOFで、最後のtokenがidentifier、integer/float/string literal、`true`、`false`、`nil`、`break`、`continue`、`return`、`++`、`--`、`)`、`]`、`}`なら、その直後にsemicolonを挿入する。\
+sourceの改行またはEOFで、最後のtokenがidentifier、integer/float/string literal、`true`、`false`、`nil`、`break`、`continue`、`fallthrough`、`return`、`++`、`--`、`)`、`]`、`}`なら、その直後にsemicolonを挿入する。\
 closing `)`または`}`直前のsemicolonは省略できる。\
 行を継続するときはsemicolon挿入条件を満たさない位置で改行する。
 
@@ -105,8 +105,8 @@ EBNFの`{ X }`は0回以上、`[ X ]`は省略可能、`|`は選択、引用符�
 | --- | --- |
 | SourceFile、SourceItem、PackageClause、ImportDecl、QualifiedIdent | [package/import](./names-and-scopes.md#構文) |
 | RoleDecl、RoleDeclBlock、RoleStmt、RoleNames | [role](./roles.md#構文) |
-| 宣言、receiver、signature、型parameter、IdentifierList | [宣言](./declarations.md#構文) |
-| Type、型argument、関数型、TypeList | [型](./types.md#構文) |
-| Block、Statement、assignment、if/for、return/defer/trap | [文](./statements.md#構文) |
+| 宣言、receiver、signature、IdentifierList | [構文一覧](./syntax.md#宣言) |
+| Type、関数型、TypeList | [構文一覧](./syntax.md#型) |
+| Block、Statement、assignment、if/for、return/defer/trap | [構文一覧](./syntax.md#文) |
 | InlineAssembly、asm binding | [inline assembly](./inline-assembly.md#構文) |
-| Expression、literal、call、conversion、ExpressionList | [式](./expressions.md#構文) |
+| Expression、literal、call、conversion、ExpressionList | [構文一覧](./syntax.md#式) |

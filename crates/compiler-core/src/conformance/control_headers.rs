@@ -8,7 +8,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(flag: bool) { if flag {} }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(flag: bool) { if flag {} }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -19,7 +19,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(flag: bool) { for flag {} }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(flag: bool) { for flag {} }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -30,7 +30,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if flag := true; flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if flag := true; flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -41,7 +41,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flag = false; if flag {} else {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var flag = false; if flag {} else {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -52,7 +52,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flag = true; if flag {\n// empty body\n}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var flag = true; if flag {\n// empty body\n}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -63,7 +63,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flag = false; for flag {\n// empty body\n}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var flag = false; for flag {\n// empty body\n}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -74,7 +74,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flag = false; for ; flag; {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var flag = false; for ; flag; {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -85,7 +85,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var next = 1; for i := 0; i < 1; i = next {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var next = 1; for i := 0; i < 1; i = next {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -96,7 +96,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var next = 1; for i := 0; i < 1; i = i + next {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var next = 1; for i := 0; i < 1; i = i + next {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -107,7 +107,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if s := S{}; s.Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if s := S{}; s.Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -118,7 +118,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var s: S; if s = S{}; s.Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var s: S; if s = S{}; s.Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -129,7 +129,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if (S{}).Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if (S{}).Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -140,7 +140,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if yes(S{}) {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = slot; _ = test }\nfunc test() { if yes(S{}) {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -151,7 +151,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flags: [1]bool; if flags[slot(S{})] {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = test }\nfunc test() { var flags: [1]bool; if flags[slot(S{})] {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -162,7 +162,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if [1]S{S{}}[0].Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if [1]S{S{}}[0].Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -173,7 +173,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if S{Flag: true}.Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if S{Flag: true}.Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -184,7 +184,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if Outer{Inner: S{}}.Inner.Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if Outer{Inner: S{}}.Inner.Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -195,7 +195,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if S{}.Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if S{}.Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -206,7 +206,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { if Flags{}[0] {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { if Flags{}[0] {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -217,7 +217,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { for s := S{}; s.Flag; {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { for s := S{}; s.Flag; {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -228,7 +228,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { for S{}.Flag {}; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { for S{}.Flag {}; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -239,7 +239,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var s: S; for i := 0; i < 1; s = S{} { i = i + 1; }; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var s: S; for i := 0; i < 1; s = S{} { i = i + 1; _ = s; }; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -250,7 +250,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flag = false; if flag {} else { if S{}.Flag {}; var s = S{}; _ = s; }; var s = S{}; _ = s; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var flag = false; if flag {} else { if S{}.Flag {}; var s = S{}; _ = s; }; var s = S{}; _ = s; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -261,7 +261,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var flag = true; if flag { var s = S{}; _ = s; }; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var flag = true; if flag { var s = S{}; _ = s; }; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -272,7 +272,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(s: S) -> u32 { return 0; }\nfunc main() {}\nfunc test() { var s: S; for i := 0; i < 1; s = (S{}) { i = i + 1; }; }\n",
+            text: "package main\ntype S struct { Flag: bool; }\ntype Outer struct { Inner: S; }\ntype Flags [1]bool\nfunc yes(s: S) -> bool { return s.Flag; }\nfunc slot(_: S) -> u32 { return 0; }\nfunc main() {_ = yes; _ = slot; _ = test }\nfunc test() { var s: S; for i := 0; i < 1; s = (S{}) { i = i + 1; _ = s; }; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -283,7 +283,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(flag: bool) -> (i32, bool) { var n = 0; if flag {} else { n = 1; }; flag = false; for flag {}; for ; flag == false; flag = true {}; return n, flag; }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(flag: bool) -> (i32, bool) { var n = 0; if flag {} else { n = 1; }; flag = false; for flag {}; for ; flag == false; flag = true {}; return n, flag; }\n",
         }],
         expected: Expected::Accept(&[
             Check::MemoryExecution {

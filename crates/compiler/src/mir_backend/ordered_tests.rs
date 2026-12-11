@@ -13,13 +13,14 @@ struct TraceBus {
     inner: DefaultBus,
     trace: Vec<Access>,
     fault: Option<Access>,
+    base: u32,
 }
 impl TraceBus {
     fn access(&mut self, write: bool, addr: u32, width: u32) -> Result<(), BusFault> {
-        if (BASE..BASE + 64).contains(&addr) {
+        if (self.base..self.base + 64).contains(&addr) {
             let a = Access {
                 write,
-                offset: addr - BASE,
+                offset: addr - self.base,
                 width,
             };
             self.trace.push(a);
@@ -58,17 +59,21 @@ fn run(source: &str, fault: Option<Access>) -> (TraceBus, bool) {
     let f = Fixture::new(source);
     let bytes = crate::test_support::compile_image(&f.0).unwrap();
     let (mut cpu, mut inner, _) = machine(&bytes);
-    inner.map_device(BASE, 64, Ram::new(64)).unwrap();
-    for n in 0..64 {
-        inner.write8(BASE + n, 0xcc).unwrap();
+    let base = bytes.symbols.get("main.Values").copied().unwrap_or(BASE);
+    if base == BASE {
+        inner.map_device(BASE, 64, Ram::new(64)).unwrap();
     }
-    inner.write8(BASE, 11).unwrap();
-    inner.write16(BASE + 2, 1234).unwrap();
-    inner.write8(BASE + 4, 22).unwrap();
+    for n in 0..64 {
+        inner.write8(base + n, 0xcc).unwrap();
+    }
+    inner.write8(base, 11).unwrap();
+    inner.write16(base + 2, 1234).unwrap();
+    inner.write8(base + 4, 22).unwrap();
     let mut bus = TraceBus {
         inner,
         trace: vec![],
         fault,
+        base,
     };
     for _ in 0..200000 {
         if let Err(error) = cpu.step(&mut bus) {
@@ -83,7 +88,7 @@ fn run(source: &str, fault: Option<Access>) -> (TraceBus, bool) {
     }
     panic!("CPU step limit");
 }
-const COPY: &str = "package main\ntype S struct{a:u8;b:u16;c:u8;}\nfunc main(){var p=536870912 as *S;var q=536870928 as *S;*q=*p;}";
+const COPY: &str = "package main\ntype S struct{a:u8;b:u16;c:u8;}\nvar Values:struct{source:S;gap:[10]u8;target:S;tail:[42]u8}\nfunc main(){var p=&Values.source;var q=&Values.target;*q=*p}";
 fn accesses() -> Vec<Access> {
     vec![
         Access {
@@ -118,16 +123,63 @@ fn accesses() -> Vec<Access> {
         },
     ]
 }
+
+#[test]
+fn raw_pointer_mmio_uses_scalar_widths_in_order_with_wrapping_index() {
+    let (mut bus, fault) = run(
+        r#"package main
+func echo(p: raw *u32) -> raw *u32 { return p }
+func main() {
+    unsafe {
+        var bytes = 0x20000000 as raw *u8
+        var halves = 0x20000000 as raw *u16
+        var words = echo(0xfffffffc as raw *u32)
+        var wrap: u32 = 0x48000001
+        var first = *bytes
+        var second = halves[1]
+        words[wrap] = first as u32 + second as u32
+        bytes[4] = words[wrap] as u8
+        bytes[4] += 1
+        words[wrap + 2] = words as u32
+    }
+}
+"#,
+        None,
+    );
+    assert!(!fault);
+    let expected = [
+        (false, 0, 1),
+        (false, 2, 2),
+        (true, 0, 4),
+        (false, 0, 4),
+        (true, 4, 1),
+        (false, 4, 1),
+        (true, 4, 1),
+        (true, 8, 4),
+    ];
+    assert_eq!(
+        bus.trace,
+        expected.map(|(write, offset, width)| Access {
+            write,
+            offset,
+            width
+        })
+    );
+    assert_eq!(bus.inner.read32(BASE).unwrap(), 1245);
+    assert_eq!(bus.inner.read8(BASE + 4).unwrap(), 222);
+    assert_eq!(bus.inner.read32(BASE + 8).unwrap(), 0xffff_fffc);
+}
+
 #[test]
 fn ordered_copy_reads_snapshot_before_writes_and_ignores_padding() {
     let (mut bus, fault) = run(COPY, None);
     assert!(!fault);
     assert_eq!(bus.trace, accesses());
-    assert_eq!(bus.inner.read8(BASE + 16).unwrap(), 11);
-    assert_eq!(bus.inner.read16(BASE + 18).unwrap(), 1234);
-    assert_eq!(bus.inner.read8(BASE + 20).unwrap(), 22);
-    assert_eq!(bus.inner.read8(BASE + 17).unwrap(), 0xcc);
-    assert_eq!(bus.inner.read8(BASE + 21).unwrap(), 0xcc);
+    assert_eq!(bus.inner.read8(bus.base + 16).unwrap(), 11);
+    assert_eq!(bus.inner.read16(bus.base + 18).unwrap(), 1234);
+    assert_eq!(bus.inner.read8(bus.base + 20).unwrap(), 22);
+    assert_eq!(bus.inner.read8(bus.base + 17).unwrap(), 0xcc);
+    assert_eq!(bus.inner.read8(bus.base + 21).unwrap(), 0xcc);
 }
 #[test]
 fn source_fault_never_starts_destination_and_write_fault_does_not_rollback() {
@@ -136,24 +188,25 @@ fn source_fault_never_starts_destination_and_write_fault_does_not_rollback() {
     assert!(fault);
     assert_eq!(bus.trace, all[..2]);
     for i in 16..22 {
-        assert_eq!(bus.inner.read8(BASE + i).unwrap(), 0xcc);
+        assert_eq!(bus.inner.read8(bus.base + i).unwrap(), 0xcc);
     }
     let (mut bus, fault) = run(COPY, Some(all[4]));
     assert!(fault);
     assert_eq!(bus.trace, all[..5]);
-    assert_eq!(bus.inner.read8(BASE + 16).unwrap(), 11);
-    assert_eq!(bus.inner.read8(BASE + 18).unwrap(), 0xcc);
-    assert_eq!(bus.inner.read8(BASE + 20).unwrap(), 0xcc);
+    assert_eq!(bus.inner.read8(bus.base + 16).unwrap(), 11);
+    assert_eq!(bus.inner.read8(bus.base + 18).unwrap(), 0xcc);
+    assert_eq!(bus.inner.read8(bus.base + 20).unwrap(), 0xcc);
 }
 #[test]
-fn overlapping_aggregate_copy_uses_pre_write_snapshot() {
+fn aliased_aggregate_copy_uses_pre_write_snapshot() {
     for (offset, assignment) in [
         (0, "*p=*p"),
-        (0, "var q=536870912 as *[3]u8;*q=*p"),
-        (1, "var q=536870913 as *[3]u8;*q=*p"),
+        (0, "var q=&Values.source;*q=*p"),
+        (16, "var q=&Values.target;*q=*p"),
     ] {
-        let source =
-            format!("package main\nfunc main(){{var p=536870912 as *[3]u8;{assignment};}}");
+        let source = format!(
+            "package main\nvar Values:struct{{source:[3]u8;gap:[13]u8;target:[3]u8;tail:[45]u8}}\nfunc main(){{var p=&Values.source;{assignment};}}"
+        );
         let (mut bus, fault) = run(&source, None);
         assert!(!fault);
         let all: Vec<_> = (0..3)
@@ -169,9 +222,12 @@ fn overlapping_aggregate_copy_uses_pre_write_snapshot() {
             }))
             .collect();
         assert_eq!(bus.trace, all, "{assignment}");
-        assert_eq!(bus.inner.read8(BASE + offset).unwrap(), 11);
-        assert_eq!(bus.inner.read8(BASE + offset + 1).unwrap(), 0xcc);
-        assert_eq!(bus.inner.read8(BASE + offset + 2).unwrap(), 1234u16 as u8);
+        assert_eq!(bus.inner.read8(bus.base + offset).unwrap(), 11);
+        assert_eq!(bus.inner.read8(bus.base + offset + 1).unwrap(), 0xcc);
+        assert_eq!(
+            bus.inner.read8(bus.base + offset + 2).unwrap(),
+            1234u16 as u8
+        );
         for failing_access in [1, 4] {
             let (bus, fault) = run(&source, Some(all[failing_access]));
             assert!(fault, "{assignment}");
@@ -182,7 +238,7 @@ fn overlapping_aggregate_copy_uses_pre_write_snapshot() {
 #[test]
 fn bool_load_normalizes_and_bool_store_uses_one_byte() {
     let (mut bus, fault) = run(
-        "package main\nfunc main(){var p=536870912 as *bool;var q=536870928 as *bool;*q=*p;}",
+        "package main\nfunc main(){unsafe {var p=536870912 as raw *bool;var q=536870928 as raw *bool;*q=*p;}}",
         None,
     );
     assert!(!fault);
@@ -208,12 +264,12 @@ fn bool_load_normalizes_and_bool_store_uses_one_byte() {
 #[test]
 fn nested_array_order_raw_offset_wrap_and_alignment_fault() {
     let (_, fault) = run(
-        "package main\nfunc main(){var p=536870913 as *u16;var x=*p;}",
+        "package main\nfunc main(){unsafe {var p=536870913 as raw *u16;var _=*p;}}",
         None,
     );
     assert!(fault);
     let (bus, fault) = run(
-        "package main\nfunc main(){var p=536870913 as *u8;var x=p[4294967295];}",
+        "package main\nfunc main(){unsafe {var p=536870913 as raw *u8;var _=p[4294967295];}}",
         None,
     );
     assert!(!fault);
@@ -226,7 +282,7 @@ fn nested_array_order_raw_offset_wrap_and_alignment_fault() {
         }]
     );
     let (bus, fault) = run(
-        "package main\ntype S struct{a:u8;b:u16;c:u8;}\nfunc main(){var p=536870912 as *[2]S;var q=536870928 as *[2]S;*q=*p;}",
+        "package main\ntype S struct{a:u8;b:u16;c:u8;}\nvar Values:struct{source:[2]S;gap:[4]u8;target:[2]S;tail:[36]u8}\nfunc main(){var p=&Values.source;var q=&Values.target;*q=*p}",
         None,
     );
     assert!(!fault);
@@ -260,7 +316,7 @@ fn wide_copy_observes_two_word_accesses_and_partial_fault_effects() {
         let (mut bus, stopped) = run(source, fault);
         assert_eq!(stopped, fault.is_some());
         assert_eq!(bus.trace, all[..count]);
-        assert_eq!(bus.inner.read32(BASE + 16).unwrap(), low);
-        assert_eq!(bus.inner.read32(BASE + 20).unwrap(), high);
+        assert_eq!(bus.inner.read32(bus.base + 16).unwrap(), low);
+        assert_eq!(bus.inner.read32(bus.base + 20).unwrap(), high);
     }
 }

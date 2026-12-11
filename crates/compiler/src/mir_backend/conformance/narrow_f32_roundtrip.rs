@@ -22,7 +22,7 @@ fn narrow_f32_roundtrip_executes_all_131584_values_on_kagura() {
         let id = format!("CAST-04.{name}.all-values");
         let fixture = Fixture::new(&format!(
             "package main\nfunc roundtrip(x:{name})->{name}{{return (x as f32) as {name}}}\n\
-            func main(){{var x=(*({INPUT} as u32 as *u32)) as {name};*({OUTPUT} as u32 as *u32)=roundtrip(x) as u32}}\n"
+            func main(){{ unsafe {{ var x=(*({INPUT} as u32 as raw *u32)) as {name};*({OUTPUT} as u32 as raw *u32)=roundtrip(x) as u32 }} }}\n"
         ));
         let project = compile_for_driver(&fixture);
         let roundtrip = project.packages[0]
@@ -73,15 +73,15 @@ fn narrow_f32_roundtrip_leaves_other_conversions_untouched() {
         "package main
         type N u16
         type F f32
-        func wide_signed(x:i32)->i32{return (x as f32) as i32}
-        func wide_unsigned(x:u32)->u32{return (x as f32) as u32}
-        func different(x:u16)->i16{return (x as f32) as i16}
-        func defined_int(x:N)->N{return (x as f32) as N}
-        func defined_float(x:u16)->u16{return (x as F) as u16}
-        func changed(x:i16)->i16{return ((x as f32)+1.0) as i16}
-        func unary_plus(x:u16)->u16{return (+(x as f32)) as u16}
-        func converted(x:u16)->u16{return ((x as f32) as u32) as u16}
-        func local(x:u16)->u16{var f=x as f32;return f as u16}
+        func Wide_signed(x:i32)->i32{return (x as f32) as i32}
+        func Wide_unsigned(x:u32)->u32{return (x as f32) as u32}
+        func Different(x:u16)->i16{return (x as f32) as i16}
+        func Defined_int(x:N)->N{return (x as f32) as N}
+        func Defined_float(x:u16)->u16{return (x as F) as u16}
+        func Changed(x:i16)->i16{return ((x as f32)+1.0) as i16}
+        func Unary_plus(x:u16)->u16{return (+(x as f32)) as u16}
+        func Converted(x:u16)->u16{return ((x as f32) as u32) as u16}
+        func Local(x:u16)->u16{var f=x as f32;return f as u16}
         func main(){}",
     );
     let original = fixture.core();
@@ -97,15 +97,15 @@ fn narrow_f32_roundtrip_preserves_order_and_faults_from_input_producers() {
     let trace = OUTPUT + 4;
     let fixture = Fixture::new(&format!(
         r#"package main
-        func mark(tag:u32,value:i16)->i16{{var p={trace} as u32 as *u32;*p=(*p)*10+tag;return value}}
+        func mark(tag:u32,value:i16)->i16{{ unsafe {{ var p={trace} as u32 as raw *u32;*p=(*p)*10+tag;return value }} }}
         func combine(a:i16,b:i16)->i16{{return a+b}}
-        func main(){{
-            *({trace} as u32 as *u32)=0
-            var mode=*({INPUT} as u32 as *u32)
-            *({OUTPUT} as u32 as *u32)=combine((mark(1,-10) as f32) as i16,(mark(2,5) as f32) as i16) as u32
-            if mode==1{{var bad=536870913 as u32 as *i16;_ = ((*bad) as f32) as i16}}
+        func main(){{ unsafe {{
+            *({trace} as u32 as raw *u32)=0
+            var mode=*({INPUT} as u32 as raw *u32)
+            *({OUTPUT} as u32 as raw *u32)=combine((mark(1,-10) as f32) as i16,(mark(2,5) as f32) as i16) as u32
+            if mode==1{{var bad=536870913 as u32 as raw *i16;_ = ((*bad) as f32) as i16}}
             if mode==2{{trap "explicit after round trip"}}
-        }}"#
+         }} }}"#
     ));
     let image = crate::test_support::build_image(&compile_for_driver(&fixture), config()).unwrap();
     for (input, end) in [
@@ -132,7 +132,7 @@ fn narrow_f32_roundtrip_can_reduce_stack_demand_and_enable_following_write() {
     let fixture = Fixture::new(&format!(
         "package main\n\
         func roundtrip(x:u16)->u16{{return (x as f32) as u16}}\n\
-        func main(){{var x=(*({INPUT} as u32 as *u32)) as u16;*({OUTPUT} as u32 as *u32)=roundtrip(x) as u32}}\n"
+        func main(){{ unsafe {{ var x=(*({INPUT} as u32 as raw *u32)) as u16;*({OUTPUT} as u32 as raw *u32)=roundtrip(x) as u32 }} }}\n"
     ));
     let baseline = fixture.core();
     let optimized = compile_for_driver(&fixture);

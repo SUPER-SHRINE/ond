@@ -160,7 +160,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { if b { return 1; } else { return 2; } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(b: bool) -> i32 { if b { return 1; } else { return 2; } }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -209,7 +209,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { if b { if b { return 1; } else { return 2; } } else { return 3; } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(b: bool) -> i32 { if b { if b { return 1; } else { return 2; } } else { return 3; } }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -220,7 +220,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for {} }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(_: bool) -> i32 { for {} }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -231,7 +231,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for ; ; {} }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(_: bool) -> i32 { for ; ; {} }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -261,7 +261,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for { for { break; } } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(_: bool) -> i32 { for { for { break; } } }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -291,7 +291,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for { return 1; break; } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(_: bool) -> i32 { for { return 1; break; } }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -302,7 +302,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for { continue; break; } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(_: bool) -> i32 { for { continue; break; } }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -313,7 +313,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for { for {}; break; } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(_: bool) -> i32 { for { for {}; break; } }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -381,7 +381,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { for b { return 1; }; return 2; }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(b: bool) -> i32 { for b { return 1; }; return 2; }\n",
         }],
         expected: Expected::Accept(&[]),
     },
@@ -392,7 +392,7 @@ pub(super) const CASES: &[Case] = &[
         manifest: true,
         files: &[SourceFile {
             path: "main.ond",
-            text: "package main\nfunc main() {}\nfunc test(b: bool) -> i32 { if b { return 1; } else { for {} } }\n",
+            text: "package main\nfunc main() {_ = test }\nfunc test(b: bool) -> i32 { if b { return 1; } else { for {} } }\n",
         }],
         expected: Expected::Accept(&[]),
     },

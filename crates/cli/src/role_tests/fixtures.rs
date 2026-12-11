@@ -7,8 +7,8 @@ use std::{
 pub(super) const RUNNER: &str = "[project]\nname=\"runner\"\nfinal=true\n[dependencies]\nchild={path=\"../child\",role=\"Test\"}\n";
 pub(super) const CHILD: &str = "[project]\nname=\"child\"\n[roles]\nnames=[\"Test\"]\n";
 pub(super) const MAIN: &str =
-    "package main\nimport \"child\"\nvar Result:i32\nfunc main(){Result=child.Value[i32](7)}\n";
-pub(super) const CHILD_SOURCE: &str = "package child\nfunc Value[T](x:T)->i32{role Test {return helper()};return 10}\nfunc CommonApi()->i32{return 1}\nrole Test {func helper()->i32{return 20};func TestApi()->i32{return 2}}\n";
+    "package main\nimport \"child\"\nvar Result:i32\nfunc main(){Result=child.Value(7)}\n";
+pub(super) const CHILD_SOURCE: &str = "package child\nfunc Value(_:i32)->i32{role Test {return helper()};return 10}\nfunc CommonApi()->i32{return 1}\nrole Test {func helper()->i32{return 20};func TestApi()->i32{return 2}}\n";
 pub(super) const NO_IMPORT: &str = "package main\nfunc main(){}\n";
 pub(super) struct ProjectFixture {
     pub(super) base: PathBuf,
@@ -46,14 +46,14 @@ impl ProjectFixture {
     }
     pub(super) fn diamond(&self) {
         self.runner("[project]\nname=\"runner\"\nfinal=true\n[dependencies]\ndirect={path=\"../child\",role=\"Test\"}\nmiddle={path=\"../bridge\"}\n");
-        self.put("runner/main.ond","package main\nimport \"child\"\nimport \"bridge\"\nvar Result:i32\nfunc main(){Result=child.Value[i32](7)+bridge.Read()}\n");
+        self.put("runner/main.ond","package main\nimport \"child\"\nimport \"bridge\"\nvar Result:i32\nfunc main(){Result=child.Value(7)+bridge.Read()}\n");
         self.put(
             "bridge/ond.toml",
             "[project]\nname=\"bridge\"\n[dependencies]\nleaf={path=\"../child\"}\n",
         );
         self.put(
             "bridge/lib.ond",
-            "package bridge\nimport \"child\"\nfunc Read()->i32{return child.Value[i32](1)}\n",
+            "package bridge\nimport \"child\"\nfunc Read()->i32{return child.Value(1)}\n",
         );
     }
 }

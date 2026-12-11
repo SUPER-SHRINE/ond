@@ -1,4 +1,4 @@
-# コンパイル・リンクコマンド
+# Ondコマンド
 <!-- ond-spec-id: build/commands-spec -->
 
 ## コマンド
@@ -40,6 +40,20 @@ exit mode `jump`へ変更する場合は`loop`を置き換え、`address`を加�
 成功時はstdoutとstderrへ何も出力せずexit 0、file IO失敗時はstderrへ診断を出しexit 1となる。\
 commandは`-h`/`--help`以外の位置引数とoptionを受理しない。
 
+### ond fmt
+<!-- ond-spec-id: build/format-command -->
+
+`ond fmt FILE|-`
+
+FILEを指定すると、そのUTF-8 source fileを[ソース整形規則](#ソース整形規則)に従って整形する。\
+内容が変わる場合は同一directoryの一時fileからrenameで置換し、一致する場合は書込みを省く。\
+`-`を指定するとstdinからUTF-8 sourceを読み、整形したsourceだけをstdoutへ書く。\
+引数にはsource fileを表すpathまたは`-`を一つ指定する。
+
+構文または入出力のerrorはstderrに診断を出し、exit 1とする。\
+構文error時には元のfileを保持し、stdoutへは何も出力しない。\
+成功時はexit 0となる。
+
 ### ond compile
 <!-- ond-spec-id: build/compile-command -->
 
@@ -60,7 +74,7 @@ package `.ondpkg`の保存先はcompile.cache-dirとする。\
 相対引数pathは呼出時current directory基準、設定の相対pathはond.tomlの親directory基準である。\
 source入力はprojectのfile集合、成果物schemaは[artifact契約](../artifacts.md#packageartifactとcompilationmanifest)に従う。
 
-Kagura v1の通常のcompileには、[非公開ローカル集約値のRAM access省略](../targets/kagura-v1/machine.md#34-非公開ローカル集約値)、[ループ内のraw pointer address計算の置換](../targets/kagura-v1/machine.md#ループ内のraw-pointer-address計算)、[整数剰余計算での商の再利用](../targets/kagura-v1/machine.md#整数剰余計算での商の再利用)を適用できる。
+Kagura v1の通常のcompileには、[非公開ローカル集約値のRAM access省略](../targets/kagura-v1/machine.md#34-非公開ローカル集約値)、[整数剰余計算での商の再利用](../targets/kagura-v1/machine.md#整数剰余計算での商の再利用)を適用できる。
 
 ### ond link
 <!-- ond-spec-id: build/link-command -->
@@ -107,3 +121,26 @@ compile/link失敗時は指定先の以前の成果物を保持する。\
 追加sourceを生成するbuild toolは、一意な専用directoryに[manifest](./packages.md#manifestとsource探索)を持つprojectを生成し、利用側manifestのpath依存へ登録する。\
 生成sourceを含むcompileの完了後に一時directoryを削除する。\
 compileとlinkをpipe接続する場合、compileのstdoutのmanifestをlinkのstdinへ渡し、linkの設定元を上記のproject選択規則で指定する。
+
+## ソース整形規則
+<!-- ond-spec-id: build/source-format -->
+
+整形の入力は[Language v1](../language/v1/README.md)のsource file一つとする。\
+字句と構文を検査し、成立した入力には整形済みのsource、失敗した入力には構文診断を返す。\
+role blockはファイルに書かれたすべての分岐を扱い、role名の定義や選択はproject側の検査に委ねる。\
+整形の成立条件は単一ファイルの構文とし、名前解決、型検査、未使用検査を含めない。
+
+整形結果は固定の書式を使い、同じ結果を再整形すると同一のsourceを返す。\
+整形後のsource位置と`thisLine()`の結果は、整形後の行配置を基準とする。
+
+- 1段を半角空白4個で字下げし、整形する改行にはLFを使い、末尾を改行で閉じる
+- 二項演算子と代入演算子の両側、インラインのcommaの後、制御構文の開きbraceの前に空白を置く
+- 前置演算子はoperandに、selector・index・callは対象に、composite literalの開きbraceは型に接続する。字句の分離が必要な箇所は空白を残す
+- 空のblockは同じ行の開閉braceで表し、内容のあるblockは開閉braceと内側の項目を別行にする。switchのcase内の文はcase labelからさらに1段字下げする
+- 文末のsemicolonは改行で代替できる場合に省く。ifのinitializerと3節forの区切りはsemicolonで表す
+- 引数、parameter、括弧付き結果型、asm binding、composite literalのリストは、末尾commaがあれば要素ごとに改行し、なければ1行に収める。内部のcomment、literal、blockの改行を保つために改行形式が必要な場合は、末尾commaを補って項目を分ける
+- 同じ文列で連続する同種の`import`、`const`、`var`をグループ化する。空行、宣言の先頭やグループの区切りに付くcomment、role blockはグループの境界となる。既存の`type`グループは項目ごとに改行する
+- `const`と`var`は宣言順を保持する。importグループ内では空行や独立したcommentで区切られた範囲ごとに、decode後のimport pathを辞書順で整列し、項目に付くcommentも移動する
+- `const`と`var`のグループ、structのfield列、複数行の名前付きcomposite literalでは、同じ範囲にある型または値、初期値の`=`、行末commentの列を、適用できる要素間で揃える。空行と単独のcommentから次の範囲を始める
+- asm block内の命令とlabelは元の順に保ち、項目ごとに改行する。operand間の空白を整え、同じ範囲の行末commentの列を揃える
+- comment本文とliteralの綴りを保持する

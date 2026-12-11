@@ -1,9 +1,9 @@
 # numeric-floatsの入力と期待値
 <!-- ond-spec-id: conformance/cases/numeric-floats -->
 
-[Ond binary32](../../language/v1/expressions.md#floating-point-arithmetic)の丸め、canonical NaN、signed zeroと比較規則から結果bitsまたはboolを導く。
+[Ond binary32](../../language/v1/runtime-behavior.md#floating-point-arithmetic)の丸め、canonical NaN、signed zeroと比較規則から結果bitsまたはboolを導く。
 
-規範定義元: [FP-01の定義元](../../language/v1/expressions.md#floating-point-arithmetic)。\
+規範定義元: [FP-01の定義元](../../language/v1/runtime-behavior.md#floating-point-arithmetic)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/numeric/floats.rs)を参照する。
 
 入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。

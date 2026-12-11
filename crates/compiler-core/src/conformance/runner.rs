@@ -346,12 +346,8 @@ fn check_success(check: &Check, c: &crate::Compilation) -> Result<(), String> {
                 (Scalar::Integer(a), hir::ExprKind::Integer(b)) => a == b,
                 (Scalar::Float32(a), hir::ExprKind::Float32(b)) => a == b,
                 (Scalar::Bool(a), hir::ExprKind::Bool(b)) => a == b,
-                (Scalar::Bytes(expected), hir::ExprKind::Composite(values)) => {
-                    values.len() == expected.len()
-                        && values.iter().enumerate().all(|(index, (key, value))| {
-                            *key == index as u32
-                                && matches!(value.kind, hir::ExprKind::Integer(byte) if byte == u64::from(expected[index]))
-                        })
+                (Scalar::Bytes(expected), hir::ExprKind::StringBytes(bytes)) => {
+                    *expected == bytes.as_slice()
                 }
                 (Scalar::Nil, hir::ExprKind::Nil) => true,
                 _ => false,

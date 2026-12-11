@@ -45,8 +45,14 @@ impl ProgramMetadata {
             let Some(package) = project.packages.iter().find(|package| package.id == id) else {
                 return;
             };
-            for dependency in &package.imports {
-                visit(*dependency, project, seen, order);
+            let mut dependencies: Vec<_> = project
+                .packages
+                .iter()
+                .filter(|candidate| package.imports.contains(&candidate.id))
+                .collect();
+            dependencies.sort_unstable_by_key(|dependency| dependency.logical_path.as_str());
+            for dependency in dependencies {
+                visit(dependency.id, project, seen, order);
             }
             if let Some(symbol) = initializer_symbol(package) {
                 order.push(symbol);

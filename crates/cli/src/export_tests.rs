@@ -36,7 +36,7 @@ fn export_closure_roundtrips_recursive_types_private_owners_and_constant_bits() 
     request.sources = BTreeMap::from([
         (
             "main.ond".into(),
-            "package main\nimport \"test/api\"\nfunc main(){var _=api.Flag}".into(),
+            "package main\nimport \"test/api\"\ntype Local api.Node\nfunc main(){var start:api.Node; local:=start as Local; _=local as api.Node; _=api.Flag}".into(),
         ),
         (
             "api/api.ond".into(),
@@ -52,13 +52,40 @@ const Bytes=[...]u8{1,2,3}
 const Record=hidden{value:42}
 const private=99
 var Storage:Node
-func Pair(node:*Node)->(*Node,i32){return node,Count}
+func Pair(node:*Node)->(*Node,i32){secret(); _ = private; return node,Count}
 func secret(){}
 "
             .into(),
         ),
     ]);
     let result = compile(request.clone(), "test").unwrap();
+    let root_interface = cache::read_artifact(
+        result
+            .manifest
+            .packages
+            .iter()
+            .find(|package| package.package == "test")
+            .unwrap(),
+    )
+    .unwrap()
+    .interface;
+    let Export::Type(local) = root_interface.exports["Local"] else {
+        panic!("Local export must refer to a type");
+    };
+    let Kind::Defined(node) = root_interface.types[local as usize].kind else {
+        panic!("Local must refer to its declared underlying type");
+    };
+    assert_eq!(
+        root_interface.types[node as usize].name.as_deref(),
+        Some("test/api.Node")
+    );
+    let Kind::Defined(structure) = root_interface.types[node as usize].kind else {
+        panic!("Node must refer to its underlying struct");
+    };
+    let Kind::Struct(fields) = &root_interface.types[structure as usize].kind else {
+        panic!("Node's underlying type must be a struct");
+    };
+    assert_eq!(fields[1].private_owner.as_deref(), Some("test/api"));
     let reference = result
         .manifest
         .packages
@@ -166,12 +193,12 @@ fn optional_library_reachability_and_required_package_membership() {
 }
 
 #[test]
-fn generic_metadata_identity_survives_unrelated_type_ids() {
-    let f = Fixture::new("generic-identity");
+fn nominal_metadata_identity_survives_unrelated_type_ids() {
+    let f = Fixture::new("nominal-identity");
     let mut request = f.request();
     request.sources = BTreeMap::from([
         ("main.ond".into(), "package main\nimport \"test/api\"\nfunc main(){ cell:=api.Make(); _=cell.Get() }".into()),
-        ("api/api.ond".into(), "package api\ntype Token struct { Value:u32 }\ntype Cell[T] struct { Value:T }\nfunc (cell:Cell[T]) Get()->T { return cell.Value }\nfunc Make()->Cell[Token]{ return Cell[Token]{} }".into()),
+        ("api/api.ond".into(), "package api\ntype Token struct { Value:u32 }\ntype Cell struct { Value:Token }\nfunc (cell:Cell) Get()->Token { return cell.Value }\nfunc Make()->Cell{ return Cell{} }".into()),
     ]);
     let before = compile(request.clone(), "test").unwrap();
     let artifact = cache::read_artifact(

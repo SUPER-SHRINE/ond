@@ -1,18 +1,14 @@
 //! Operation-specific contracts and resolved function symbols.
 use super::*;
-use crate::semantic::Intrinsic;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn cast_valid(types: &TypeTable, from: TypeId, to: TypeId) -> bool {
+    if types.is_raw_pointer(from) || types.is_raw_pointer(to) {
+        return types.allows_raw_pointer_cast(from, to);
+    }
     let numeric = |ty| types.is_numeric(ty);
     (types.underlying_id(from).is_some() && types.underlying_id(from) == types.underlying_id(to))
         || (numeric(from) && numeric(to))
-        || (types.is_integer(from)
-            && matches!(types.underlying_kind(to), Some(TypeKind::Pointer(_))))
-        || (matches!(types.underlying_kind(from), Some(TypeKind::Pointer(_)))
-            && types.is_integer(to))
-        || (matches!(types.underlying_kind(from), Some(TypeKind::Pointer(_)))
-            && matches!(types.underlying_kind(to), Some(TypeKind::Pointer(_))))
 }
 
 pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> {
@@ -37,6 +33,15 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
         );
     }
     let ty = |id: ValueId| f.values.get(id.0 as usize).map(|v| v.ty);
+    let nil_values = f
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction.kind {
+            InstructionKind::Constant(Constant::Nil(_)) => instruction.results.first().copied(),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>();
     if f.blocks
         .get(f.entry.0 as usize)
         .is_some_and(|b| !b.parameters.is_empty())
@@ -45,6 +50,13 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
     }
     for block in &f.blocks {
         for i in &block.instructions {
+            let result = i.results.first().and_then(|value| ty(*value));
+            let element = |id| match types.underlying_kind(id) {
+                Some(TypeKind::Slice(element)) => Some(*element),
+                _ => None,
+            };
+            let is_string = |id| matches!(types.underlying_kind(id), Some(TypeKind::String));
+            let u32_value = |value| ty(value) == Some(TypeId::U32);
             let valid = match &i.kind {
                 InstructionKind::Constant(c) => match c {
                     Constant::Zero(_) => true,
@@ -68,9 +80,10 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     Constant::Bool { ty, .. } => {
                         matches!(types.underlying_kind(*ty), Some(TypeKind::Bool))
                     }
+                    Constant::StringBytes { bytes, ty } => is_string(*ty) && u32::try_from(bytes.len()).is_ok(),
                     Constant::Nil(ty) => matches!(
                         types.underlying_kind(*ty),
-                        Some(TypeKind::Pointer(_) | TypeKind::Function(_))
+                        Some(TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_))
                     ),
                     Constant::Function { ty, signature, .. } => {
                         matches!(types.underlying_kind(*ty), Some(TypeKind::Function(actual)) if actual == signature)
@@ -85,7 +98,15 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                         matches!(types.underlying_kind(ty), Some(TypeKind::Bool))
                     }
                 }),
-                InstructionKind::Binary { op, lhs, .. } => ty(*lhs).is_some_and(|ty| match op {
+                InstructionKind::PackClosure { environment, .. } => {
+                    matches!(ty(*environment).and_then(|ty| types.kind(ty)), Some(TypeKind::Pointer(_)))
+                        && matches!(result.and_then(|ty| types.underlying_kind(ty)), Some(TypeKind::Function(_)))
+                }
+                InstructionKind::CaptureEnvironment { base } => {
+                    u32_value(*base)
+                        && matches!(result.and_then(|ty| types.kind(ty)), Some(TypeKind::Pointer(_)))
+                }
+                InstructionKind::Binary { op, lhs, rhs, .. } => ty(*lhs).is_some_and(|ty| match op {
                     BinaryOp::FloatAdd
                     | BinaryOp::FloatSubtract
                     | BinaryOp::FloatMultiply
@@ -101,8 +122,10 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                             || types.fixed_fraction(ty).is_some()
                             || matches!(
                                 types.underlying_kind(ty),
-                                Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Function(_))
+                                Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Interface(_))
                             )
+                            || (matches!(types.underlying_kind(ty), Some(TypeKind::Function(_)))
+                                && (nil_values.contains(lhs) || nil_values.contains(rhs)))
                     }
                     BinaryOp::LessSigned
                     | BinaryOp::LessEqualSigned
@@ -136,6 +159,71 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                         && (cast_behavior(types, from, *to) != CastBehavior::Checked
                             || *behavior == CastBehavior::Checked)
                 }),
+                InstructionKind::SliceMake { length, capacity } => {
+                    result.and_then(element).is_some() && u32_value(*length) && u32_value(*capacity)
+                }
+                InstructionKind::SliceAppend { slice, values, spread } => {
+                    ty(*slice) == result && result.and_then(element).is_some_and(|item| {
+                        if *spread {
+                            matches!(values.as_slice(), [value] if ty(*value).and_then(element) == Some(item))
+                        } else {
+                            !values.is_empty() && values.iter().all(|v| ty(*v) == Some(item))
+                        }
+                    })
+                }
+                InstructionKind::SliceRange { slice, lo, hi } => {
+                    ty(*slice) == result && result.is_some_and(|ty| is_string(ty) || element(ty).is_some())
+                        && u32_value(*lo) && u32_value(*hi)
+                }
+                InstructionKind::SliceMeasure { slice, capacity } => {
+                    ty(*slice).is_some_and(|ty| element(ty).is_some() || !capacity && is_string(ty))
+                        && result == Some(TypeId::U32)
+                }
+                InstructionKind::StringIndex { base, index } => {
+                    ty(*base).is_some_and(is_string) && u32_value(*index)
+                        && result == Some(TypeId::U8)
+                }
+                InstructionKind::StringConcat { lhs, rhs } => {
+                    ty(*lhs) == ty(*rhs) && ty(*lhs) == result && result.is_some_and(is_string)
+                }
+                InstructionKind::StringEqual { lhs, rhs } => {
+                    ty(*lhs) == ty(*rhs) && ty(*lhs).is_some_and(is_string)
+                        && result == Some(TypeId::BOOL)
+                }
+                InstructionKind::StringConvert { value } => {
+                    ty(*value).zip(result).is_some_and(|(from, to)| {
+                        (is_string(from) && element(to) == Some(TypeId::U8))
+                            || (element(from) == Some(TypeId::U8) && is_string(to))
+                    })
+                }
+                InstructionKind::InterfacePack { value, by_reference, keys, table } => {
+                    let pointer = ty(*value).is_some_and(|ty| matches!(types.underlying_kind(ty), Some(TypeKind::Pointer(_))));
+                    pointer == *by_reference && !table.is_empty()
+                        && matches!(result.and_then(|ty| types.underlying_kind(ty)),
+                            Some(TypeKind::Interface(methods)) if methods.iter().map(|method| &method.key).eq(keys))
+                }
+                InstructionKind::InterfaceNarrow { value } => {
+                    matches!((ty(*value).and_then(|ty| types.underlying_kind(ty)), result.and_then(|ty| types.underlying_kind(ty))),
+                        (Some(TypeKind::Interface(source)), Some(TypeKind::Interface(target)))
+                            if target.iter().all(|method| source.contains(method)))
+                }
+                InstructionKind::InterfaceReceiver { value } => {
+                    matches!(ty(*value).and_then(|ty| types.underlying_kind(ty)), Some(TypeKind::Interface(_)))
+                        && matches!(result.and_then(|ty| types.kind(ty)), Some(TypeKind::Pointer(TypeId::BOOL)))
+                }
+                InstructionKind::InterfaceLookup { value, key } => {
+                    let source = ty(*value).and_then(|ty| types.underlying_kind(ty));
+                    let target = result.and_then(|ty| types.underlying_kind(ty));
+                    matches!((source, target), (Some(TypeKind::Interface(methods)), Some(TypeKind::Function(signature)))
+                        if signature.parameters.first().is_some_and(|ty| matches!(types.kind(*ty), Some(TypeKind::Pointer(TypeId::BOOL))))
+                            && methods.iter().any(|method| &method.key == key
+                                && method.signature.parameters == signature.parameters[1..]
+                                && method.signature.variadic == signature.variadic
+                                && method.signature.returns == signature.returns))
+                }
+                InstructionKind::Check(Check::SliceBounds { slice, index }) => {
+                    ty(*slice).and_then(element).is_some() && u32_value(*index)
+                }
                 InstructionKind::AggregateCopy { source, .. } => matches!(
                     types.underlying_kind(source.ty),
                     Some(TypeKind::Array { .. } | TypeKind::Struct(_))
@@ -153,12 +241,6 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                 InstructionKind::Check(Check::Bounds { length, .. }) => {
                     ty(*length) == Some(TypeId::U32)
                 }
-                InstructionKind::Call {
-                    callee: Callee::Intrinsic(op),
-                    signature,
-                    effects,
-                    ..
-                } => intrinsic(types, *op, signature) && *effects == CallEffects::Unknown,
                 _ => true,
             };
             if !valid {
@@ -172,28 +254,6 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
     errors
 }
 
-fn intrinsic(types: &TypeTable, op: Intrinsic, sig: &FunctionType) -> bool {
-    let pointer = |ty| matches!(types.underlying_kind(ty), Some(TypeKind::Pointer(_)));
-    let ptr_to = |ty, element| matches!(types.underlying_kind(ty), Some(TypeKind::Pointer(actual)) if *actual == element);
-    match op {
-        Intrinsic::New(element) => {
-            types.get(element).is_some()
-                && sig.parameters.is_empty()
-                && sig.returns.len() == 1
-                && ptr_to(sig.returns[0], element)
-        }
-        Intrinsic::Alloc(element) => {
-            sig.parameters == [TypeId::U32]
-                && sig.returns.len() == 1
-                && types.get(element).is_some()
-                && ptr_to(sig.returns[0], element)
-        }
-        Intrinsic::Free => {
-            sig.parameters.len() == 1 && pointer(sig.parameters[0]) && sig.returns.is_empty()
-        }
-    }
-}
-
 pub(super) fn project(project: &Project) -> Vec<ValidationError> {
     let mut errors = Vec::new();
     let functions = project
@@ -204,6 +264,7 @@ pub(super) fn project(project: &Project) -> Vec<ValidationError> {
     let mut symbols = BTreeMap::new();
     for f in &functions {
         let signature = FunctionType {
+            variadic: false,
             parameters: f
                 .parameters
                 .iter()
@@ -227,14 +288,27 @@ pub(super) fn project(project: &Project) -> Vec<ValidationError> {
                         callee: Callee::Direct(symbol),
                         signature,
                         ..
-                    }
-                    | InstructionKind::Constant(Constant::Function {
+                    } => Some((symbol, signature.clone())),
+                    InstructionKind::Constant(Constant::Function {
                         symbol, signature, ..
-                    }) => Some((symbol, signature)),
+                    }) => Some((symbol, environment_signature(signature))),
+                    InstructionKind::PackClosure { symbol, .. } => i
+                        .results
+                        .first()
+                        .and_then(|id| f.values.get(id.0 as usize))
+                        .and_then(|value| match project.types.underlying_kind(value.ty) {
+                            Some(TypeKind::Function(sig)) => {
+                                Some((symbol, environment_signature(sig)))
+                            }
+                            _ => None,
+                        }),
                     _ => None,
                 };
                 if let Some((symbol, signature)) = reference {
-                    if symbols.get(symbol.as_str()) != Some(signature) {
+                    if !symbols
+                        .get(symbol.as_str())
+                        .is_some_and(|actual| actual.same_abi(&signature))
+                    {
                         errors.push(ValidationError {
                             function: f.name.clone(),
                             block: Some(block.id),

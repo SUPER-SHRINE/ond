@@ -16,7 +16,7 @@ static STORAGE: LazyLock<Vec<(Vec<SourceFile<'static>>, [Check; 1])>> = LazyLock
                     .collect(),
                 [Check::MemoryExecution {
                     description: "shared trace and values",
-                    function: "main.test",
+                    function: "main.Test",
                     input: &[],
                     expected: case.expected,
                 }],

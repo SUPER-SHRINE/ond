@@ -82,7 +82,6 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct TypeSpec {
         pub name: Ident,
-        pub type_params: Vec<Ident>,
         pub ty: Type,
         pub span: Span,
     }
@@ -91,7 +90,6 @@ pub mod ast {
     pub struct FuncDecl {
         pub receiver: Option<Box<Field>>,
         pub name: Ident,
-        pub type_params: Vec<Ident>,
         pub signature: Signature,
         pub body: Block,
         pub span: Span,
@@ -112,7 +110,6 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct OperatorDecl {
         pub name: OperatorName,
-        pub type_params: Vec<Ident>,
         pub signature: Signature,
         pub body: Block,
         pub span: Span,
@@ -121,6 +118,7 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct Signature {
         pub params: Vec<Field>,
+        pub variadic: bool,
         pub results: Vec<Type>,
         pub span: Span,
     }
@@ -129,6 +127,7 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub struct TypeSignature {
         pub params: Vec<TypeParameter>,
+        pub variadic: bool,
         pub results: Vec<Type>,
         pub span: Span,
     }
@@ -144,6 +143,7 @@ pub mod ast {
     pub struct Field {
         pub name: Ident,
         pub ty: Type,
+        pub embedded: bool,
         pub span: Span,
     }
 
@@ -163,12 +163,29 @@ pub mod ast {
         Return(ReturnStmt),
         Defer(DeferStmt),
         InlineAssembly(InlineAssembly),
+        Unsafe(Block),
         Trap { message: String, span: Span },
         Break(Span),
         Continue(Span),
         Block(Block),
         If(IfStmt),
         For(ForStmt),
+        Switch(SwitchStmt),
+        Fallthrough(Span),
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct SwitchStmt {
+        pub subject: Expr,
+        pub clauses: Vec<SwitchClause>,
+        pub span: Span,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct SwitchClause {
+        /// An empty label list denotes `default`.
+        pub labels: Vec<Expr>,
+        pub body: Block,
     }
 
     #[derive(Debug, Clone)]
@@ -214,7 +231,7 @@ pub mod ast {
 
     #[derive(Debug, Clone)]
     pub struct DeferStmt {
-        pub block: Block,
+        pub call: Expr,
         pub span: Span,
     }
 
@@ -254,28 +271,33 @@ pub mod ast {
     #[derive(Debug, Clone)]
     pub enum Type {
         Named(Path),
-        Apply {
-            base: Path,
-            arguments: Vec<Type>,
-            span: Span,
-        },
-        /// Compiler-created type after generic substitution; never parsed from source.
-        Resolved(crate::semantic::TypeId, Span),
         Pointer(Box<Type>, Span),
+        RawPointer(Box<Type>, Span),
         Array {
             /// None denotes `[...]T`, valid only as a composite literal type.
             len: Option<Box<Expr>>,
             element: Box<Type>,
             span: Span,
         },
+        Slice(Box<Type>, Span),
         Struct {
             fields: Vec<Field>,
+            span: Span,
+        },
+        Interface {
+            members: Vec<InterfaceMember>,
             span: Span,
         },
         Func {
             signature: TypeSignature,
             span: Span,
         },
+    }
+
+    #[derive(Debug, Clone)]
+    pub enum InterfaceMember {
+        Embedded(Path),
+        Method(Ident, TypeSignature),
     }
 
     #[derive(Debug, Clone)]
@@ -304,6 +326,11 @@ pub mod ast {
     pub enum Expr {
         Literal(Literal),
         Name(Path),
+        Lambda {
+            signature: Signature,
+            body: Box<Block>,
+            span: Span,
+        },
         Unary {
             op: UnaryOp,
             expr: Box<Expr>,
@@ -320,9 +347,16 @@ pub mod ast {
             args: Vec<Expr>,
             span: Span,
         },
-        TypeApply {
+        MakeSlice {
+            ty: Type,
+            args: Vec<Expr>,
+            span: Span,
+        },
+        Spread(Box<Expr>, Span),
+        SliceRange {
             base: Box<Expr>,
-            arguments: Vec<Type>,
+            lo: Box<Expr>,
+            hi: Box<Expr>,
             span: Span,
         },
         LayoutQuery {
@@ -348,10 +382,6 @@ pub mod ast {
         Composite {
             ty: Type,
             elements: Vec<CompositeElement>,
-            span: Span,
-        },
-        New {
-            ty: Type,
             span: Span,
         },
     }
@@ -407,15 +437,17 @@ pub mod ast {
                 Self::Literal(literal) => literal.span(),
                 Self::Name(path) => path.span,
                 Self::Unary { span, .. }
+                | Self::Lambda { span, .. }
                 | Self::Binary { span, .. }
                 | Self::Call { span, .. }
-                | Self::TypeApply { span, .. }
+                | Self::MakeSlice { span, .. }
+                | Self::Spread(_, span)
+                | Self::SliceRange { span, .. }
                 | Self::LayoutQuery { span, .. }
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }
                 | Self::Cast { span, .. }
-                | Self::Composite { span, .. }
-                | Self::New { span, .. } => *span,
+                | Self::Composite { span, .. } => *span,
             }
         }
     }
@@ -506,6 +538,7 @@ pub mod hir {
         pub files: Vec<File>,
         pub items: Vec<Item>,
         pub statics: Vec<Static>,
+        pub generated_functions: Vec<FuncItem>,
         pub initializer: Option<FuncItem>,
     }
 
@@ -515,7 +548,6 @@ pub mod hir {
         pub value: Expr,
         pub exported: bool,
         /// The logical value excludes the trailing zero stored in read-only data.
-        pub null_terminated: bool,
         pub span: Span,
     }
 
@@ -574,6 +606,7 @@ pub mod hir {
     #[derive(Debug, Clone)]
     pub struct Signature {
         pub parameters: Vec<Parameter>,
+        pub variadic: bool,
         pub returns: Vec<TypeId>,
         pub span: crate::source::Span,
     }
@@ -581,6 +614,7 @@ pub mod hir {
     impl Signature {
         pub fn function_type(&self) -> FunctionType {
             FunctionType {
+                variadic: self.variadic,
                 parameters: self
                     .parameters
                     .iter()
@@ -611,6 +645,7 @@ pub mod hir {
     pub struct TypedBody {
         pub locals: Vec<Local>,
         pub block: Block,
+        pub epilogue: Option<Block>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -665,11 +700,6 @@ pub mod hir {
             values: ValueList,
             span: Span,
         },
-        Defer {
-            id: usize,
-            block: Block,
-            span: Span,
-        },
         Trap {
             message: String,
             span: Span,
@@ -687,8 +717,20 @@ pub mod hir {
             post: Block,
             span: Span,
         },
+        Switch {
+            subject: Expr,
+            clauses: Vec<SwitchClause>,
+            span: Span,
+        },
         Break(Span),
         Continue(Span),
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct SwitchClause {
+        pub labels: Vec<Expr>,
+        pub body: Block,
+        pub fallthrough: Option<Span>,
     }
 
     #[derive(Debug, Clone)]
@@ -736,6 +778,15 @@ pub mod hir {
     }
 
     #[derive(Debug, Clone)]
+    pub struct InterfaceBinding {
+        pub key: crate::semantic::MethodKey,
+        pub path: Vec<(u32, TypeId)>,
+        pub symbol: String,
+        pub signature: FunctionType,
+        pub function_type: TypeId,
+    }
+
+    #[derive(Debug, Clone)]
     pub enum ExprKind {
         Zero,
         Integer(u64),
@@ -757,12 +808,48 @@ pub mod hir {
             index: Box<Expr>,
         },
         Composite(Vec<(u32, Expr)>),
+        SliceMake {
+            length: Box<Expr>,
+            capacity: Option<Box<Expr>>,
+        },
+        SliceAppend {
+            slice: Box<Expr>,
+            values: Vec<Expr>,
+            spread: bool,
+        },
+        SliceRange {
+            base: Box<Expr>,
+            lo: Box<Expr>,
+            hi: Box<Expr>,
+        },
+        SliceMeasure {
+            slice: Box<Expr>,
+            capacity: bool,
+        },
         Function(String),
+        Closure {
+            symbol: String,
+            environment: Option<Box<Expr>>,
+        },
+        CaptureEnvironment(Box<Expr>),
+        StringBytes(Vec<u8>),
+        SourceFile(Vec<u8>),
+        StringConvert(Box<Expr>),
+        InterfaceMethod {
+            receiver: Box<Expr>,
+            key: crate::semantic::MethodKey,
+            receiver_type: TypeId,
+        },
+        InterfacePack {
+            value: Box<Expr>,
+            pointer_type: TypeId,
+            methods: Vec<InterfaceBinding>,
+        },
+        InterfaceNarrow(Box<Expr>),
         EvaluatedLength {
             value: Box<Expr>,
             length: u32,
         },
-        Intrinsic(crate::semantic::Intrinsic),
         Call(Box<Call>),
         Unary {
             op: ast::UnaryOp,

@@ -1,0 +1,184 @@
+use super::tests::{Fixture, execute, execute_steps, machine, run};
+use kagura::Bus;
+
+#[test]
+fn composition_captures_value_and_reference_receivers_before_arguments() {
+    run(
+        r#"
+type Item struct { Value:u32 }
+func (v:Item) Read() -> u32 { return v.Value }
+func (v:Item) With(extra:u32) -> u32 { return v.Value + extra }
+func (v:*Item) Set(next:u32) { v.Value = next }
+type Inner struct { padding:u32; Item }
+type Outer struct { prefix:u32; Inner }
+type Reader interface { Read() -> u32; With(u32) -> u32 }
+type Mutable interface { Reader; Set(u32) }
+type Managed *Item
+func (v:Managed) Read() -> u32 { return v.Value }
+type ReadOnly interface { Read() -> u32 }
+type Record struct { Field:Reader }
+const Empty = Record{}
+var Current:Reader
+var value:Outer
+func change() -> u32 {
+    Current = (&value) as Reader
+    return 0
+}
+func calc() -> u32 {
+    if Empty.Field != nil || sizeof(Reader) != 12 || alignof(Reader) != 4 { return 0 }
+    value.Value = 3
+    var snapshot = value as Reader
+    var reference = (&value) as Mutable
+    var local:Outer
+    local.Set(9)
+    if local.Read() != 9 { return 1 }
+    reference.Set(39)
+    if value.Inner.Item.Value != 39 { return 2 }
+    var slots:[2]Reader
+    slots[0] = snapshot
+    slots[1] = reference as Reader
+    Current = slots[0]
+    var captured = Current.With(change())
+    if captured != 3 || Current.Read() != 39 { return 3 }
+    var missing:*Outer = nil
+    var nothing = missing as Mutable
+    if nothing != nil || nil != nothing as Reader { return 4 }
+    var defined:Managed = nil
+    if defined as ReadOnly != nil { return 5 }
+    defined = (&value.Item) as Managed
+    if (defined as ReadOnly).Read() != 39 { return 6 }
+    return captured + slots[1].Read()
+}"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn composition_dispatches_and_projects_across_packages_with_whole_abi_values() {
+    let fixture = Fixture::new(
+        r#"
+package main
+import "test/lib"
+import "test/peer"
+type Wrapped struct { lib.Base }
+func main() {
+    (lib).Prepare()
+    var inRegister, ok = lib.Direct(lib.Current)
+    var combined, wide = lib.Current.Check(1, 2, 3, inRegister, 4)
+    if !ok || wide != 10 || lib.Access(combined as lib.Reader) != 19 { return }
+    var wrapped = Wrapped{Base:lib.Make(23)}
+    if wrapped.Value != 23 || wrapped.Read() != 23 { return }
+    var reduced = combined as peer.Reader
+    var also = wrapped as peer.Reader
+    var answer = peer.Get(reduced) + peer.Get(also)
+    unsafe { *(4294934608 as raw *u32) = answer }
+}
+"#,
+    );
+    for (package, body) in [
+        (
+            "lib",
+            r#"
+package lib
+type inside struct { Value:u32 }
+func (v:inside) Read() -> u32 { return v.Value }
+type Base struct { inside }
+func Make(v:u32) -> Base { return Base{inside:inside{Value:v}} }
+func (v:Base) Seal() -> u32 { return v.Value }
+func (v:Base) Check(a:u32, b:u32, c:u32, item:Wide, d:u32) -> (Wide,u64) {
+    return item, (a + b + c + d) as u64
+}
+type Reader interface { Read() -> u32; Seal() -> u32 }
+type Wide interface { Reader; Check(u32, u32, u32, Wide, u32) -> (Wide,u64) }
+var Current:Wide
+func Prepare() { Current = Make(19) as Wide }
+func Access(v:Reader) -> u32 { return v.Seal() }
+func Direct(v:Wide) -> (Wide,bool) { return v, v != nil }
+"#,
+        ),
+        (
+            "peer",
+            r#"
+package peer
+type Reader interface { Read() -> u32 }
+func Get(v:Reader) -> u32 { return v.Read() }
+"#,
+        ),
+    ] {
+        std::fs::create_dir(fixture.0.join(package)).unwrap();
+        std::fs::write(fixture.0.join(package).join("source.ond"), body).unwrap();
+    }
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(execute(&image), 42);
+}
+
+#[test]
+fn composition_roots_boxes_receivers_and_interface_arguments_through_collection() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Node struct { value:u32 }
+type Box struct { child:*Node; pad:[8]u32 }
+type Reader interface { Read() -> u32; Pick(Reader) -> u32 }
+func (v:Box) Read() -> u32 { return v.child.value }
+func (v:Box) Pick(other:Reader) -> u32 {
+    var i:u32
+    for i < 60 { _ = make([]u32, 40); i += 1 }
+    return v.child.value + other.Read()
+}
+var roots:[2]Reader
+func node(value:u32) -> *Node { return &Node{value:value} }
+func prepare() {
+    var first = node(17)
+    var second = node(25)
+    _ = make([]u32, 114)
+    roots[0] = Box{child:first} as Reader
+    roots[1] = (&Box{child:second}) as Reader
+}
+func main() {
+    prepare()
+    var answer = roots[0].Pick(roots[1])
+    unsafe { *(4294934608 as raw *u32) = answer }
+}
+"#,
+    );
+    let first = crate::test_support::compile_image(&fixture.0).unwrap();
+    std::fs::write(
+        fixture.0.join("ond.toml"),
+        format!(
+            "[project]\nname=\"test\"\n[target.kagura]\nstack=8192\nram={}\n",
+            first.heap_base - 0x1000 + 512 + 8192
+        ),
+    )
+    .unwrap();
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(image.stack_bottom - image.heap_base, 512);
+    assert_eq!(execute_steps(&image, 1_500_000), 42);
+}
+
+#[test]
+fn composition_nil_call_traps_after_argument_side_effects() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Value struct {}
+type Reader interface { Read(u32) }
+func (value:Value) Read(_:u32) {}
+var Current:Reader
+func effect() -> u32 {
+    Current = Value{} as Reader
+    unsafe { *(4294934608 as raw *u32) = 42 }
+    return 1
+}
+func main() { Current.Read(effect()) }
+"#,
+    );
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    let (mut cpu, mut bus, _) = machine(&image);
+    let fault = (0..10_000)
+        .find_map(|_| cpu.step(&mut bus).err())
+        .expect("nil interface dispatch traps");
+    assert_eq!(fault.code(), kagura::FaultCode::InvalidInstruction);
+    assert_eq!(bus.read32(4294934608).unwrap(), 42);
+}

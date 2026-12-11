@@ -38,6 +38,7 @@ pub(crate) fn package_and_type_ids(
                 let signature = writer.signature(
                     item.signature.parameters.iter().map(|p| p.ty),
                     item.signature.returns.iter().copied(),
+                    item.signature.variadic,
                 )?;
                 exports.insert(item.name.clone(), Export::Function(signature));
             }
@@ -70,7 +71,7 @@ pub(crate) fn package_and_type_ids(
             let Some(receiver) = item.receiver else {
                 continue;
             };
-            if !public(&item.name) || attached.contains(&item.canonical_name) {
+            if attached.contains(&item.canonical_name) {
                 continue;
             }
             let (base, pointer_receiver) = match project.types.get(receiver).map(|ty| &ty.kind) {
@@ -88,9 +89,16 @@ pub(crate) fn package_and_type_ids(
                     .skip(1)
                     .map(|parameter| parameter.ty),
                 item.signature.returns.iter().copied(),
+                item.signature.variadic,
             )?;
+            let owner = writer.types[local as usize]
+                .name
+                .as_deref()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(package, _)| package.to_owned());
             writer.types[local as usize].methods.push(ConcreteMethod {
                 name: item.name.clone(),
+                private_owner: if public(&item.name) { None } else { owner },
                 signature,
                 pointer_receiver,
                 symbol: item.canonical_name.clone(),
@@ -124,10 +132,12 @@ impl Writer<'_> {
         &mut self,
         parameters: impl Iterator<Item = TypeId>,
         returns: impl Iterator<Item = TypeId>,
+        variadic: bool,
     ) -> Result<Signature, String> {
         Ok(Signature {
             parameters: parameters.map(|ty| self.ty(ty)).collect::<Result<_, _>>()?,
             returns: returns.map(|ty| self.ty(ty)).collect::<Result<_, _>>()?,
+            variadic,
         })
     }
     fn ty(&mut self, id: TypeId) -> Result<u32, String> {
@@ -163,15 +173,20 @@ impl Writer<'_> {
             TypeKind::F64 => Kind::F64,
             TypeKind::Q16 => Kind::Q16,
             TypeKind::Q32 => Kind::Q32,
+            TypeKind::String => Kind::String,
             TypeKind::Pointer(p) => Kind::Pointer(self.ty(p)?),
+            TypeKind::RawPointer(p) => Kind::RawPointer(self.ty(p)?),
+            TypeKind::Slice(element) => Kind::Slice(self.ty(element)?),
             TypeKind::Array { length, element } => Kind::Array {
                 length,
                 element: self.ty(element)?,
             },
             TypeKind::Defined { underlying } => Kind::Defined(self.ty(underlying)?),
-            TypeKind::Function(s) => {
-                Kind::Function(self.signature(s.parameters.into_iter(), s.returns.into_iter())?)
-            }
+            TypeKind::Function(s) => Kind::Function(self.signature(
+                s.parameters.into_iter(),
+                s.returns.into_iter(),
+                s.variadic,
+            )?),
             TypeKind::Struct(s) => {
                 let mut fields = Vec::new();
                 for field in s.fields {
@@ -189,11 +204,28 @@ impl Writer<'_> {
                     fields.push(Field {
                         name: field.name,
                         ty: self.ty(field.ty)?,
+                        embedded: field.embedded,
                         private_owner: owner,
                     });
                 }
                 Kind::Struct(fields)
             }
+            TypeKind::Interface(methods) => Kind::Interface(
+                methods
+                    .into_iter()
+                    .map(|method| {
+                        Ok(ond_interface::InterfaceMethod {
+                            name: method.key.name,
+                            private_owner: method.key.private_owner,
+                            signature: self.signature(
+                                method.signature.parameters.into_iter(),
+                                method.signature.returns.into_iter(),
+                                method.signature.variadic,
+                            )?,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+            ),
         };
         self.types[local as usize] = Type {
             name: if matches!(kind, Kind::Defined(_)) {
@@ -217,6 +249,8 @@ impl Writer<'_> {
             }
             hir::ExprKind::Fixed(v) => ValueKind::Fixed32(*v),
             hir::ExprKind::Bool(v) => ValueKind::Bool(*v),
+            hir::ExprKind::StringBytes(bytes) if bytes.is_empty() => ValueKind::Zero,
+            hir::ExprKind::StringBytes(bytes) => ValueKind::String(bytes.clone()),
             hir::ExprKind::Nil => ValueKind::Nil,
             hir::ExprKind::Composite(items) => ValueKind::Composite(
                 items

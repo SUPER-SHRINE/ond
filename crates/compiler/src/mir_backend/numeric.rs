@@ -280,6 +280,12 @@ impl Context<'_> {
                 self.e.emit(13, 1, 1, 2, 6);
                 self.e.trap_if_nonzero(1);
             }
+            mir::Check::SliceBounds { slice, index } => {
+                self.load(*index, 1);
+                self.load_word(*slice, 2, 2);
+                self.e.emit(13, 1, 1, 2, 6);
+                self.e.trap_if_nonzero(1);
+            }
             mir::Check::NonZero { value } => {
                 self.load(*value, 1);
                 if layout::words(&self.p.types, self.ty(*value)) == 2 {

@@ -65,14 +65,14 @@ impl Drop for Fixture {
     }
 }
 fn empty_input(f: &Fixture, roles: Option<Value>, package: &str) -> Value {
-    let mut input = json!({"compiler_id":"0".repeat(64),"contract":Contract::default(),"dependencies":{},"generation":{"constants":[],"instances":[],"interface":{"exports":{},"package":package},"nominals":[],"types":[{"Function":{"parameters":[],"returns":[]}}]},"manifest_hash":cache::hash(&fs::read(f.0.join("ond.toml")).unwrap()),"package":package,"sources":[{"content_hash":cache::hash(&fs::read(f.0.join("main.ond")).unwrap()),"path":"main.ond"}]});
+    let mut input = json!({"compiler_id":"0".repeat(64),"contract":Contract::default(),"dependencies":{},"generation":{"constants":[],"interface":{"exports":{},"package":package},"nominals":[],"types":[{"Function":{"parameters":[],"returns":[],"variadic":false}}]},"manifest_hash":cache::hash(&fs::read(f.0.join("ond.toml")).unwrap()),"package":package,"sources":[{"content_hash":cache::hash(&fs::read(f.0.join("main.ond")).unwrap()),"path":"main.ond"}]});
     if let Some(roles) = roles {
         input["roles"] = roles;
     }
     input
 }
 #[test]
-fn role_07_optional_role_input_and_complete_old_input() {
+fn role_07_optional_role_input_and_complete_unconfigured_input() {
     let mut f = Fixture::new("");
     let mut ids = std::collections::BTreeSet::new();
     for selected in [None, Some("Debug"), Some("Release")] {
@@ -91,10 +91,10 @@ fn role_07_optional_role_input_and_complete_old_input() {
     f.put("ond.toml", "[project]\nname = \"main\"\n");
     let result = f.compile();
     let input = cache::encode(&empty_input(&f, None, "main")).unwrap();
-    assert_eq!(input.len(), 540, "ROLE-07.unconfigured-hash");
+    assert_eq!(input.len(), 543, "ROLE-07.unconfigured-hash");
     assert_eq!(
         cache::hash(&input),
-        "d6fff72e9563d08bb3aa314c69b0afa2a81ba1f1a3c30ff3d053b9c64fe485cf"
+        "ddfcf119b113d3cc1b4ac5f20ba4de66d45122bef8186eb95de8e892163951a9"
     );
     assert_eq!(result.manifest.packages[0].build_id, cache::hash(&input));
 }
@@ -144,7 +144,7 @@ fn role_07_configuration_raw_source_and_failure_cache_invalidate() {
 }
 #[test]
 fn role_02_generation_and_role_06_original_positions() {
-    let source = "package main\nvar Result:i32\nrole Debug, Development {\n    func cheat()->i32{return 99}\n    const Payload=[3]u8{17,23,31}\n    var CheatData:i32=44\n}\nfunc probe()->i32 {\n    role Debug, Development {\n        role Debug {\n            return cheat()\n        }\n        role Development {\n            return 2\n        }\n    }\n    role Release {\n        return 3\n    }\n    return 0\n}\nfunc main(){Result=probe()}\n";
+    let source = "package main\nvar Result:i32\nrole Debug, Development {\n    func cheat()->i32{return 99}\n    const Payload=[3]u8{17,23,31}\n    var CheatData:i32=44\n}\nfunc probe()->i32 {\n    role Debug, Development {\n        role Debug {\n            return cheat()\n        }\n        role Development {\n            _ = cheat(); return 2\n        }\n    }\n    role Release {\n        return 3\n    }\n    return 0\n}\nfunc main(){Result=probe()}\n";
     for (selected, line, hidden) in [
         ("", 20, vec![4, 11, 14, 18]),
         ("Debug", 11, vec![14, 18]),

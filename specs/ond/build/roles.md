@@ -110,18 +110,17 @@ sourceの採用・構文検査は[既存の探索境界](./packages.md#source探
 [依存edgeで解決したrole](#依存edgeのrole選択)により選択した公開宣言は、利用側からその依存の通常の公開APIとして参照できる。\
 利用側のrole宣言に依存内部のrole名を要求しない。\
 同じprojectの別packageを参照する場合は[言語のrole可視性](../language/v1/roles.md#名前解決とscope)を適用する。\
-依存のgeneric宣言の本体、型、定数とその具体化は、依存自身の選択role、定義位置のrole文脈を維持し、利用側の文脈へ置換しない。
+依存の宣言の本体、型、定数には、依存自身の選択roleと[定義位置のrole文脈](../language/v1/roles.md#名前解決とscope)を適用する。
 
 ## 生成と位置
 <!-- ond-spec-id: build/role-generation -->
 
 生成対象は[role選択](../language/v1/roles.md#対象集合と選択)後の宣言、文とimportで構成する。\
-非選択部分からfunction、global、型の実体、initializer、静的data、relocation、公開interface entry、debugの実行区間を生成しない。\
+非選択部分の構文要素に由来するfunction、global、型の実体、initializer、静的data、relocation、公開interface entry、debugの実行区間を生成しない。\
 選択部分の宣言と文は元のsource上の順序を保ち、entry成立条件と初期化順はその列へ[実行規則](../language/v1/execution.md#初期化とエントリ)を適用して求める。
 
 診断とdebug metadataのfile、行、byte範囲は原文の位置を指す。\
-role選択で除いた文字数や行数により後続source位置を詰めない。\
-非選択部分の生成除外はその構文要素に由来する生成対象の除外であり、出力bytesに特定の文字列や数列が出現しないという保証は定めない。
+role選択で除いた文字数や行数により後続source位置を詰めない。
 
 ## Cache入力
 <!-- ond-spec-id: build/role-cache-input -->

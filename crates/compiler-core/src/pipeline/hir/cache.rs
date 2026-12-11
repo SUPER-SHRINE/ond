@@ -1,5 +1,5 @@
 //! In-memory package validation. Each entry owns its source and type IDs.
-use super::{lower_context_to_hir, validate_generic_body_names};
+use super::lower_context_to_hir;
 use crate::diagnostic::{Diagnostic, FrontendError};
 use crate::ir::{ast, hir};
 use crate::project::{LoadedProject, PackageId, PackageSources};
@@ -12,6 +12,7 @@ use std::path::PathBuf;
 #[derive(Debug, Default)]
 pub struct SemanticCache {
     entries: BTreeMap<String, Entry>,
+    revision: u64,
     #[cfg(test)]
     recomputed: Vec<String>,
 }
@@ -51,9 +52,9 @@ impl SemanticCache {
         #[cfg(test)]
         self.recomputed.clear();
         let ast = crate::ond::parse_project(loaded)?;
-        let mut diagnostics = validate_generic_body_names(loaded, &ast).into_vec();
-        diagnostics.extend(super::validation::import_cycles(&ast).into_vec());
+        let mut diagnostics = super::validation::import_cycles(&ast).into_vec();
         let mut current = BTreeSet::new();
+        let mut changed = false;
         for package in &ast.packages {
             let key = package.logical_path.clone();
             current.insert(key.clone());
@@ -65,6 +66,7 @@ impl SemanticCache {
             {
                 let entry = validate_entry(inputs, &key);
                 self.entries.insert(key.clone(), entry);
+                changed = true;
                 #[cfg(test)]
                 self.recomputed.push(key.clone());
             }
@@ -86,11 +88,113 @@ impl SemanticCache {
                 }
             }
         }
+        let old_len = self.entries.len();
         self.entries.retain(|key, _| current.contains(key));
+        changed |= self.entries.len() != old_len;
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
         if diagnostics.is_empty() {
             Ok(())
         } else {
             Err(FrontendError::new(diagnostics))
+        }
+    }
+
+    /// A process-local generation for the validated package inputs.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Check whether every currently parsed owner still matches this cache's input key.
+    pub fn matches_project(&self, loaded: &LoadedProject, ast: &ast::Project) -> bool {
+        if self.entries.len() != ast.packages.len() {
+            return false;
+        }
+        let mut expected_files = BTreeMap::new();
+        for (owner, entry) in &self.entries {
+            if entry.result.is_err()
+                || entry.inputs.root != loaded.root
+                || entry.inputs.ignored_paths != loaded.ignored_paths
+                || entry.inputs.dependencies != *loaded.sources.dependency_inputs()
+                || !ast
+                    .packages
+                    .iter()
+                    .any(|package| package.logical_path == *owner)
+            {
+                return false;
+            }
+            for package in &entry.inputs.packages {
+                let Some(current_package) = loaded
+                    .packages
+                    .iter()
+                    .find(|current| current.logical_path == package.logical)
+                else {
+                    return false;
+                };
+                if package.directory.as_ref() != Some(&current_package.directory) {
+                    return false;
+                }
+                for (path, text, display_path, roles) in &package.files {
+                    let value = (text, display_path, roles);
+                    if expected_files
+                        .insert(path.clone(), value)
+                        .is_some_and(|old| old != value)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        let actual_files = loaded.sources.files();
+        actual_files.len() == expected_files.len()
+            && actual_files.iter().enumerate().all(|(index, source)| {
+                let roles = loaded.sources.roles(crate::source::FileId(index));
+                expected_files.get(source.path()).is_some_and(
+                    |(text, display_path, expected_roles)| {
+                        text.as_str() == source.text()
+                            && display_path.as_deref() == source.display_path()
+                            && *expected_roles == &roles.cloned()
+                    },
+                )
+            })
+    }
+
+    /// Visit successful owner MIR snapshots in dependency-first order.
+    /// Each MIR and source database retain their own IDs and are valid only during the callback.
+    pub fn for_each_validated_mir(
+        &self,
+        mut visit: impl FnMut(&str, &crate::mir::Project, &SourceDb),
+    ) {
+        fn visit_owner(
+            owner: &str,
+            entries: &BTreeMap<String, Entry>,
+            visited: &mut BTreeSet<String>,
+            ordered: &mut Vec<String>,
+        ) {
+            if !visited.insert(owner.to_string()) {
+                return;
+            }
+            if let Some(entry) = entries.get(owner) {
+                for package in &entry.inputs.packages {
+                    if package.logical != owner && entries.contains_key(&package.logical) {
+                        visit_owner(&package.logical, entries, visited, ordered);
+                    }
+                }
+                ordered.push(owner.to_string());
+            }
+        }
+
+        let mut visited = BTreeSet::new();
+        let mut ordered = Vec::new();
+        for owner in self.entries.keys() {
+            visit_owner(owner, &self.entries, &mut visited, &mut ordered);
+        }
+        for owner in ordered {
+            let entry = &self.entries[&owner];
+            if let Ok((_, mir)) = &entry.result {
+                visit(&owner, mir, &entry.sources);
+            }
         }
     }
 }

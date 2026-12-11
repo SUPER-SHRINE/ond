@@ -12,12 +12,7 @@ impl TypePackage {
             .get(name)
             .map(|(_, value)| value.span())
             .or_else(|| self.globals.get(name).map(|spec| spec.span))
-            .or_else(|| self.functions.get(name).map(|signature| signature.span))
-            .or_else(|| {
-                self.generic_functions
-                    .get(name)
-                    .map(|function| function.span)
-            });
+            .or_else(|| self.functions.get(name).map(|signature| signature.span));
         declaration.is_some_and(|declaration| self.visible_from(declaration, caller))
     }
 
@@ -34,6 +29,12 @@ impl TypePackage {
         self.visible_from(*span, caller)
             .then(|| self.imports.get(&caller.file)?.get(name).copied())
             .flatten()
+    }
+
+    pub(in crate::pipeline::hir) fn record_import(&self, name: &str, caller: Span) {
+        if let Some(&span) = self.import_spans.get(&(caller.file, name.into())) {
+            self.usage.borrow_mut().use_import(span);
+        }
     }
 
     pub(in crate::pipeline::hir) fn declaration_conflicts_with_import(

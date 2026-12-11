@@ -1,7 +1,7 @@
 # Cacheとlinkの回帰入力
 <!-- ond-spec-id: conformance/cases/build-observations -->
 
-適用版はOnd Language v1、Kagura v1、artifact Contract revision 8とし、[版互換条件](../../artifacts.md#版識別と互換条件)を適用する。\
+適用版はOnd Language v1、Kagura v1、artifact Contract revision 14とし、[版互換条件](../../artifacts.md#版識別と互換条件)を適用する。\
 要件は`INIT-01`であり、操作の規範定義元は[cache](../../build/cache.md)、[compile/link](../../build/commands.md)、[linking](../../linking.md)、[初期化](../../language/v1/execution.md#初期化とエントリ)とする。
 
 ## Project入力と初期状態
@@ -44,7 +44,7 @@ project rootをcwdとして`ond compile .`、`ond link`を行い、正常linkは
 | cold compile後、manifestと参照artifactを読みlink | compile/link成功 |
 | source・設定・compiler不変でwarm compileしlink | coldと同じバイナリ全bytesとsidecarのJSON値 |
 | cold manifestのpackagesからtest/leafのArtifactRefを除去してlink | 依存入力不足のlink error、CLI終了code 1 |
-| cold manifestのcontract.revisionを8へ変更してlink | 版不適合のlink error、CLI終了code 1 |
+| cold manifestのcontract.revisionを9へ変更してlink | 版不適合のlink error、CLI終了code 1 |
 | cold manifestのcompiler_idの先頭hex digitだけを別値へ変更（0なら1、他は0）してlink | 生成元不一致のlink error、CLI終了code 1 |
 | leafのSeedだけ9へ変更して再compileし、cold manifestのleaf ArtifactRefだけを新しい参照へ置換してlink | 依存build_id不整合のlink error、CLI終了code 1 |
 
@@ -64,7 +64,7 @@ PackageBuildInputとsource hashは[公開入力規則](../../build/cache.md#公�
 ```ond
 package main
 var Result:u32
-func main(){var value:Device;_=value.secret;Result=TestArgument(TestResult())+TestGeneric[u32](2)+value.TestMethod()+Collect()}
+func main(){var value:Device;_=value.secret;Result=TestArgument(TestResult())+TestValue(2)+value.TestMethod()+Collect()}
 ```
 
 `test.ond`:
@@ -74,7 +74,7 @@ package main
 type Device struct{secret:u32}
 func TestArgument(x:u32)->u32{return x}
 func TestResult()->u32{return 1}
-func TestGeneric[T](x:T)->T{return x}
+func TestValue(x:u32)->u32{return x}
 func(x:Device) TestMethod()->u32{return x.secret+3}
 func privateHelper()->u32{return 4}
 ```
@@ -93,8 +93,8 @@ MemoryVmは[case共通契約](./README.md#入力と期待結果の読み方)のf
 | --- | --- | --- |
 | PKG-01.source-files | compile後にrootのPackageBuildInput.sourcesを比較 | 成功し、path列はfeature_test.ond、main.ond、test.ondの順で、各content_hashは対応する全file bytesのSHA-256に一致 |
 | PKG-04.source-file-scope | Core検査後、MemoryVmでmainを引数なしで1回呼ぶ | privateHelperとDevice.secretを同一packageの宣言として解決し、Resultはu32の10 |
-| SYN-10.function-name-prefix | Core検査で各関数の宣言型を比較 | TestArgumentはu32 parameter 1個とu32 result 1個、TestResultはu32 result 1個、TestGenericは型parameter T 1個とT parameter/result各1個、TestMethodはDevice receiverとu32 result 1個として受理 |
-| PKG-01.source-file-lsp | mainのResult代入の右辺先頭、TestArgumentのreturn式先頭、Collectのreturn式先頭で補完 | 各位置の関数候補にprivateHelper、Collect、TestArgument、TestResult、TestGenericを含む。mainのvalue.secret位置ではsecret fieldを解決 |
+| SYN-10.function-name-prefix | Core検査で各関数の宣言型を比較 | TestArgumentはu32 parameter 1個とu32 result 1個、TestResultはu32 result 1個、TestValueはu32 parameter 1個とu32 result 1個、TestMethodはDevice receiverとu32 result 1個として受理 |
+| PKG-01.source-file-lsp | mainのResult代入の右辺先頭、TestArgumentのreturn式先頭、Collectのreturn式先頭で補完 | 各位置の関数候補にprivateHelper、Collect、TestArgument、TestResult、TestValueを含む。mainのvalue.secret位置ではsecret fieldを解決 |
 
 ## Ignoreのliteral directoryと探索境界
 <!-- ond-spec-id: conformance/build-observations/literal-ignore-directories -->

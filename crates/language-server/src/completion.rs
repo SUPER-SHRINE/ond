@@ -27,6 +27,7 @@ pub fn import_path_completion_context(
     let bytes = text.as_bytes();
     let mut index = 0;
     let mut pending_import = false;
+    let mut import_group = false;
     let mut import_string_start = None;
 
     while index < offset {
@@ -56,7 +57,7 @@ pub fn import_path_completion_context(
                 }
             }
             b'"' => {
-                let is_import = pending_import;
+                let is_import = pending_import || import_group;
                 let content_start = index + 1;
                 index += 1;
                 let mut closed = false;
@@ -95,7 +96,17 @@ pub fn import_path_completion_context(
                 {
                     index += 1;
                 }
-                pending_import = &text[start..index] == "import";
+                let word = &text[start..index];
+                pending_import = word == "import" && !import_group;
+            }
+            b'(' if pending_import => {
+                import_group = true;
+                pending_import = false;
+                index += 1;
+            }
+            b')' if import_group => {
+                import_group = false;
+                index += 1;
             }
             _ => {
                 pending_import = false;
@@ -161,8 +172,31 @@ fn completion_position(text: &str, offset: usize) -> (u32, u32) {
 
 pub fn keyword_completion_items() -> Vec<Value> {
     [
-        "package", "import", "const", "var", "type", "func", "struct", "return", "trap", "defer",
-        "break", "continue", "if", "else", "for", "true", "false", "nil", "as",
+        "package",
+        "import",
+        "const",
+        "var",
+        "type",
+        "func",
+        "struct",
+        "interface",
+        "return",
+        "trap",
+        "defer",
+        "break",
+        "continue",
+        "if",
+        "else",
+        "switch",
+        "case",
+        "default",
+        "fallthrough",
+        "for",
+        "true",
+        "false",
+        "nil",
+        "as",
+        "unsafe",
     ]
     .into_iter()
     .map(|label| completion_item(label, 14, Some("keyword"), None))
@@ -190,6 +224,7 @@ pub fn append_builtin_type_completion_items(items: &mut Vec<Value>) {
             "64-bit signed fixed-point number with 32 fractional bits",
         ),
         ("bool", "boolean"),
+        ("string", "immutable byte sequence"),
     ]
     .into_iter()
     .for_each(|(name, description)| {
@@ -207,45 +242,38 @@ pub(crate) struct BuiltinInfo {
     pub(crate) name: &'static str,
     pub(crate) signature: &'static str,
     pub(crate) description: &'static str,
-    pub(crate) syntax: bool,
 }
 
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
-        name: "alloc",
-        signature: "alloc[T](count: u32) -> *T",
-        description: "allocate heap memory",
-        syntax: false,
-    },
-    BuiltinInfo {
-        name: "free",
-        signature: "free(pointer: *T)",
-        description: "release heap memory",
-        syntax: false,
-    },
-    BuiltinInfo {
         name: "len",
-        signature: "len(array: [N]T) -> u32",
-        description: "get a compile-time array length",
-        syntax: false,
+        signature: "len(value: [N]T, []T, or string) -> u32",
+        description: "get the length of an array, slice, or string",
+    },
+    BuiltinInfo {
+        name: "cap",
+        signature: "cap(slice: []T) -> u32",
+        description: "get the capacity of a slice",
+    },
+    BuiltinInfo {
+        name: "make",
+        signature: "make([]T, length[, capacity]) -> []T",
+        description: "allocate a zero-initialized slice",
+    },
+    BuiltinInfo {
+        name: "append",
+        signature: "append(slice, values) or append(slice, other...) -> []T",
+        description: "extend a slice with elements or a spread slice",
     },
     BuiltinInfo {
         name: "thisFile",
-        signature: "thisFile() -> *u8",
+        signature: "thisFile() -> string",
         description: "get the current logical source path",
-        syntax: false,
     },
     BuiltinInfo {
         name: "thisLine",
         signature: "thisLine() -> u32",
         description: "get the current one-based source line",
-        syntax: false,
-    },
-    BuiltinInfo {
-        name: "new",
-        signature: "new(T) -> *T",
-        description: "allocate zero-initialized heap memory",
-        syntax: true,
     },
 ];
 
@@ -258,15 +286,10 @@ pub(crate) fn builtin_info(name: &str) -> Option<BuiltinInfo> {
 
 pub fn append_builtin_function_completion_items(items: &mut Vec<Value>) {
     BUILTINS.iter().for_each(|builtin| {
-        let detail = if builtin.syntax {
-            "built-in syntax"
-        } else {
-            "built-in function"
-        };
         items.push(completion_function_item(
             builtin.name,
             builtin.signature,
-            &format!("{detail}: {}", builtin.description),
+            &format!("built-in function: {}", builtin.description),
         ));
     });
 }
@@ -281,13 +304,6 @@ pub(crate) enum CompletionScope<'a> {
 }
 
 impl<'a> CompletionScope<'a> {
-    pub(crate) fn type_params(self) -> &'a [ast::Ident] {
-        match self {
-            Self::Function(function) => &function.type_params,
-            Self::Operator(operator) => &operator.type_params,
-        }
-    }
-
     pub(crate) fn params(self) -> &'a [ast::Field] {
         match self {
             Self::Function(function) => &function.signature.params,
@@ -344,12 +360,53 @@ pub fn completion_text_with_placeholder(
         .map(|relative| marker_end + relative)
         .unwrap_or(completed.len());
     let suffix = completed[marker_end..line_end].trim();
-    if suffix.is_empty() || suffix.starts_with('}') {
+    let next_token = completed[line_end..]
+        .char_indices()
+        .find(|(_, ch)| !ch.is_whitespace());
+    if suffix.is_empty()
+        && let Some((block_offset, '{')) = next_token
+    {
+        let mut baseline = completed.clone();
+        baseline.insert_str(marker_end, "()");
+        if parse_completion_selector(&baseline) {
+            completed = baseline;
+        } else {
+            let block_start = line_end + block_offset;
+            let mut candidate = completed.clone();
+            candidate.replace_range(line_end..block_start, " ");
+            completed = if parse_completion_selector(&candidate) {
+                candidate
+            } else {
+                baseline
+            };
+        }
+    } else if suffix.starts_with('}')
+        || (suffix.is_empty() && next_token.is_none_or(|(_, ch)| ch == '}'))
+    {
+        let mut baseline = completed.clone();
+        baseline.insert_str(marker_end, "()");
+        if parse_completion_selector(&baseline) {
+            completed = baseline;
+        } else {
+            let mut candidate = completed.clone();
+            candidate.insert_str(marker_end, "() {}");
+            completed = if parse_completion_selector(&candidate) {
+                candidate
+            } else {
+                baseline
+            };
+        }
+    } else if suffix.is_empty() || suffix.starts_with('}') {
         completed.insert_str(marker_end, "()");
     } else if incomplete_assignment_operator(suffix) {
         completed.insert_str(line_end, " 0");
     }
     Some((completed, COMPLETION_FIELD_MARKER))
+}
+
+fn parse_completion_selector(text: &str) -> bool {
+    compiler::parse_source_file(compiler::source::FileId(0), text)
+        .is_ok_and(|file| find_completion_selector(&file, COMPLETION_FIELD_MARKER).is_some())
 }
 
 pub fn completion_text_with_value_placeholder(
@@ -541,9 +598,14 @@ fn find_completion_selector_in_stmt<'a>(
             .values
             .iter()
             .find_map(|expr| find_completion_selector_in_expr(expr, marker, function)),
-        ast::Stmt::Defer(stmt) => find_completion_selector_in_block(&stmt.block, marker, function),
-        ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => None,
-        ast::Stmt::Block(block) => find_completion_selector_in_block(block, marker, function),
+        ast::Stmt::Defer(stmt) => find_completion_selector_in_expr(&stmt.call, marker, function),
+        ast::Stmt::Break(_)
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
+        | ast::Stmt::Trap { .. } => None,
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            find_completion_selector_in_block(block, marker, function)
+        }
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -555,6 +617,19 @@ fn find_completion_selector_in_stmt<'a>(
                     .as_deref()
                     .and_then(|stmt| find_completion_selector_in_stmt(stmt, marker, function))
             }),
+        ast::Stmt::Switch(stmt) => {
+            find_completion_selector_in_expr(&stmt.subject, marker, function).or_else(|| {
+                stmt.clauses.iter().find_map(|clause| {
+                    clause
+                        .labels
+                        .iter()
+                        .find_map(|label| find_completion_selector_in_expr(label, marker, function))
+                        .or_else(|| {
+                            find_completion_selector_in_block(&clause.body, marker, function)
+                        })
+                })
+            })
+        }
         ast::Stmt::For(stmt) => {
             let in_kind = match &stmt.kind {
                 ast::ForKind::Infinite => None,
@@ -590,6 +665,7 @@ fn find_completion_selector_in_expr<'a>(
     function: Option<CompletionScope<'a>>,
 ) -> Option<(ast::Expr, Option<CompletionScope<'a>>)> {
     match expr {
+        ast::Expr::Lambda { body, .. } => find_completion_selector_in_block(body, marker, function),
         ast::Expr::Selector { base, field, .. } => {
             if field.name == marker {
                 Some((base.as_ref().clone(), function))
@@ -624,14 +700,19 @@ fn find_completion_selector_in_expr<'a>(
                     .find_map(|arg| find_completion_selector_in_expr(arg, marker, function))
             })
         }
-        ast::Expr::TypeApply { base, .. } => {
-            find_completion_selector_in_expr(base, marker, function)
-        }
         ast::Expr::Index { base, index, .. } => {
             find_completion_selector_in_expr(base, marker, function)
                 .or_else(|| find_completion_selector_in_expr(index, marker, function))
         }
-        ast::Expr::Cast { expr, .. } => find_completion_selector_in_expr(expr, marker, function),
+        ast::Expr::SliceRange { base, lo, hi, .. } => [base, lo, hi]
+            .into_iter()
+            .find_map(|part| find_completion_selector_in_expr(part, marker, function)),
+        ast::Expr::MakeSlice { args, .. } => args
+            .iter()
+            .find_map(|arg| find_completion_selector_in_expr(arg, marker, function)),
+        ast::Expr::Cast { expr, .. } | ast::Expr::Spread(expr, _) => {
+            find_completion_selector_in_expr(expr, marker, function)
+        }
         ast::Expr::Composite { elements, .. } => elements.iter().find_map(|element| {
             element
                 .key
@@ -639,10 +720,7 @@ fn find_completion_selector_in_expr<'a>(
                 .and_then(|key| find_completion_selector_in_expr(key, marker, function))
                 .or_else(|| find_completion_selector_in_expr(&element.value, marker, function))
         }),
-        ast::Expr::Literal(_)
-        | ast::Expr::Name(_)
-        | ast::Expr::New { .. }
-        | ast::Expr::LayoutQuery { .. } => None,
+        ast::Expr::Literal(_) | ast::Expr::Name(_) | ast::Expr::LayoutQuery { .. } => None,
     }
 }
 
@@ -781,7 +859,6 @@ fn completion_exact_named_receiver(ty: &ast::Type) -> Option<(&str, usize)> {
 fn completion_receiver_path(ty: &ast::Type, pointer_depth: usize) -> Option<(&ast::Path, usize)> {
     match ty {
         ast::Type::Named(path) => Some((path, pointer_depth)),
-        ast::Type::Apply { base, .. } => Some((base, pointer_depth)),
         ast::Type::Pointer(inner, _) => completion_receiver_path(inner, pointer_depth + 1),
         _ => None,
     }
@@ -820,13 +897,6 @@ fn completion_implicit_dereference_type(
         ast::Type::Named(path) if path.segments.len() == 1 => {
             let (ty, _) = completion_type_declaration(package, &path.segments[0].name)?;
             completion_implicit_dereference_type(package, ty, depth + 1)
-        }
-        ast::Type::Apply {
-            base, arguments, ..
-        } if base.segments.len() == 1 => {
-            let (spec, _) = completion_type_spec(package, &base.segments[0].name)?;
-            let ty = substitute_completion_type_arguments(spec, arguments)?;
-            completion_implicit_dereference_type(package, &ty, depth + 1)
         }
         _ => None,
     }
@@ -1022,121 +1092,7 @@ fn project_completion_implicit_dereference_type<'a>(
             }
             _ => None,
         },
-        ast::Type::Apply {
-            base, arguments, ..
-        } => match base.segments.as_slice() {
-            [name] => {
-                let (spec, declaring_file) = completion_type_spec(resolved.package, &name.name)?;
-                let ty = substitute_completion_type_arguments(spec, &arguments)?;
-                project_completion_implicit_dereference_type(
-                    project,
-                    ProjectCompletionType {
-                        ty,
-                        file: declaring_file,
-                        ..resolved
-                    },
-                    depth + 1,
-                )
-            }
-            [alias, name] => {
-                let imported = completion_imported_package(project, resolved.file, &alias.name)?;
-                let (spec, _) = completion_type_spec(imported, &name.name)?;
-                let ty = substitute_imported_completion_type_arguments(
-                    spec,
-                    &arguments,
-                    &alias.name,
-                    imported,
-                )?;
-                project_completion_implicit_dereference_type(
-                    project,
-                    ProjectCompletionType { ty, ..resolved },
-                    depth + 1,
-                )
-            }
-            _ => None,
-        },
         _ => None,
-    }
-}
-
-fn substitute_imported_completion_type_arguments(
-    spec: &ast::TypeSpec,
-    arguments: &[ast::Type],
-    alias: &str,
-    declaring_package: &ast::Package,
-) -> Option<ast::Type> {
-    if spec.type_params.len() != arguments.len() {
-        return None;
-    }
-    let substitutions = spec
-        .type_params
-        .iter()
-        .zip(arguments)
-        .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
-        .collect::<BTreeMap<_, _>>();
-    let ty = qualify_project_type_spec(&spec.ty, alias, declaring_package, &spec.type_params);
-    Some(substitute_completion_type(&ty, &substitutions))
-}
-
-fn qualify_project_type_spec(
-    ty: &ast::Type,
-    alias: &str,
-    declaring_package: &ast::Package,
-    type_params: &[ast::Ident],
-) -> ast::Type {
-    match ty {
-        ast::Type::Named(path)
-            if path.segments.len() == 1
-                && type_params
-                    .iter()
-                    .any(|parameter| parameter.name == path.segments[0].name) =>
-        {
-            ty.clone()
-        }
-        ast::Type::Pointer(inner, span) => ast::Type::Pointer(
-            Box::new(qualify_project_type_spec(
-                inner,
-                alias,
-                declaring_package,
-                type_params,
-            )),
-            *span,
-        ),
-        ast::Type::Array { len, element, span } => ast::Type::Array {
-            len: len.clone(),
-            element: Box::new(qualify_project_type_spec(
-                element,
-                alias,
-                declaring_package,
-                type_params,
-            )),
-            span: *span,
-        },
-        ast::Type::Apply {
-            base,
-            arguments,
-            span,
-        } if base.segments.len() == 1 => {
-            let mut base = base.clone();
-            base.segments.insert(
-                0,
-                ast::Ident {
-                    name: alias.to_string(),
-                    span: base.span,
-                },
-            );
-            ast::Type::Apply {
-                base,
-                arguments: arguments
-                    .iter()
-                    .map(|argument| {
-                        qualify_project_type_spec(argument, alias, declaring_package, type_params)
-                    })
-                    .collect(),
-                span: *span,
-            }
-        }
-        _ => qualify_project_value_type(ty.clone(), alias, declaring_package),
     }
 }
 
@@ -1205,26 +1161,20 @@ fn qualify_project_value_type(
                 span,
             })
         }
-        ast::Type::Apply {
-            mut base,
-            arguments,
-            span,
-        } if base.segments.len() == 1 => {
-            base.segments.insert(
-                0,
-                ast::Ident {
-                    name: alias.to_string(),
-                    span: base.span,
-                },
-            );
-            ast::Type::Apply {
-                base,
-                arguments,
-                span,
-            }
-        }
         ast::Type::Pointer(inner, span) => ast::Type::Pointer(
             Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
+            span,
+        ),
+        ast::Type::RawPointer(inner, span) => ast::Type::RawPointer(
+            Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
+            span,
+        ),
+        ast::Type::Slice(element, span) => ast::Type::Slice(
+            Box::new(qualify_project_value_type(
+                *element,
+                alias,
+                declaring_package,
+            )),
             span,
         ),
         ast::Type::Array { len, element, span } => ast::Type::Array {
@@ -1284,13 +1234,11 @@ fn resolve_project_completion_expr_type_with<'a>(
                     return ty;
                 }
                 let (function, declaring_file) = project_completion_function(package, &name.name)?;
-                if !function.type_params.is_empty() {
-                    return None;
-                }
                 let signature = &function.signature;
                 return Some(ProjectCompletionType {
                     ty: ast::Type::Func {
                         signature: ast::TypeSignature {
+                            variadic: signature.variadic,
                             params: signature
                                 .params
                                 .iter()
@@ -1360,9 +1308,18 @@ fn resolve_project_completion_expr_type_with<'a>(
                 external,
             })
         }
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(typed(ty.clone())),
-        ast::Expr::New { ty, span } => Some(typed(ast::Type::Pointer(Box::new(ty.clone()), *span))),
-        ast::Expr::Call { callee, .. } => {
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(typed(ty.clone())),
+        ast::Expr::SliceRange { base, .. } => {
+            resolve_project_completion_expr_type_with(project, package, file, lookup, base)
+        }
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = append_slice_operand(callee, args) {
+                return resolve_project_completion_expr_type_with(
+                    project, package, file, lookup, base,
+                );
+            }
             project_completion_call_result(project, package, file, lookup, callee)
         }
         ast::Expr::Unary {
@@ -1372,7 +1329,8 @@ fn resolve_project_completion_expr_type_with<'a>(
         } => {
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, expr)?;
-            let ast::Type::Pointer(inner, _) = resolved.ty else {
+            let (ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _)) = resolved.ty
+            else {
                 return None;
             };
             resolved.ty = *inner;
@@ -1398,17 +1356,17 @@ fn resolve_project_completion_expr_type_with<'a>(
             })
             .map(typed)
         }
-        ast::Expr::Index { base, .. } | ast::Expr::TypeApply { base, .. } => {
-            // The parser can represent a named index as a single type argument.
-            if let ast::Expr::TypeApply { arguments, .. } = expr
-                && !matches!(arguments.as_slice(), [ast::Type::Named(_)])
-            {
-                return None;
-            }
+        ast::Expr::Index { base, .. } => {
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
             resolved.ty = match resolved.ty {
-                ast::Type::Array { element, .. } | ast::Type::Pointer(element, _) => *element,
+                ast::Type::Array { element, .. }
+                | ast::Type::Slice(element, _)
+                | ast::Type::RawPointer(element, _) => *element,
+                ast::Type::Pointer(inner, _) => match *inner {
+                    ast::Type::Array { element, .. } => *element,
+                    _ => return None,
+                },
                 _ => return None,
             };
             Some(resolved)
@@ -1610,7 +1568,7 @@ fn collect_project_completion_local_types<'a>(
                     types,
                 );
             }
-            ast::Stmt::Block(block) if limit <= block.span.end => {
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) if limit <= block.span.end => {
                 collect_project_completion_local_types(
                     project,
                     package,
@@ -1621,16 +1579,20 @@ fn collect_project_completion_local_types<'a>(
                     types,
                 )
             }
-            ast::Stmt::Defer(stmt) if limit <= stmt.block.span.end => {
-                collect_project_completion_local_types(
-                    project,
-                    package,
-                    file,
-                    &stmt.block.statements,
-                    stmt.block.span.start,
-                    limit,
-                    types,
-                )
+            ast::Stmt::Defer(stmt) => {
+                if let Some(block) = crate::util::deferred_lambda(stmt)
+                    && (block.span.start..=block.span.end).contains(&limit)
+                {
+                    collect_project_completion_local_types(
+                        project,
+                        package,
+                        file,
+                        &block.statements,
+                        block.span.start,
+                        limit,
+                        types,
+                    );
+                }
             }
             ast::Stmt::If(stmt) if limit <= stmt.span.end => {
                 if let Some(init) = &stmt.init {
@@ -1661,6 +1623,19 @@ fn collect_project_completion_local_types<'a>(
                         file,
                         std::slice::from_ref(other),
                         stmt_span(other).start,
+                        limit,
+                        types,
+                    );
+                }
+            }
+            ast::Stmt::Switch(stmt) => {
+                if let Some(body) = crate::util::switch_body_at(stmt, limit) {
+                    collect_project_completion_local_types(
+                        project,
+                        package,
+                        file,
+                        &body.statements,
+                        body.span.start,
                         limit,
                         types,
                     );
@@ -1817,23 +1792,14 @@ fn project_completion_call_result<'a>(
         target.ty = signature.results.first()?.clone();
         return Some(target);
     }
-    let (path, type_arguments) = match callee {
-        ast::Expr::Name(path) => (path, None),
-        ast::Expr::TypeApply {
-            base, arguments, ..
-        } => {
-            let ast::Expr::Name(path) = base.as_ref() else {
-                return None;
-            };
-            (path, Some(arguments.as_slice()))
-        }
-        _ => return None,
+    let ast::Expr::Name(path) = callee else {
+        return None;
     };
     match path.segments.as_slice() {
         [name] if lookup.value(project, package, file, name).is_none() => {
             let (function, declaring_file) = project_completion_function(package, &name.name)?;
             Some(ProjectCompletionType {
-                ty: completion_function_result_type(function, type_arguments)?,
+                ty: function.signature.results.first().cloned()?,
                 package,
                 file: declaring_file,
                 external: false,
@@ -1846,7 +1812,7 @@ fn project_completion_call_result<'a>(
             let imported = completion_imported_package(project, file, &alias.name)?;
             let (function, declaring_file) = project_completion_function(imported, &name.name)?;
             Some(ProjectCompletionType {
-                ty: completion_function_result_type(function, type_arguments)?,
+                ty: function.signature.results.first().cloned()?,
                 package: imported,
                 file: declaring_file,
                 external: true,
@@ -1909,7 +1875,7 @@ fn project_completion_method_result_for_receiver<'a>(
     addressable: bool,
     exact_only: bool,
 ) -> Option<ProjectCompletionType<'a>> {
-    let (path, pointer_depth, arguments) = completion_receiver_application(&receiver.ty, 0)?;
+    let (path, pointer_depth) = completion_receiver_path(&receiver.ty, 0)?;
     let (method_package, receiver_name, alias) = match path.segments.as_slice() {
         [name] => (receiver.package, name.name.as_str(), None),
         [alias, name] => (
@@ -1946,8 +1912,6 @@ fn project_completion_method_result_for_receiver<'a>(
     if let Some(alias) = alias {
         result = qualify_project_value_type(result, alias, method_package);
     }
-    result =
-        substitute_completion_method_receiver(result, &method.receiver.as_ref()?.ty, arguments)?;
     if alias.is_some() {
         Some(ProjectCompletionType {
             ty: result,
@@ -1963,65 +1927,6 @@ fn project_completion_method_result_for_receiver<'a>(
             external: receiver.external,
         })
     }
-}
-
-fn completion_receiver_application(
-    ty: &ast::Type,
-    pointer_depth: usize,
-) -> Option<(&ast::Path, usize, &[ast::Type])> {
-    match ty {
-        ast::Type::Named(path) => Some((path, pointer_depth, &[])),
-        ast::Type::Apply {
-            base, arguments, ..
-        } => Some((base, pointer_depth, arguments)),
-        ast::Type::Pointer(inner, _) => completion_receiver_application(inner, pointer_depth + 1),
-        _ => None,
-    }
-}
-
-fn substitute_completion_method_receiver(
-    result: ast::Type,
-    declared_receiver: &ast::Type,
-    arguments: &[ast::Type],
-) -> Option<ast::Type> {
-    let (_, _, parameters) = completion_receiver_application(declared_receiver, 0)?;
-    if parameters.len() != arguments.len() {
-        return None;
-    }
-    let substitutions = parameters
-        .iter()
-        .zip(arguments)
-        .map(|(parameter, argument)| {
-            let ast::Type::Named(path) = parameter else {
-                return None;
-            };
-            let [name] = path.segments.as_slice() else {
-                return None;
-            };
-            Some((name.name.clone(), argument.clone()))
-        })
-        .collect::<Option<BTreeMap<_, _>>>()?;
-    Some(substitute_completion_type(&result, &substitutions))
-}
-
-fn completion_function_result_type(
-    function: &ast::FuncDecl,
-    type_arguments: Option<&[ast::Type]>,
-) -> Option<ast::Type> {
-    let result = function.signature.results.first()?;
-    let Some(arguments) = type_arguments else {
-        return Some(result.clone());
-    };
-    if function.type_params.len() != arguments.len() {
-        return None;
-    }
-    let substitutions = function
-        .type_params
-        .iter()
-        .zip(arguments)
-        .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
-        .collect::<BTreeMap<_, _>>();
-    Some(substitute_completion_type(result, &substitutions))
 }
 
 fn resolve_project_completion_struct_type<'a>(
@@ -2078,41 +1983,6 @@ fn resolve_project_completion_struct_type<'a>(
             }
             _ => None,
         },
-        ast::Type::Apply {
-            base, arguments, ..
-        } => match base.segments.as_slice() {
-            [name] => {
-                let (spec, declaring_file) = completion_type_spec(resolved.package, &name.name)?;
-                let ty = substitute_completion_type_arguments(spec, &arguments)?;
-                resolve_project_completion_struct_type(
-                    project,
-                    ProjectCompletionType {
-                        ty,
-                        file: declaring_file,
-                        ..resolved
-                    },
-                    depth + 1,
-                    pointer_depth,
-                )
-            }
-            [alias, name] => {
-                let imported = completion_imported_package(project, resolved.file, &alias.name)?;
-                let (spec, declaring_file) = completion_type_spec(imported, &name.name)?;
-                let ty = substitute_completion_type_arguments(spec, &arguments)?;
-                resolve_project_completion_struct_type(
-                    project,
-                    ProjectCompletionType {
-                        ty,
-                        package: imported,
-                        file: declaring_file,
-                        external: true,
-                    },
-                    depth + 1,
-                    pointer_depth,
-                )
-            }
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -2139,87 +2009,6 @@ fn completion_type_declaration<'a>(
     name: &str,
 ) -> Option<(&'a ast::Type, &'a ast::File)> {
     completion_type_spec(package, name).map(|(spec, file)| (&spec.ty, file))
-}
-
-fn substitute_completion_type_arguments(
-    spec: &ast::TypeSpec,
-    arguments: &[ast::Type],
-) -> Option<ast::Type> {
-    if spec.type_params.len() != arguments.len() {
-        return None;
-    }
-    let substitutions = spec
-        .type_params
-        .iter()
-        .zip(arguments)
-        .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
-        .collect::<BTreeMap<_, _>>();
-    Some(substitute_completion_type(&spec.ty, &substitutions))
-}
-
-fn substitute_completion_type(
-    ty: &ast::Type,
-    substitutions: &BTreeMap<String, ast::Type>,
-) -> ast::Type {
-    match ty {
-        ast::Type::Named(path) if path.segments.len() == 1 => substitutions
-            .get(&path.segments[0].name)
-            .cloned()
-            .unwrap_or_else(|| ty.clone()),
-        ast::Type::Named(_) | ast::Type::Resolved(_, _) => ty.clone(),
-        ast::Type::Apply {
-            base,
-            arguments,
-            span,
-        } => ast::Type::Apply {
-            base: base.clone(),
-            arguments: arguments
-                .iter()
-                .map(|argument| substitute_completion_type(argument, substitutions))
-                .collect(),
-            span: *span,
-        },
-        ast::Type::Pointer(inner, span) => ast::Type::Pointer(
-            Box::new(substitute_completion_type(inner, substitutions)),
-            *span,
-        ),
-        ast::Type::Array { len, element, span } => ast::Type::Array {
-            len: len.clone(),
-            element: Box::new(substitute_completion_type(element, substitutions)),
-            span: *span,
-        },
-        ast::Type::Struct { fields, span } => ast::Type::Struct {
-            fields: fields
-                .iter()
-                .map(|field| ast::Field {
-                    name: field.name.clone(),
-                    ty: substitute_completion_type(&field.ty, substitutions),
-                    span: field.span,
-                })
-                .collect(),
-            span: *span,
-        },
-        ast::Type::Func { signature, span } => ast::Type::Func {
-            signature: ast::TypeSignature {
-                params: signature
-                    .params
-                    .iter()
-                    .map(|parameter| ast::TypeParameter {
-                        name: parameter.name.clone(),
-                        ty: substitute_completion_type(&parameter.ty, substitutions),
-                        span: parameter.span,
-                    })
-                    .collect(),
-                results: signature
-                    .results
-                    .iter()
-                    .map(|result| substitute_completion_type(result, substitutions))
-                    .collect(),
-                span: signature.span,
-            },
-            span: *span,
-        },
-    }
 }
 
 pub(crate) fn completion_imported_package<'a>(
@@ -2292,7 +2081,18 @@ pub fn completion_function_signature(function: &ast::FuncDecl) -> String {
         .signature
         .params
         .iter()
-        .map(|param| format!("{}: {}", param.name.name, completion_type_name(&param.ty)))
+        .enumerate()
+        .map(|(index, param)| {
+            let variadic =
+                function.signature.variadic && index + 1 == function.signature.params.len();
+            let ty = match (&param.ty, variadic) {
+                (ast::Type::Slice(element, _), true) => {
+                    format!("...{}", completion_type_name(element))
+                }
+                (ty, _) => completion_type_name(ty),
+            };
+            format!("{}: {ty}", param.name.name)
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let mut signature = format!("{}({params})", function.name.name);
@@ -2328,8 +2128,9 @@ fn resolve_completion_expr_type(
                 .find(|candidate| candidate.name.name == field.name)
                 .map(|field| field.ty)
         }
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
-        ast::Expr::New { ty, span } => Some(ast::Type::Pointer(Box::new(ty.clone()), *span)),
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -2338,7 +2139,13 @@ fn resolve_completion_expr_type(
             Box::new(resolve_completion_expr_type(package, function, expr)?),
             *span,
         )),
-        ast::Expr::Call { callee, .. } => completion_call_result(package, callee),
+        ast::Expr::SliceRange { base, .. } => resolve_completion_expr_type(package, function, base),
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = append_slice_operand(callee, args) {
+                return resolve_completion_expr_type(package, function, base);
+            }
+            completion_call_result(package, callee)
+        }
         _ => None,
     }
 }
@@ -2427,11 +2234,15 @@ fn collect_completion_local_types(
                     }
                 }
             }
-            ast::Stmt::Block(block) => {
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
                 collect_completion_local_types(package, &block.statements, limit, types);
             }
             ast::Stmt::Defer(stmt) => {
-                collect_completion_local_types(package, &stmt.block.statements, limit, types);
+                if let Some(block) = crate::util::deferred_lambda(stmt)
+                    && (block.span.start..=block.span.end).contains(&limit)
+                {
+                    collect_completion_local_types(package, &block.statements, limit, types);
+                }
             }
             ast::Stmt::If(stmt) => {
                 if let Some(init) = &stmt.init {
@@ -2450,6 +2261,11 @@ fn collect_completion_local_types(
                         limit,
                         types,
                     );
+                }
+            }
+            ast::Stmt::Switch(stmt) => {
+                if let Some(body) = crate::util::switch_body_at(stmt, limit) {
+                    collect_completion_local_types(package, &body.statements, limit, types);
                 }
             }
             ast::Stmt::For(stmt) => {
@@ -2477,8 +2293,9 @@ fn completion_type_from_known_expr(
     types: &BTreeMap<String, ast::Type>,
 ) -> Option<ast::Type> {
     match expr {
-        ast::Expr::Cast { ty, .. } | ast::Expr::Composite { ty, .. } => Some(ty.clone()),
-        ast::Expr::New { ty, span } => Some(ast::Type::Pointer(Box::new(ty.clone()), *span)),
+        ast::Expr::Cast { ty, .. }
+        | ast::Expr::Composite { ty, .. }
+        | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
             op: ast::UnaryOp::AddrOf,
             expr,
@@ -2491,36 +2308,45 @@ fn completion_type_from_known_expr(
         ast::Expr::Name(path) if path.segments.len() == 1 => {
             types.get(&path.segments[0].name).cloned()
         }
-        ast::Expr::Call { callee, .. } => completion_call_result(package, callee),
+        ast::Expr::SliceRange { base, .. } => completion_type_from_known_expr(package, base, types),
+        ast::Expr::Call { callee, args, .. } => {
+            if let Some(base) = append_slice_operand(callee, args) {
+                return completion_type_from_known_expr(package, base, types);
+            }
+            completion_call_result(package, callee)
+        }
         _ => None,
     }
 }
 
+pub(super) fn append_slice_operand<'a>(
+    callee: &ast::Expr,
+    args: &'a [ast::Expr],
+) -> Option<&'a ast::Expr> {
+    if matches!(callee, ast::Expr::Name(path) if matches!(path.segments.as_slice(), [name] if name.name == "append"))
+    {
+        args.first()
+    } else {
+        None
+    }
+}
+
 fn completion_call_result(package: &ast::Package, callee: &ast::Expr) -> Option<ast::Type> {
-    let (name, type_arguments) = match callee {
-        ast::Expr::Name(path) if path.segments.len() == 1 => (&path.segments[0].name, None),
-        ast::Expr::TypeApply {
-            base, arguments, ..
-        } => {
-            let ast::Expr::Name(path) = base.as_ref() else {
-                return None;
-            };
-            if path.segments.len() != 1 {
-                return None;
-            }
-            (&path.segments[0].name, Some(arguments.as_slice()))
-        }
-        _ => return None,
+    let ast::Expr::Name(path) = callee else {
+        return None;
+    };
+    let [name] = path.segments.as_slice() else {
+        return None;
     };
     package.files.iter().find_map(|file| {
         file.decls.iter().find_map(|decl| {
             let ast::TopLevelDecl::Func(function) = decl else {
                 return None;
             };
-            if function.receiver.is_some() || function.name.name != *name {
+            if function.receiver.is_some() || function.name.name != name.name {
                 return None;
             }
-            completion_function_result_type(function, type_arguments)
+            function.signature.results.first().cloned()
         })
     })
 }
@@ -2560,13 +2386,6 @@ fn resolve_completion_struct_fields_for_type(
                         )
                     })
             }),
-        ast::Type::Apply {
-            base, arguments, ..
-        } if base.segments.len() == 1 => {
-            let (spec, _) = completion_type_spec(package, &base.segments[0].name)?;
-            let ty = substitute_completion_type_arguments(spec, arguments)?;
-            resolve_completion_struct_fields_for_type(package, &ty, depth + 1, pointer_depth)
-        }
         _ => None,
     }
 }
@@ -2589,25 +2408,12 @@ pub(crate) fn completion_type_name(ty: &ast::Type) -> String {
             .map(|segment| segment.name.as_str())
             .collect::<Vec<_>>()
             .join("."),
-        ast::Type::Apply {
-            base, arguments, ..
-        } => format!(
-            "{}[{}]",
-            base.segments
-                .iter()
-                .map(|segment| segment.name.as_str())
-                .collect::<Vec<_>>()
-                .join("."),
-            arguments
-                .iter()
-                .map(completion_type_name)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        ast::Type::Resolved(_, _) => "<resolved>".to_string(),
         ast::Type::Pointer(inner, _) => format!("*{}", completion_type_name(inner)),
+        ast::Type::RawPointer(inner, _) => format!("raw *{}", completion_type_name(inner)),
+        ast::Type::Slice(element, _) => format!("[]{}", completion_type_name(element)),
         ast::Type::Array { element, .. } => format!("[...]{}", completion_type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
+        ast::Type::Interface { .. } => "interface".to_string(),
         ast::Type::Func { .. } => "func".to_string(),
     }
 }
@@ -2777,14 +2583,16 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
                     }
                 }
             }
-            ast::Stmt::Block(block) => {
+            ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
                 if offset >= block.span.start && offset <= block.span.end {
                     append_stmt_completion_items(items, &block.statements, offset);
                 }
             }
             ast::Stmt::Defer(stmt) => {
-                if offset >= stmt.block.span.start && offset <= stmt.block.span.end {
-                    append_stmt_completion_items(items, &stmt.block.statements, offset);
+                if let Some(block) = crate::util::deferred_lambda(stmt)
+                    && (block.span.start..=block.span.end).contains(&offset)
+                {
+                    append_stmt_completion_items(items, &block.statements, offset);
                 }
             }
             ast::Stmt::If(stmt) => {
@@ -2796,6 +2604,11 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
                 }
                 if let Some(else_branch) = &stmt.else_branch {
                     append_stmt_completion_items(items, std::slice::from_ref(else_branch), offset);
+                }
+            }
+            ast::Stmt::Switch(stmt) => {
+                if let Some(body) = crate::util::switch_body_at(stmt, offset) {
+                    append_stmt_completion_items(items, &body.statements, offset);
                 }
             }
             ast::Stmt::For(stmt) => {
@@ -2819,10 +2632,11 @@ fn stmt_span(stmt: &ast::Stmt) -> Span {
         ast::Stmt::Return(stmt) => stmt.span,
         ast::Stmt::Defer(stmt) => stmt.span,
         ast::Stmt::Trap { span, .. } => *span,
-        ast::Stmt::Break(span) | ast::Stmt::Continue(span) => *span,
-        ast::Stmt::Block(block) => block.span,
+        ast::Stmt::Break(span) | ast::Stmt::Continue(span) | ast::Stmt::Fallthrough(span) => *span,
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => block.span,
         ast::Stmt::If(stmt) => stmt.span,
         ast::Stmt::For(stmt) => stmt.span,
+        ast::Stmt::Switch(stmt) => stmt.span,
     }
 }
 
@@ -2874,8 +2688,7 @@ mod tests {
 
     #[test]
     fn asm_header_selector_completion_visits_ordinary_input_expression() {
-        let text =
-            "package main\nfunc main(){asm(r1<-object.__ond_completion_member){ADD r1,r1,r0,0}}\n";
+        let text = "package main\nfunc main(){unsafe { asm(r1<-object.__ond_completion_member){ADD r1,r1,r0,0} }}\n";
         let file = compiler::parse_source_file(compiler::source::FileId(0), text).unwrap();
         let compiler::ir::ast::TopLevelDecl::Func(function) = &file.decls[0] else {
             panic!("function");
@@ -2887,6 +2700,26 @@ mod tests {
                 None
             )
             .is_some()
+        );
+    }
+
+    #[test]
+    fn contextual_raw_indexed_call_completion_visits_the_index_expression() {
+        let marker = "__ond_completion_member";
+        let text = "package main\nfunc main(){var a:[1]func()->u32;var raw:u32;var record:struct{Field:u32};_=a[raw * record.__ond_completion_member]()}\n";
+        let file = compiler::parse_source_file(compiler::source::FileId(0), text).unwrap();
+        let (base, scope) = super::find_completion_selector(&file, marker).unwrap();
+        let package = compiler::ir::ast::Package {
+            logical_path: ".".into(),
+            files: vec![file.clone()],
+        };
+        let fields = super::resolve_completion_struct_fields(&package, scope, &base).unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| field.name.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Field"]
         );
     }
 
@@ -2931,11 +2764,24 @@ mod tests {
     }
 
     #[test]
+    fn displays_variadic_parameter_in_function_completion() {
+        let text = "package main\nfunc Sum(values: ...i32) -> i32 { return 0; }\n";
+        let file = compiler::parse_source_file(compiler::source::FileId(0), text).unwrap();
+        let super::ast::TopLevelDecl::Func(function) = &file.decls[0] else {
+            panic!("missing function");
+        };
+        assert_eq!(
+            super::completion_function_signature(function),
+            "Sum(values: ...i32) -> i32"
+        );
+    }
+
+    #[test]
     fn source_location_builtins_include_signatures_in_completion() {
         let mut items = Vec::new();
         append_builtin_function_completion_items(&mut items);
         for (name, signature) in [
-            ("thisFile", "thisFile() -> *u8"),
+            ("thisFile", "thisFile() -> string"),
             ("thisLine", "thisLine() -> u32"),
         ] {
             let item = items
@@ -2966,5 +2812,24 @@ mod tests {
         assert!(import_path_completion_context("import \"", 0, 8).is_some());
         assert!(import_path_completion_context("// import \"tools", 0, 16).is_none());
         assert!(import_path_completion_context("var path = \"tools", 0, 17).is_none());
+    }
+
+    #[test]
+    fn detects_grouped_import_paths_and_stops_after_the_group() {
+        let text = "package main\nimport (\n    alias \"tools/old\"\n    \"shared/old\"\n)\nvar value = \"tools";
+        let alias_path = import_path_completion_context(text, 2, 16).unwrap();
+        assert_eq!(alias_path.prefix, "tools");
+
+        let bare_path = import_path_completion_context(text, 3, 12).unwrap();
+        assert_eq!(bare_path.prefix, "shared/");
+
+        assert!(import_path_completion_context(text, 5, 18).is_none());
+    }
+
+    #[test]
+    fn detects_grouped_alias_path_after_comments() {
+        let text = "import (\n    /* package */ alias \"tools";
+        let context = import_path_completion_context(text, 1, 30).unwrap();
+        assert_eq!(context.prefix, "tools");
     }
 }

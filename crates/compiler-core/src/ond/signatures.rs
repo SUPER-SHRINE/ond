@@ -12,11 +12,13 @@ impl Parser {
                     .name
                     .expect("declaration parser requires parameter names"),
                 ty: parameter.ty,
+                embedded: false,
                 span: parameter.span,
             })
             .collect();
         Ok(ast::Signature {
             params,
+            variadic: signature.variadic,
             results: signature.results,
             span: signature.span,
         })
@@ -26,8 +28,10 @@ impl Parser {
         &mut self,
         require_names: bool,
     ) -> Result<ast::TypeSignature, Diagnostics> {
+        self.mark(Mark::List);
         let start = self.expect(TokenKind::LParen, "`(`")?;
         let mut params = Vec::new();
+        let mut variadic = false;
         if !self.at(TokenKind::RParen) {
             loop {
                 let name = if require_names
@@ -43,7 +47,16 @@ impl Parser {
                 } else {
                     None
                 };
-                let ty = self.parse_type()?;
+                let ellipsis = self.at(TokenKind::Ellipsis).then(|| {
+                    self.mark(Mark::Prefix);
+                    self.bump().span
+                });
+                let mut ty = self.parse_type()?;
+                if let Some(ellipsis) = ellipsis {
+                    variadic = true;
+                    let span = join_spans(ellipsis, type_span(&ty));
+                    ty = ast::Type::Slice(Box::new(ty), span);
+                }
                 let span = name
                     .as_ref()
                     .map_or(type_span(&ty), |name| join_spans(name.span, type_span(&ty)));
@@ -55,6 +68,9 @@ impl Parser {
                 if self.at(TokenKind::RParen) {
                     break;
                 }
+                if variadic {
+                    return Err(self.error_here("variadic parameter must be last"));
+                }
             }
         }
         let mut end = self.expect(TokenKind::RParen, "`)`")?;
@@ -62,6 +78,7 @@ impl Parser {
         if self.at(TokenKind::Arrow) {
             self.bump();
             if self.at(TokenKind::LParen) {
+                self.mark(Mark::ResultList);
                 self.bump();
                 if self.at(TokenKind::RParen) {
                     return Err(self.error_here(
@@ -90,6 +107,7 @@ impl Parser {
         }
         Ok(ast::TypeSignature {
             params,
+            variadic,
             results,
             span: join_spans(start, end),
         })

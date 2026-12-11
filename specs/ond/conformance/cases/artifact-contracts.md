@@ -1,7 +1,7 @@
 # 成果物・build・linkの契約case
 <!-- ond-spec-id: conformance/cases/artifact-contracts -->
 
-適用版はOnd v1、Kagura v1、artifact Contract revision 8とする。\
+適用版はOnd v1、Kagura v1、artifact Contract revision 14とする。\
 各caseは他caseから独立した入力を持ち、byte列を明記した行はBOM/末尾LFなしとする。\
 操作が型のwire読出しである場合は、その型のschemaと値条件を比較し、link・source実行の追加成功を意味しない。\
 error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md#入出力と失敗時)のlink errorを比較する。
@@ -9,19 +9,24 @@ error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md
 ## 閉schemaと値表現
 <!-- ond-spec-id: conformance/artifact-contracts/wire -->
 
-要件は`ART-01`、定義元は[wire](../../artifacts.md#json-wire形式)と[artifact型表](../../artifacts.md#packageartifactとcompilationmanifest)とする。\
+要件は`ART-01`、定義元は[wire](../../artifacts.md#json-wire形式)、[artifact型表](../../artifacts.md#packageartifactとcompilationmanifest)、[版の互換条件](../../artifacts.md#版識別と互換条件)とする。\
 共有入力Aは次のPackageArtifactの全JSON bytesである。
 
 ```json
-{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v2","revision":8,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}
+{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v4","revision":14,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}
 ```
 
 | Case ID | 操作・入力 | 期待 |
 | --- | --- | --- |
 | ART-01.closed.accept | AをPackageArtifactとして読む | 受理 |
+| ART-01.previous-revision | Aのcontract.revisionだけを13に変えてPackageArtifactとして読む | Contract revisionの不一致で拒否 |
+| ART-01.previous-abi | Aのcontract.abiだけを`ond-kagura-v3`に変えてPackageArtifactとして読む | ABIの不一致で拒否 |
 | ART-01.required-null | Aからinitializer fieldを削除して読む | 必須field欠落のerror |
 | ART-01.unknown-nested | A.objectへextra:0を追加して読む | 未知fieldのerror |
-| ART-01.duplicate-decoded-key | Contractとして <code>{"revision":8,"\u0072evision":8,"target":"kagura-v1","abi":"ond-kagura-v2"}</code> を読む | decode後の重複keyのerror |
+| ART-01.escape-summary-v1 | Aへ <code>"escape_summary":{"version":1,"noescape":{"sample.Borrow":[0,2]}}</code> を追加し、PackageArtifactのwireとして読む | 受理。version=1とsymbol・index列を保持 |
+| ART-01.escape-summary-shape | Aのescape_summaryを <code>{"version":1}</code>、<code>{"version":1,"noescape":{},"extra":0}</code>、<code>{"version":1,"noescape":{"sample.Borrow":[2,2]}}</code>、<code>{"version":1,"noescape":{"sample.Borrow":[2,0]}}</code>、<code>{"version":1,"noescape":{"":[]}}</code> としてそれぞれ読む | version 1のfield・index順・名前条件違反で拒否 |
+| ART-01.escape-summary-unknown | Aへ <code>"escape_summary":{"version":2,"noescape":["future"],"extra":0}</code> を追加し、PackageArtifactのwireとして読む | 受理。escape解析にはsummaryの内容を使わない |
+| ART-01.duplicate-decoded-key | Contractとして <code>{"revision":14,"\u0072evision":14,"target":"kagura-v1","abi":"ond-kagura-v4"}</code> を読む | decode後の重複keyのerror |
 | ART-01.composite-tuple | ValueKindとして <code>{"Composite":[[0,{"ty":0,"kind":"Zero"}]]}</code> を読む | tuple長2として受理（Value型参照の所属検査は別操作） |
 | ART-01.composite-arity | ValueKindとして <code>{"Composite":[[0]]}</code> を読む | tuple長違反のerror |
 | ART-01.enum-case | SectionKindとして <code>"text"</code> を読む | variant綴り違反のerror |
@@ -42,8 +47,8 @@ error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md
 | HASH-01.string-escapes | a値=BS,TAB,LF,FF,CR,NUL,U+001F,quote,backslash,slashの順のstring、z値=u64最大、あ値=éのobject | 7b2261223a225c625c745c6e5c665c725c75303030305c75303031665c225c5c2f222c227a223a31383434363734343037333730393535313631352c22e38182223a22c3a9227d | 4de8ae025c8158e7530835967808cff223b8a64ce8126d19d1898c201256ad36 |
 | HASH-01.scalar-key-order | key U+E000→0、key U+1F600→1のobject | 7b22ee8080223a302c22f09f9880223a317d | a712a1804e0980b85da1fbebfb21070144773d51ac011435af287d757b3e7dc5 |
 
-`HASH-01.file-bytes`はAをBOM/末尾LFなしで保存した486byteと、Aの末尾にLFを1byte追加した487byteを別fileとする。\
-content_hashは順に`a51171e16aca5ead7836d219b42636b63c827ed2051bca75b7c4a6f8204a2141`、`1320ceb6256367ee0aff2e244002645fea64e9b4e37304ce38cbf80304722506`と比較する。\
+`HASH-01.file-bytes`はAをBOM/末尾LFなしで保存した487byteと、Aの末尾にLFを1byte追加した488byteを別fileとする。\
+content_hashは順に`0bbc1a7784d7da36a1ad495f4654a03e5130e7c6beb97576102e8ecf9283f2ab`、`b1ed71497c4b382b71a6707fe0fb90d7b3dafac91ab4578abe2f91e784f40cf4`と比較する。\
 JSON値の一致を理由に同じbytesへ再encodeして比較しない。
 
 ## Manifest path
@@ -81,11 +86,44 @@ Windows runnerはこの絶対directory構造を同じ相対関係の専用root�
 | LINK-01.call16 | 34 12 00 cf 00 00 00 00 00 00 00 00。relocation={section:Text,offset:0,kind:Call16,target:target,addend:0} | site address4096、target4104、d=1、patch後先頭4byte=01 00 00 cf |
 | LINK-01.jump16 | aa aa 20 c0 00 00 00 00 00 00 00 00。同relocationのkindだけJump16 | patch後先頭4byte=01 00 20 c0 |
 | LINK-01.call-opcode-reject | 34 12 00 bf 00 00 00 00 00 00 00 00。Call16 relocation | JZ入力形違反のlink error |
-| LINK-01.ram-end-align | call16のO、L.memory_sizeだけ65540 | RAM_ENDの8-byte alignment違反でlink error |
+| LINK-01.ram-end-align | call16のO、L.memory_sizeだけ65538 | RAM_ENDのalignment違反でlink error |
+| LINK-01.word-ram-end | call16のO、L.memory_sizeだけ65540 | link成功、stack_top69636、stack_bottom61444 |
 | LINK-01.four-byte-stack | call16のO、L.stack_sizeだけ4 | link成功、stack_top69632、stack_bottom69628、予約全4byteを保持 |
 
 Oのrelocationを空、Text dataを12byteのzero、追加symbolを`{name:hidden,binding:Local,kind:Object,section:Text,offset:4,size:4}`とした`LINK-01.local-hidden`はlink成功し、symbolsが`{main.main:4096,target:4104,heap:4108,bottom:61440}`だけであることを比較する。\
 この操作はlinkだけであり、machine起動とstackframe実行を行わない。
+
+## Interface tableのpatch
+<!-- ond-spec-id: conformance/artifact-contracts/interface-tables -->
+
+要件は`LINK-01`、定義元は[Interface tableのlink](../../linking.md#interface-tableのlink)とする。\
+前節のLinkPlan Lを使い、Objectは以下のJだけを与える。\
+`P`はU+0001と`ond.interface.`を連結した文字列、記号`T`、`A`、`K`、`M`は以下の名前とする。
+
+| 記号 | 名前 |
+| --- | --- |
+| T | `P + "table.example"` |
+| A | `P + "adapter.example.0"` |
+| K | `P + "selector.52656164."` |
+| M | `P + "selector.5772697465."` |
+
+Jのnameは`sample`、Text sectionはalignment 4、memory_size 12、12 byteすべてzeroとし、Rodata sectionはalignment 4、memory_size 12、dataは`01 00 00 00 00 00 00 00 00 00 00 00`とする。\
+symbolは次の3定義を持つ。\
+relocationは、`Text`のoffset 4から`M`、`Rodata`のoffset 4から`K`、`Rodata`のoffset 8から`A`を参照する各1件の`Abs32`とし、いずれもaddend 0とする。
+
+| symbol | binding | kind | section | offset | size |
+| --- | --- | --- | --- | ---: | ---: |
+| `main.main` | Exported | Function | Text | 0 | 4 |
+| A | Local | Function | Text | 8 | 4 |
+| T | Local | Object | Rodata | 0 | 12 |
+
+| Case ID | 入力変更 | 期待 |
+| --- | --- | --- |
+| LINK-01.interface-table | 変更なし | link成功。Textのoffset 4はu32=4124。Rodataはaddress 4108からu32列`[1, 4120, 4104, 0, 0]`。公開symbol `K=4120`、`M=4124` |
+| LINK-01.interface-count | Rodataの最初のwordを2に変更 | table sizeと件数の不一致でlink error |
+| LINK-01.interface-addend | Rodataのoffset 4のaddendを4に変更 | selector slotのaddend違反でlink error |
+| LINK-01.interface-adapter | Rodataのoffset 8のtargetを`main.main`に変更 | 対応するlocal adapter以外への参照でlink error |
+| LINK-01.interface-selector | Rodataのoffset 4のtargetを`P + "selector.6a."`に変更 | 非公開名にownerを指定せずlink error |
 
 ## Git lock v2
 <!-- ond-spec-id: conformance/artifact-contracts/git-lock -->

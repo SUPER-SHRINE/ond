@@ -39,7 +39,7 @@ fn selection_keeps_transitive_dependencies_and_deduplicates() {
 }
 #[test]
 fn unknown_roots_and_runtime_global_initialization_are_diagnosed() {
-    let mut p = library::load("package runtime\nfunc entry(){}\n").unwrap();
+    let mut p = library::load("package runtime\nfunc entry(){}\n", ["entry"]).unwrap();
     assert!(
         library::select(&mut p, &["runtime.missing".into()])
             .unwrap_err()
@@ -47,7 +47,7 @@ fn unknown_roots_and_runtime_global_initialization_are_diagnosed() {
             .contains("missing dependency")
     );
     assert!(
-        library::load("package runtime\nvar x=1\nfunc entry(){}\n")
+        library::load("package runtime\nvar X=1\nfunc entry(){}\n", ["entry"])
             .unwrap_err()
             .to_string()
             .contains("global storage")
@@ -56,21 +56,21 @@ fn unknown_roots_and_runtime_global_initialization_are_diagnosed() {
 
 #[test]
 fn address_dependencies_and_recursive_calls_have_a_finite_closure() {
-    let mut p=library::load("package runtime\nfunc entry(x:u32)->u32{var f:func(u32)->u32=leaf;return f(x)}\nfunc leaf(x:u32)->u32{if x==0{return 1};return leaf(x-1)}\nfunc unused(x:f32)->f32{return x}\n").unwrap();
+    let mut p=library::load("package runtime\nfunc entry(x:u32)->u32{var f:func(u32)->u32=leaf;return f(x)}\nfunc leaf(x:u32)->u32{if x==0{return 1};return leaf(x-1)}\nfunc unused(x:f32)->f32{return x}\n", ["entry", "unused"]).unwrap();
     library::select(&mut p, &["runtime.entry".into()]).unwrap();
-    assert_eq!(p.packages[0].functions.len(), 2);
+    assert_eq!(p.packages[0].functions.len(), 3);
     let objects = codegen_raw(&p).unwrap().objects;
     assert!(
         objects[0]
             .relocations
             .iter()
-            .any(|r| r.kind == RelocationKind::Abs32 && r.target.ends_with("leaf"))
+            .any(|r| r.kind == RelocationKind::Abs32 && r.target.contains("function-value."))
     );
 }
 
 #[test]
 fn malformed_requests_and_reserved_definitions_are_rejected() {
-    let mut p = library::load("package runtime\nfunc entry(){}\n").unwrap();
+    let mut p = library::load("package runtime\nfunc entry(){}\n", ["entry"]).unwrap();
     let mut input = codegen_raw(&p).unwrap().objects;
     input[0].relocations.push(Relocation {
         section: SectionKind::Text,

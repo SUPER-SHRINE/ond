@@ -27,6 +27,7 @@
 | static-scope | 32 | [static-scope](./static-scope.md) |
 | static-seed | 5 | [static-seed](./static-seed.md) |
 | layout-operators | 4 | [layout-operators](./layout-operators.md) |
+| slices | 6 | [slices](./slices.md) |
 
 ## 入力と期待結果の読み方
 <!-- ond-spec-id: conformance/case-contract -->
@@ -54,10 +55,9 @@ Phase列は観測操作を次のように指定する。
 `reject`は当該phaseで入力の不成立を診断して失敗することを表し、[診断と成功結果](../../language/v1/declarations.md#診断と成功結果)の原因位置と独立したエラーの収集を比較する。\
 原因位置にfileを記した行は、そのfileの不成立な名前・式・宣言等に対応するUTF-8 byte範囲を持つことを照合する。\
 `project`はmanifest欠落・entry欠落・import graphなどproject入力全体の不成立に対応する。\
-主位置と関連位置を区別するgeneric診断は[型parameterの診断規則](../../language/v1/types.md#型parameter)に従う。\
 比較対象は成功・失敗、原因との対応、独立した原因の収集、および各章が明示した診断の集約と関連位置とする。
 
-argument列と返値列の整数bitsはu64で表し、signed値は符号拡張したtwo's-complement表現、f32値は[Ond binary32](../../language/v1/expressions.md#floating-point-arithmetic)のu32 bitsとして比較する。\
+argument列と返値列の整数bitsはu64で表し、signed値は符号拡張したtwo's-complement表現、f32値は[Ond binary32](../../language/v1/runtime-behavior.md#floating-point-arithmetic)のu32 bitsとして比較する。\
 argumentの整数はparameter宣言型の幅と符号で解釈し、`18446744073709551615`は`i32`parameterでは`-1`を表す。\
 boolのargumentと返値は0/1、f32はu32 bit patternとし、bytesは要素ごとのbyte列、typed nilは記載型のnil値として照合する。\
 比較はphaseと各caseの型・値・診断・state・停止結果を対象とする。
@@ -71,17 +71,22 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 ## 追加の回帰入力
 <!-- ond-spec-id: conformance/cases/additional-observations -->
 
+- [Raw pointer access](./raw-pointer.md)
 - [成果物・build・link](./artifact-contracts.md)
 - [ONDX wire・配置・CLI](./executable-binaries.md)
 - [公開interfaceと型付きwire値](./interface-values.md)
 - [Package build_idの完全入力](./package-hash.md)
-- [診断の原因とgeneric関連位置](./diagnostic-causes.md)
+- [診断の独立した原因](./diagnostic-causes.md)
 - [debugとfault](./debug-fault-contracts.md)
 - [operator解決と代入](./operator-contracts.md)
 - [字句](./lexical-observations.md)
 - [言語回帰の外部観測](./regression-observations.md)
 - [Kagura回帰の外部観測](./kagura-regression-observations.md)
-- [Stackとstartup storageの外部観測](./memory-placement.md)
+- [Managed storageの生存期間](./memory-placement.md)
+- [Managed reference](./managed-reference.md)
+- [Structの埋め込みとInterface](./composition.md)
+- [文字列、ラムダ、defer](./string-lambda-defer.md)
+- [可変長呼出しとswitch](./variadic-and-switch.md)
 - [cacheとlink](./build-observations.md)
 - [Roleの設定・選択・可視性・補完・cache](./roles.md)
 
@@ -93,3 +98,4 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [数値変換93件](./kagura-casts.md)と[実行時往復変換の全値](./kagura-casts.md#実行時往復変換)
 - [評価/fault8件、共有50件](./kagura-evaluation-combinations.md)
 - [Inline assembly適合case](./inline-assembly.md)
+- [Raw pointer access](./raw-pointer.md)

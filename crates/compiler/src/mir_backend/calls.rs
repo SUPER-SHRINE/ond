@@ -9,46 +9,7 @@ impl Context<'_> {
         signature: &mir::FunctionType,
         arguments: &[mir::ValueId],
     ) -> Result<(), Diagnostic> {
-        use ond_compiler_core::semantic::Intrinsic;
-        match callee {
-            mir::Callee::Intrinsic(
-                op @ (Intrinsic::Alloc(_) | Intrinsic::Free | Intrinsic::New(_)),
-            ) => {
-                use runtime::Helper;
-                let helper = match op {
-                    Intrinsic::New(ty) => {
-                        self.e
-                            .immediate(1, layout::data(&self.p.types, *ty, i.span)?.size);
-                        Helper::New
-                    }
-                    Intrinsic::Alloc(ty) => {
-                        self.load(arguments[0], 1);
-                        let size = layout::data(&self.p.types, *ty, i.span)?.size.max(1);
-                        self.e.immediate(2, size);
-                        self.e.emit(3, 1, 1, 2, 0);
-                        Helper::Alloc
-                    }
-                    _ => {
-                        self.load(arguments[0], 1);
-                        Helper::Free
-                    }
-                };
-                self.e.symbol(2, "__ond_heap_base", i.span)?;
-                if helper == Helper::Free {
-                    self.e.symbol(3, "__ond_heap_cursor", i.span)?;
-                } else {
-                    self.e.symbol(3, "__ond_stack_bottom", i.span)?;
-                    self.e.symbol(4, "__ond_heap_cursor", i.span)?;
-                }
-                self.e.call(&helper.symbol(), i.span)?;
-                if let Some(value) = i.results.first() {
-                    self.e.store(1, self.frame.value(*value));
-                }
-                return Ok(());
-            }
-            mir::Callee::Direct(_) | mir::Callee::Indirect(_) => {}
-        }
-        let abi = layout::abi(&self.p.types, signature, i.span)?;
+        let abi = layout::call_abi(&self.p.types, callee, signature, i.span)?;
         let copies = self.frame.calls[&i.id].arguments.clone();
         let returns = self.frame.calls[&i.id].returns;
         for (value, copy) in arguments.iter().zip(&copies) {
@@ -61,6 +22,24 @@ impl Context<'_> {
             self.argument_address(location, returns);
         }
         let mut locations = abi.arguments.into_iter();
+        if let mir::Callee::Indirect(value) = callee {
+            self.load(*value, 12);
+            self.e.emit(13, 12, 12, 0, 0);
+            let start = self.e.offset(i.span)?;
+            self.e.trap_if_nonzero(12);
+            let end = self.e.offset(i.span)?;
+            self.record_range(
+                start,
+                end,
+                DebugOperation::ExplicitTrap,
+                Some("nil function call".into()),
+                i.span,
+            );
+            let Some(layout::Argument::Register(register)) = locations.next() else {
+                unreachable!("the first ordinary ABI word is in a register");
+            };
+            self.load_word(*value, 1, register);
+        }
         for (value, copy) in arguments.iter().zip(copies) {
             if let Some(slot) = copy {
                 self.argument_address(locations.next().unwrap(), slot);
@@ -77,12 +56,15 @@ impl Context<'_> {
             }
         }
         match callee {
-            mir::Callee::Direct(name) => self.e.call(name, i.span)?,
+            mir::Callee::Direct(name) => {
+                self.record_user_safepoint(i)?;
+                self.e.call(name, i.span)?;
+            }
             mir::Callee::Indirect(v) => {
                 self.load(*v, 12);
+                self.record_user_safepoint(i)?;
                 self.e.emit(12, 15, 0, 12, 0);
             }
-            _ => unreachable!(),
         }
         if abi.hidden.is_some() {
             let relay = self.return_relay.filter(|relay| relay.call == i.id);
@@ -97,7 +79,7 @@ impl Context<'_> {
                 relay.read_child(self.e, returns);
             } else {
                 for (value, offset) in i.results.iter().zip(abi.return_offsets) {
-                    if layout::aggregate(&self.p.types, self.ty(*value)) {
+                    if layout::copy_by_leaves(&self.p.types, self.ty(*value)) {
                         self.copy_slots(
                             returns + offset,
                             self.frame.value(*value),
@@ -168,7 +150,7 @@ impl Context<'_> {
                     self.e.load(5, self.frame.incoming[0]);
                     self.e.immediate(2, self.abi.return_offsets[n]);
                     self.e.emit(0, 5, 5, 2, 0);
-                    if layout::aggregate(&self.p.types, self.ty(*value)) {
+                    if layout::copy_by_leaves(&self.p.types, self.ty(*value)) {
                         memory::address(self.e, 4, self.frame.value(*value));
                         memory::copy(self.e, &self.p.types, self.ty(*value), span)?;
                     } else {
@@ -178,7 +160,6 @@ impl Context<'_> {
                             self.load_word(*value, 1, 2);
                         }
                         memory::write(self.e, 1, 5, 0, ty);
-                        memory::zero_upper_slot_bytes(self.e, ty);
                     }
                 }
             }

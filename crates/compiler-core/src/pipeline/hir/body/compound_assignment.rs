@@ -46,6 +46,11 @@ impl BodyLowerer<'_> {
         let fixed = self.types.fixed_fraction(target.ty).is_some();
         let float = self.types.is_float(target.ty);
         let builtin = integer
+            || op == ast::BinaryOp::Add
+                && matches!(
+                    self.types.underlying_kind(target.ty),
+                    Some(TypeKind::String)
+                )
             || fixed && op == ast::BinaryOp::Rem
             || (float || fixed)
                 && matches!(

@@ -11,9 +11,7 @@
 
 | Name | Signature                                                         | Summary |
 | --- |-------------------------------------------------------------------| --- |
-| `alloc` | `alloc[T](count: u32) -> *T` | 型付きの未初期化 heap 領域を確保する |
-| `free` | `free(pointer: *T)` 相当                                            | `alloc` / `new` が返した領域を解放する |
-| `thisFile` | `thisFile() -> *u8` | 現在の論理source pathを返す |
+| `thisFile` | `thisFile() -> string` | 現在の論理source pathを返す |
 | `thisLine` | `thisLine() -> u32` | 現在のsource行番号を返す |
 
 ### 組み込み構文
@@ -21,36 +19,14 @@
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| `new` | `new(T)` | 型 `T` 1 個分の zero-initialized heap 領域を確保する |
-| 配列長 `len` | `len(value)`（`value: [N]T`） | 配列長を compile-time constant `u32` として返す |
+| 長さ `len` | `len(value)`（配列、sliceまたは`string`） | 要素数またはbyte数を`u32`で返す |
+| 容量 `cap` | `cap(value)`（`value: []T`） | slice capacityを`u32`で返す |
+| slice生成 `make` | `make(T, length[, capacity])` | zero初期化したsliceを生成する |
+| slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
 | layout | `sizeof(T)`, `alignof(T)` | 型の size / alignment を `u32` で返す |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
 
-`len`、`sizeof`、`alignof`、`new`、`alloc[T]` が参照する型の size の制約は [Data Layout](../../targets/kagura-v1/machine.md#5-data-layout) に従う。
-
-## 2. `alloc`
-<!-- ond-spec-id: builtins/alloc -->
-
-```ond
-var ptr: *Actor = alloc[Actor](4 as u32)
-```
-
-- 引数は 1 個だけ必要
-- 返り値は `*T`
-- `count` は `u32`
-- 確保領域、alignment、初期状態、失敗とzero-sizeの結果は[メモリ管理](./execution.md#メモリ管理)に従う
-
-## 3. `free`
-<!-- ond-spec-id: builtins/free -->
-
-```ond
-free(ptr)
-free(nil)
-```
-
-- 引数は 1 個だけ必要
-- 返り値はない
-- 有効な引数と解放結果は[メモリ管理](./execution.md#メモリ管理)に従う
+`len`、`sizeof`、`alignof` が参照する型の size の制約は [Data Layout](../../targets/kagura-v1/machine.md#5-data-layout) に従う。
 
 ## 4. `len`
 <!-- ond-spec-id: builtins/len -->
@@ -62,12 +38,10 @@ free(nil)
 var size: u32 = len(buffer)
 ```
 
-`len(value)`は[operator解決](./expressions.md#user-defined-operator)によりcustom宣言を先に選び、builtin配列lenを選んだ場合に以下を適用する。
+`len(value)`は[operator解決](./expressions.md#user-defined-operator)によりcustom宣言を先に選び、builtin lenを選んだ場合に以下を適用する。
 
-- `buffer: [N]T` に対して使える
-- 結果は配列長 `N` を表す compile-time constant `u32`
-- 文字列literalも`[N]u8`なので同じ規則を使う
-  - 例えば`len("日本語")`は`9`である
+- `value: [N]T`に対して使える
+- 配列長`N`を表すcompile-time constant `u32`を返す
 - operand は通常どおり一度評価する
 
 配列lenはoperandの型情報から解決するbuiltin構文である。\
@@ -77,19 +51,44 @@ operand 内で評価される定数変換は範囲検査の対象となり、表
 `&&` / `||` の短絡評価で未評価となる部分には、通常の短絡規則を適用する。
 
 custom宣言のsignatureと結果型は[operator宣言](./expressions.md#user-defined-operator)を定義元とする。\
-custom宣言もbuiltin配列lenも成立しない入力はcompile errorとなる。
+custom宣言もいずれの組み込みlenも成立しない入力はcompile errorとなる。
 
-## 5. `new`
-<!-- ond-spec-id: builtins/new -->
+### 4.2 Sliceに対する`len`と`cap`
+<!-- ond-spec-id: builtins/len-cap-slices -->
 
-```ond
-var ptr: *[4]u8 = new([4]u8)
-```
+`len(s)`と`cap(s)`はslice `s`を1回評価し、それぞれviewのlengthとcapacityをruntime `u32`値で返す。\
+結果は実行時値であり、const式には使えない。
 
-- `new(T)` は関数ではなく専用構文
-- 返り値は `*T`
-- `new([4]u8)`の返り値は`*[4]u8`であり、assignment等では通常の型同一性を検査する
-- 確保領域、初期化、失敗とzero-sizeの結果は[メモリ管理](./execution.md#メモリ管理)に従う
+### 4.3 文字列に対する`len`
+<!-- ond-spec-id: builtins/len-string -->
+
+`len(s)`は`s: string`を一度評価し、そのbyte数を`u32`値で返す。`s`が定数式の場合、この`len(s)`も定数式となる。例えば`len("日本語")`は`9`を返す。
+
+## 5. Slice組み込み
+<!-- ond-spec-id: builtins/slices -->
+
+### 5.1 `make`
+<!-- ond-spec-id: builtins/make-slice -->
+
+`make`の第1引数はslice型`[]T`を指定し、第2・第3引数はlengthとcapacityを表す式である。
+`make(T, length)`と`make(T, length, capacity)`は、backing storageのcapacity個すべての要素cellを型`T`のzero valueに初期化したsliceを返す。\
+capacityが0なら結果はzero slice値であり、capacityが正で`T`のsizeが0でもbacking storageはnonzero base addressを持つ。\
+`length`と明示capacityの型は`u32`とし、省略時のcapacityはlengthとする。\
+`length <= capacity`を要求する。
+
+### 5.2 `append`
+<!-- ond-spec-id: builtins/append-slice -->
+
+`append(s, v0, v1, ...)`は1個以上の個別要素、または単一のslice展開`append(s, other...)`を受け取り、追加後のsliceを返す。\
+一回の呼出しでは個別要素列かslice展開のどちらか一方を使う。\
+`append`の展開元は一つのslice式とする。
+
+- 追加要素をsource順に一度評価する
+- 追加数とlengthの和がcapacity以下なら、既存backing storageを使って追加要素を書き込み、結果sliceのlenをその和とする
+- capacityを超える場合は追加後の全要素を保持する新しいbacking storageを確保し、結果sliceのlenを追加後の要素数とする
+- 新しいcapacityは追加後のlength以上であり、その拡大量は実装裁量とする
+- 追加sourceがdestinationのbacking storageと重なる場合も、追加前に観測したsource要素列を追加結果へ順序どおりcopyする
+- allocation失敗はtrapで停止する
 
 ## 6. `thisFile`
 <!-- ond-spec-id: builtins/this-file -->
@@ -99,16 +98,14 @@ report(thisFile(), thisLine())
 ```
 
 - 引数は0個
-- `thisFile()` 自身を含むsource fileの論理pathを、null終端された読み取り専用byte列への`*u8`として返す
+- `thisFile()`自身を含むsource fileの論理pathをUTF-8へencodeした`string`値を返す
 - project所有のfileはproject rootからの相対pathを使う
 root直下のfileはfile名だけとなり、subpackageでもproject名を含めない
 - 依存projectから渡されるfileは、そのpackageのlogical import pathとfile名を`/`で連結する
 - path separatorはhost OSによらず`/`とする
-- 指し示すstorageの寿命はプログラム全体とし、書き込んではならない
 - 同じ論理pathのstorageは同一Object内で共有してよい
 
-例えばproject rootの`main.ond`では`"main.ond\000"`相当、project `game`内の`draw/render.ond`では`"draw/render.ond\000"`相当のstorageを指す。\
-依存project `graphics`のpackage `graphics/draw`の`render.ond`では`"graphics/draw/render.ond\000"`相当となる。
+例えばproject rootの`main.ond`では`"main.ond"`、project `game`内の`draw/render.ond`では`"draw/render.ond"`を返す。依存project `graphics`のpackage `graphics/draw`の`render.ond`では`"graphics/draw/render.ond"`を返す。
 
 ## 7. `thisLine`
 <!-- ond-spec-id: builtins/this-line -->
@@ -142,7 +139,7 @@ field名等のmember名には組み込み名の綴りを使える。
 ## 10. 入力の成立条件
 <!-- ond-spec-id: builtins/compile-errors -->
 
-引数の個数・型・結果は各組み込みの[alloc](#2-alloc)、[free](#3-free)、[len](#4-len)、[new](#5-new)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
+引数の個数・型・結果は各組み込みの[len](#4-len)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
 custom lenのsignatureは[operator宣言](./expressions.md#user-defined-operator)、trapのoperandは[trap](#8-trap)を定義元とし、不成立の入力はcompile errorとなる。
 
 ## 11. 関連仕様

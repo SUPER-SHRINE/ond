@@ -1,7 +1,6 @@
 //! Successful compilation is complete and validated; malformed IR never passes.
 use crate::{
     mir::*,
-    semantic::Intrinsic,
     source::Span,
     test_support::{compile, compile_files},
 };
@@ -53,52 +52,22 @@ fn instructions(f: &mut Function) -> impl Iterator<Item = &mut Instruction> {
 }
 
 #[test]
-fn allocation_builtins_have_explicit_typed_intrinsics() {
-    let p = project(
-        "package main\nfunc main() {\nvar p = new(u32)\n*(p as *u32) = 7\nvar x = *(p as *u32)\nfree(p)\nvar bytes = alloc[u8](12)\nfree(bytes)\nfree(nil)\n}\n",
+fn allocation_related_names_remain_identifiers() {
+    project(
+        "package main\nfunc new() -> u32 { return 7 }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = free }",
     );
-    let ops = p.packages[0].functions[0]
-        .blocks
-        .iter()
-        .flat_map(|b| &b.instructions)
-        .filter_map(|i| match &i.kind {
-            InstructionKind::Call {
-                callee: Callee::Intrinsic(op),
-                effects,
-                ..
-            } => {
-                assert_eq!(*effects, CallEffects::Unknown);
-                Some(*op)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        ops,
-        [
-            Intrinsic::New(TypeId::U32),
-            Intrinsic::Free,
-            Intrinsic::Alloc(TypeId::U8),
-            Intrinsic::Free,
-            Intrinsic::Free
-        ]
-    );
-    validate_project(&p).unwrap();
 }
 
 #[test]
 fn builtin_names_cannot_be_shadowed() {
-    for name in [
-        "alloc", "free", "len", "trap", "sizeof", "alignof", "thisFile", "thisLine", "new",
-    ] {
+    for name in ["len", "trap", "sizeof", "alignof", "thisFile", "thisLine"] {
         let source = format!("package main\nfunc {name}() {{}}\nfunc main() {{}}\n");
         let error = compile(&source, None).unwrap_err();
         assert!(
             error
                 .diagnostics()
                 .iter()
-                .any(|diagnostic| diagnostic.message.contains("builtin name")
-                    || (name == "new" && diagnostic.message.contains("expected identifier"))),
+                .any(|diagnostic| diagnostic.message.contains("builtin name")),
             "{name}: {error:?}"
         );
     }
@@ -107,7 +76,7 @@ fn builtin_names_cannot_be_shadowed() {
 #[test]
 fn len_evaluates_its_operand_once_and_trap_is_a_nonreturning_terminator() {
     let p = project(
-        "package main\nfunc main() {}\nfunc array() -> [2]u8 { return [2]u8{}; }\nfunc length() -> u32 { return len(array()); }\nfunc fail() -> i32 { defer {}\ntrap \"failed\"; }\n",
+        "package main\nfunc main() {_ = length; _ = fail }\nfunc array() -> [2]u8 { return [2]u8{}; }\nfunc length() -> u32 { return len(array()); }\nfunc fail() -> i32 { defer func() {}()\ntrap \"failed\"; }\n",
     );
     let length = p.packages[0]
         .functions
@@ -169,8 +138,6 @@ fn invalid_literals_and_intrinsics_are_source_errors() {
         ("var x = 1e100", "out of range"),
         ("var x = (250 + 6) as u8", "out of range"),
         ("var x = (1.0 / 0.0) as i32", "conversion"),
-        ("var x = alloc[u8](true)", "type"),
-        ("free(1)", "pointer"),
         ("var x = thisFile(1)", "thisFile expects 0 arguments"),
         ("var x = thisLine(1)", "thisLine expects 0 arguments"),
         ("var x = missing()", "unknown"),
@@ -192,8 +159,8 @@ fn invalid_literals_and_intrinsics_are_source_errors() {
             "{error:?}"
         );
     }
-    project("package main\nfunc main() {\nvar x: i32 = -2147483648\nvar y: u32 = 4294967295\n}\n");
-    project("package main\nfunc main() {\nvar x = 1e2\nvar y = 1.5e-2\nvar z = 0xdead\n}\n");
+    project("package main\nfunc main() {\nvar _: i32 = -2147483648\nvar _: u32 = 4294967295\n}\n");
+    project("package main\nfunc main() {\nvar _ = 1e2\nvar _ = 1.5e-2\nvar _ = 0xdead\n}\n");
 }
 
 #[test]
@@ -218,7 +185,8 @@ fn ambiguous_imports_are_rejected() {
 
 #[test]
 fn validator_rejects_use_before_definition() {
-    let mut p = project("package main\nfunc main() {}\nfunc f(x: i32) -> i32 { return x + 2; }\n");
+    let mut p =
+        project("package main\nfunc main() {_ = f }\nfunc f(x: i32) -> i32 { return x + 2; }\n");
     let f = &mut p.packages[0].functions[1];
     let block = &mut f.blocks[0];
     let at = block
@@ -234,7 +202,7 @@ fn validator_rejects_use_before_definition() {
 #[test]
 fn validator_rejects_non_dominating_branch_value() {
     let mut p = project(
-        "package main\nfunc main() {}\nfunc f(b: bool) -> i32 {\nif b { return 11; } else { return 22; }\n}\n",
+        "package main\nfunc main() {_ = f }\nfunc f(b: bool) -> i32 {\nif b { return 11; } else { return 22; }\n}\n",
     );
     let f = &mut p.packages[0].functions[1];
     let from_then = f
@@ -283,22 +251,26 @@ fn validator_rejects_wrong_operation_and_direct_target() {
 }
 
 #[test]
-fn validator_rejects_intrinsic_signature_mismatch() {
-    let mut p = project("package main\nfunc main() { var p = alloc[u8](4); }\n");
-    for i in instructions(&mut p.packages[0].functions[0]) {
-        if let InstructionKind::Call { callee, .. } = &mut i.kind {
-            *callee = Callee::Intrinsic(Intrinsic::Free);
-        }
+fn validator_requires_storage_live_before_taking_an_address() {
+    let mut p = project("package main\nfunc main() { var x:u32; _ = &x }\n");
+    let f = &mut p.packages[0].functions[0];
+    for block in &mut f.blocks {
+        block
+            .instructions
+            .retain(|i| !matches!(i.kind, InstructionKind::LocalStorageLive(_)));
     }
-    rejects(&p, "operand/type/effect");
+    for (id, i) in instructions(f).enumerate() {
+        i.id = InstructionId(id as u32);
+    }
+    rejects(&p, "without a dominating storage_live");
 }
 
 #[test]
 fn validator_requires_division_and_bounds_guards() {
     for source in [
-        "package main\nfunc main() {}\nfunc f(a: i32, b: i32) -> i32 { return a / b; }\n",
-        "package main\nfunc main() {}\nfunc f(i: u32) -> u8 { var a: [4]u8\nreturn a[i]; }\n",
-        "package main\nfunc main() {}\nfunc f(s: [4]u8, i: u32) -> u8 { return s[i]; }\n",
+        "package main\nfunc main() {_ = f }\nfunc f(a: i32, b: i32) -> i32 { return a / b; }\n",
+        "package main\nfunc main() { _ = f }\nfunc f(i: u32) -> u8 { var a: [4]u8\nreturn a[i]; }\n",
+        "package main\nfunc main() { _ = f }\nfunc f(s: [4]u8, i: u32) -> u8 { return s[i]; }\n",
     ] {
         let mut p = project(source);
         for f in &mut p.packages[0].functions {
@@ -317,8 +289,8 @@ fn validator_requires_division_and_bounds_guards() {
 #[test]
 fn validator_rejects_automatic_startup_order() {
     let mut p = compile(
-        "package main\nimport \"test/shared\"\nfunc main() {}\n",
-        Some("package shared\nvar V = 1\n"),
+        "package main\nimport \"test/shared\"\nfunc main() { _ = shared.Value }\n",
+        Some("package shared\nvar Value = 1\n"),
     )
     .unwrap()
     .mir;

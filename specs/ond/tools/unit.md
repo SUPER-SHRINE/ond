@@ -5,8 +5,7 @@
 <!-- ond-spec-id: tools/unit/scope -->
 
 本書は ond-unit が TOML に登録されたケースを制御可能な Kagura 環境で実行し、その結果を判定する契約を定める。\
-定義対象は、設定、ケース登録、生成、起動、観測、実行上限、および判定である。\
-本書に記載のない事項は未定義であり、実装裁量として補完しない。
+定義対象は、設定、ケース登録、生成、起動、観測、実行上限、および判定である。
 
 ond-unit は利用者が記述した通常の Ond プログラムを通常の Ond compile と link により実行する。\
 本書の RAM 初期値設定は、§4 のロード契約を維持する入力を対象とし、ロード契約が定めるヘッダやセクションなどの内容を書き換えるケースは適用範囲に含めない。
@@ -41,7 +40,7 @@ final の型と省略値、および依存 graph の成立条件は [Ond project
 設定に記載された関数が存在しない、可視でない、または指定された型に一致しない場合、VM 実行前に ERROR とする。\
 関数の存在、可視性、および通常 Ond 関数型との一致は通常の Ond compile で検証する。
 
-ond-unit は登録順と登録配置情報から、ケースの import 宣言、関数ポインタ配列、`main()`、および起動引数読出しを含む生成ソースを作る。\
+ond-unit は登録順と登録配置情報から、ケースの import 宣言、関数値の配列、`main()`、および起動引数読出しを含む生成ソースを作る。\
 ホストと生成ソースは同一のケース一覧および配置情報を使用する。
 
 生成ソースは利用者ソースを編集せず、§11.1 の `work_dir` に生成専用プロジェクトとして置く。\
@@ -64,9 +63,9 @@ source の選択と可視性は [Ond role 構文と可視性](../language/v1/rol
 compile 成果物の Contract は [Ond artifacts 仕様の版識別と互換条件](../artifacts.md#版識別と互換条件) に従う。\
 ONDX の形式、版識別、ロードおよび配置契約は [Ond artifacts 仕様](../artifacts.md) に従う。
 
-実行対象は Ond target `kagura-v1` とし、ABI は `ond-kagura-v2` とする。\
+実行対象は Ond target `kagura-v1` とし、ABI は `ond-kagura-v4` とする。\
 CPU と bus は [Kagura target README](../targets/kagura-v1/README.md) が参照する Kagura 規範仕様 1.0.0 に従う。\
-ABI 契約は [ond-kagura-v2 ABI 仕様](../targets/kagura-v1/abi.md) に従う。\
+ABI 契約は [ond-kagura-v4 ABI 仕様](../targets/kagura-v1/abi.md) に従う。\
 fault の意味分類とメモリ契約は [Kagura machine 仕様](../targets/kagura-v1/machine.md) に従う。\
 debug metadata の形式と lookup は §9 の外部規範を定義元とする。
 
@@ -75,9 +74,9 @@ debug metadata の形式と lookup は §9 の外部規範を定義元とする�
 
 物理 RAM はアドレス 0 から連続する `N = vm.ram_size` byte とする。\
 実行に ROM を使用せず、ONDX 全体を RAM に配置して外部起動する。\
-グローバル初期化と `main()` 呼出しは通常の実行時処理とし、nil の物理的な対応も通常の target 規則に従う。
+グローバル初期化と `main()` 呼出しは通常の実行時処理とする。
 
-起動引数領域は物理 RAM 末尾の半開区間 `[N - 8, N)` に置く、8-byte aligned の 8 byte とする。\
+起動引数領域は物理 RAM 末尾の半開区間 `[N - 8, N)` に置く、4-byte aligned の 8 byte とする。\
 通常の link に渡す RAM は base 0、size `N - 8` とし、stack 予約量には `vm.stack_size` を渡す。\
 プログラム、グローバル、ヒープ、およびスタックの配置は、この通常 link 対象範囲内で §4 の配置契約に従う。\
 SP とエントリには、その link 結果の ONDX ヘッダ値を使用し、ホスト、link、および生成ソースは同じ起動引数領域を使用する。
@@ -242,7 +241,7 @@ CLI のケース選択にかかわらず、全ファイルと全登録ケース�
 | root | `case_files` | §11.6 の子ファイル path を表す非空 string の配列、空列も可 | `cases` と少なくとも一方を明示、省略時は空列 |
 | `project` | `path` | 非空 string、§3 の対象条件を満たす Ond project の directory path | 必須 |
 | `project` | `role` | 非空 string、§3 の選択 role | 省略時の構成は §3 |
-| `vm` | `ram_size` | integer、物理 RAM の byte 容量、§5 の配置条件を満たす `8 < N <= 2^32`、8 の倍数 | 必須、既定値なし |
+| `vm` | `ram_size` | integer、物理 RAM の byte 容量、§5 の配置条件を満たす `8 < N <= 2^32`、4 の倍数 | 必須、既定値なし |
 | `vm` | `stack_size` | integer、通常 link 対象 RAM の stack 予約 byte 数、§4 の配置契約に適合 | 必須、既定値なし |
 | `mmio` の各要素 | `name` | 非空 string、共通 device の一意な名前 | 必須 |
 | `mmio` の各要素 | `base` | integer、`0..0xFFFF_FFFF` の絶対 byte address | 必須 |

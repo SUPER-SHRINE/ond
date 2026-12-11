@@ -126,8 +126,6 @@ impl ProjectSymbolIndex {
             }
         }
 
-        let mut loaded = loaded;
-        loaded.sources = sources;
         let packages = loaded
             .packages
             .iter()
@@ -141,6 +139,10 @@ impl ProjectSymbolIndex {
             })
             .collect();
         let ast = ast::Project { packages };
+        let mut loaded = loaded;
+        if !failed_files.is_empty() {
+            loaded.sources = sources;
+        }
         Self::with_file_state(loaded, ast, last_good_sources, failed_files)
     }
 
@@ -180,6 +182,10 @@ impl ProjectSymbolIndex {
         self.failed_files
             .iter()
             .any(|failed| crate::util::same_path(failed, path))
+    }
+
+    pub(crate) fn has_failed_files(&self) -> bool {
+        !self.failed_files.is_empty()
     }
 
     #[cfg(test)]
@@ -228,33 +234,13 @@ fn indexed_symbols_for_decl(decl: &ast::TopLevelDecl) -> Vec<IndexedSymbol> {
         ast::TopLevelDecl::Func(decl) if decl.receiver.is_none() => vec![IndexedSymbol {
             name: decl.name.name.clone(),
             kind: IndexedSymbolKind::Function,
-            detail: function_signature(decl),
+            detail: crate::completion::completion_function_signature(decl),
             exported: is_exported(&decl.name.name),
         }],
         ast::TopLevelDecl::Func(_) => Vec::new(),
         ast::TopLevelDecl::Var(_) => Vec::new(),
         ast::TopLevelDecl::Operator(_) => Vec::new(),
     }
-}
-
-fn function_signature(function: &ast::FuncDecl) -> String {
-    let params = function
-        .signature
-        .params
-        .iter()
-        .map(|param| format!("{}: {}", param.name.name, type_name(&param.ty)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut signature = format!("{}({params})", function.name.name);
-    match function.signature.results.as_slice() {
-        [] => {}
-        [result] => signature.push_str(&format!(" -> {}", type_name(result))),
-        results => {
-            let results = results.iter().map(type_name).collect::<Vec<_>>().join(", ");
-            signature.push_str(&format!(" -> ({results})"));
-        }
-    }
-    signature
 }
 
 fn type_name(ty: &ast::Type) -> String {
@@ -265,25 +251,12 @@ fn type_name(ty: &ast::Type) -> String {
             .map(|segment| segment.name.as_str())
             .collect::<Vec<_>>()
             .join("."),
-        ast::Type::Apply {
-            base, arguments, ..
-        } => format!(
-            "{}[{}]",
-            base.segments
-                .iter()
-                .map(|segment| segment.name.as_str())
-                .collect::<Vec<_>>()
-                .join("."),
-            arguments
-                .iter()
-                .map(type_name)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        ast::Type::Resolved(_, _) => "<resolved>".to_string(),
         ast::Type::Pointer(inner, _) => format!("*{}", type_name(inner)),
+        ast::Type::RawPointer(inner, _) => format!("raw *{}", type_name(inner)),
+        ast::Type::Slice(element, _) => format!("[]{}", type_name(element)),
         ast::Type::Array { element, .. } => format!("[...]{}", type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
+        ast::Type::Interface { .. } => "interface".to_string(),
         ast::Type::Func { .. } => "func".to_string(),
     }
 }

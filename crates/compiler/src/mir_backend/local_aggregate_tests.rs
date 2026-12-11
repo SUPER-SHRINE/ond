@@ -19,6 +19,7 @@ fn eligible(project: &mir::Project, name: &str) -> bool {
         .find(|f| f.name == format!("main.{name}"))
         .unwrap();
     let signature = mir::FunctionType {
+        variadic: false,
         parameters: f
             .parameters
             .iter()
@@ -39,8 +40,8 @@ fn private_aggregate_copies_keep_snapshots_and_exact_stack_boundary() {
     let output = codegen_raw(&p).unwrap();
     let mut objects = vec![crate::test_support::startup_object(&[], "main.main")];
     objects.extend(output.objects);
-    // The original frame reservations leave exactly 576 bytes at the second call.
-    for (stack_size, fits) in [(688, true), (680, false)] {
+    // The caller and the larger callee fit in exactly 680 bytes.
+    for (stack_size, fits) in [(680, true), (676, false)] {
         let linked = crate::linker::link_objects_with_debug(
             &objects,
             &output.debug,
@@ -56,9 +57,9 @@ fn private_aggregate_copies_keep_snapshots_and_exact_stack_boundary() {
         )
         .unwrap();
         for (name, expected) in [
-            ("main.structs", 544),
-            ("main.arrays", 576),
-            ("main.main", 112),
+            ("main.structs", 540),
+            ("main.arrays", 572),
+            ("main.main", 108),
         ] {
             let f = linked
                 .debug
@@ -88,7 +89,7 @@ fn private_aggregate_copies_keep_snapshots_and_exact_stack_boundary() {
                         && r.operation == DebugOperation::StackOverflow
                         && r.function == "main.arrays"
                 }));
-                assert_eq!(cpu.reg(14), top - 112);
+                assert_eq!(cpu.reg(14), top - 108);
                 completed = true;
                 break;
             }
@@ -124,12 +125,12 @@ func mixed(input: f32) -> (f32, f32, u32) {
     b = b
     return b.bits, zero.bits, (b.code as u32) + ((b.small as i32) + (b.medium as i32) + 32896) as u32
 }
-func main() {
-    var bits, zero, code = mixed(*(536870912 as *f32))
-    *(536871168 as *f32) = bits
-    *(536871172 as *f32) = zero
-    *(536871176 as *u32) = code
-}"#,
+func main() { unsafe {
+    var bits, zero, code = mixed(*(536870912 as raw *f32))
+    *(536871168 as raw *f32) = bits
+    *(536871172 as raw *f32) = zero
+    *(536871176 as raw *u32) = code
+ } }"#,
     );
     assert!(eligible(&fixture.core(), "mixed"));
     let image = crate::test_support::compile_image(&fixture.0).unwrap();
@@ -155,14 +156,14 @@ fn private_aggregate_screen_excludes_other_observations() {
 type Pair struct { x: u32; y: u32; }
 func address() { var p: Pair; var ptr = &p; _ = ptr }
 func raw(p: *u32) { var a: Pair; a.x = *p; _ = a.x }
-func assembly() { var p: Pair; asm () { ADD r1, r0, r0, 0 }; _ = p }
+func assembly() { var p: Pair; unsafe { asm () { ADD r1, r0, r0, 0 } }; _ = p }
 func dynamic(i: u32) -> u32 { var a: [2]u32; return a[i] }
 func branch(flag: bool) -> u32 { var p: Pair; if flag { p.x = 1 }; return p.x }
 func call() -> u32 { var p: Pair; p.x = dynamic(0); return p.x }
 func helper(x: u32) -> u32 { var p: Pair; p.x = x / 2; return p.x }
 func indirect(p: Pair) -> Pair { var q = p; return q }
 func wide(n: u32) -> u8 { var a: [5]u8; a[0] = n as u8; return a[0] }
-func main() {}"#,
+func main() {_ = address; _ = raw; _ = assembly; _ = branch; _ = call; _ = helper; _ = indirect; _ = wide }"#,
     );
     let p = fixture.core();
     for name in [

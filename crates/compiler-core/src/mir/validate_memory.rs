@@ -16,11 +16,38 @@ impl Validator<'_> {
                 self.validate_type_id(Some(block), *ty, "static place");
                 Some(*ty)
             }
+            PlaceBase::SliceElement { slice, index } => {
+                if self.value_type(block, *index) != Some(TypeId::U32) {
+                    self.error(Some(block), "slice index requires u32".into());
+                }
+                match self
+                    .value_type(block, *slice)
+                    .and_then(|ty| self.types.underlying_kind(ty))
+                {
+                    Some(TypeKind::Slice(element)) => Some(*element),
+                    _ => {
+                        self.error(Some(block), "slice place requires a slice value".into());
+                        None
+                    }
+                }
+            }
             PlaceBase::Pointer(value) => {
                 match self
                     .value_type(block, *value)
                     .and_then(|ty| self.types.underlying_kind(ty))
                 {
+                    Some(TypeKind::RawPointer(pointee)) => {
+                        let pointee = *pointee;
+                        if !self.types.is_raw_memory_scalar(pointee)
+                            || !matches!(
+                                place.projections.as_slice(),
+                                [] | [Projection::Offset { .. }]
+                            )
+                        {
+                            self.error(Some(block), "invalid raw pointer place".into());
+                        }
+                        Some(pointee)
+                    }
                     Some(TypeKind::Pointer(pointee)) => Some(*pointee),
                     _ => {
                         self.error(Some(block), "place pointer has non-pointer type".into());
@@ -68,7 +95,13 @@ impl Validator<'_> {
                     actual
                 }
                 Projection::Offset { index } => {
-                    if position != 0 || !matches!(place.base, PlaceBase::Pointer(_)) {
+                    let raw = match place.base {
+                        PlaceBase::Pointer(value) => self
+                            .value_type(block, value)
+                            .is_some_and(|ty| self.types.is_raw_pointer(ty)),
+                        _ => false,
+                    };
+                    if position != 0 || !raw {
                         self.error(Some(block), "raw offset requires a pointer base".into());
                     }
                     if self

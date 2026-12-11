@@ -111,7 +111,7 @@ float tokenの受理入力は次の列とする。
 
 <code>package main<br>func main() {}<br>var x = 1i</code>
 
-規範定義元は[literalの型・範囲](../../language/v1/types.md#型同一性)と[f32規則](../../language/v1/expressions.md#floating-point-arithmetic)とし、次はCore templateのXのbinary32 bitsを比較する。
+規範定義元は[literalの型・範囲](../../language/v1/types.md#型同一性)と[f32規則](../../language/v1/runtime-behavior.md#floating-point-arithmetic)とし、次はCore templateのXのbinary32 bitsを比較する。
 
 | float L | Xのu32 bits |
 | --- | --- |

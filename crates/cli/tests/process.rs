@@ -853,7 +853,7 @@ fn dependency_root_roles_and_subpackages_are_preserved_in_links() {
     );
     f.put(
         "libraries/hogeLib/main.ond",
-        "package hogeLib\nfunc main(){}\nfunc Value()->u32{return 1}\n",
+        "package hogeLib\nfunc main(){}\nfunc Value()->u32{main(); return 1}\n",
     );
     f.put(
         "game/ond.toml",
@@ -882,7 +882,7 @@ fn dependency_root_roles_and_subpackages_are_preserved_in_links() {
     );
     f.put(
         "libraries/executable/main.ond",
-        "package main\nfunc main(){}\nfunc Value()->u32{return 1}\n",
+        "package main\nfunc main(){}\nfunc Value()->u32{main(); return 1}\n",
     );
     f.put(
         "libraries/executable/api/api.ond",
@@ -937,7 +937,7 @@ fn dependency_main_subpackage_keeps_its_qualified_function_namespace() {
     );
     f.put(
         "libraries/hogeLib/main/api.ond",
-        "package main\nfunc main(){}\nfunc Value()->u32{return 1}\n",
+        "package main\nfunc main(){}\nfunc Value()->u32{main(); return 1}\n",
     );
     f.put(
         "game/ond.toml",

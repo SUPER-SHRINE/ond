@@ -6,7 +6,7 @@ use crate::{
 
 #[test]
 fn constants_resolve_across_packages_and_lexical_scopes() {
-    let compilation = compile("package main\nimport \"test/shared\"\nconst Width = shared.Base + 2\ntype Buffer [Width * 2]u8\nfunc main() {}\nfunc value() -> i32 {\nconst x = Width * 3\n{ const x = 1\nvar y = x\n}\nreturn x\n}\n", Some("package shared\nconst Base = 4\nvar Global: i32\nfunc Function() {}\n")).unwrap();
+    let compilation = compile("package main\nimport \"test/shared\"\nconst Width = shared.Base + 2\ntype Buffer [Width * 2]u8\nfunc main() {_ = value }\nfunc value() -> i32 {\nconst x = Width * 3\n{ const x = 1\nvar _ = x\n}\nreturn x\n}\n", Some("package shared\nconst Base = 4\nvar Global: i32\nfunc Function() {}\n")).unwrap();
     let root = compilation
         .hir
         .packages
@@ -125,69 +125,6 @@ fn one_body_reports_multiple_independent_statement_errors() {
         diagnostics
             .iter()
             .any(|diagnostic| diagnostic.message.contains("integer literal")),
-        "{diagnostics:?}"
-    );
-}
-
-#[test]
-fn unused_generic_bodies_report_all_unknown_local_names_at_definition() {
-    let source = r#"package main
-type Box[T] struct { value: T }
-func (box: *Box[T]) Broken(value: T) {
-    list.value = value
-    box.value = item
-}
-func main() {}
-"#;
-    let error = compile(source, None).expect_err("unused generic bodies must be name checked");
-    let diagnostics = error.diagnostics();
-    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
-    assert!(diagnostics.iter().any(|diagnostic| {
-        diagnostic.message == "unknown identifier `list`"
-            && &source[diagnostic.primary.span.start..diagnostic.primary.span.end] == "list"
-    }));
-    assert!(diagnostics.iter().any(|diagnostic| {
-        diagnostic.message == "unknown identifier `item`"
-            && &source[diagnostic.primary.span.start..diagnostic.primary.span.end] == "item"
-    }));
-}
-
-#[test]
-fn generic_definition_and_specialization_errors_are_reported_together() {
-    let source = r#"package main
-type List[T] struct { data: *T }
-type listImpl[T] struct { data: *T }
-func (l: *listImpl[T]) Get(index: u32) -> *T { return &list.data[index] }
-func (l: *listImpl[T]) Set(index: u32, item: T) { list.data[index] = value }
-func NewList[T]() -> List[T] {
-    list := new(listImpl[T])
-    return list
-}
-func main() { _ = NewList[u32]() }
-"#;
-    let error = compile(source, None).expect_err("all independent generic errors must be reported");
-    let diagnostics = error.diagnostics();
-    assert_eq!(diagnostics.len(), 4, "{diagnostics:?}");
-    for name in ["list", "value"] {
-        assert!(
-            diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.message == format!("unknown identifier `{name}`")),
-            "{diagnostics:?}"
-        );
-    }
-    assert_eq!(
-        diagnostics
-            .iter()
-            .filter(|diagnostic| diagnostic.message == "unknown identifier `list`")
-            .count(),
-        2,
-        "{diagnostics:?}"
-    );
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.message.contains("return type mismatch")),
         "{diagnostics:?}"
     );
 }

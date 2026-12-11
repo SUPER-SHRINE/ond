@@ -4,7 +4,8 @@
 この target profile は [Ond Language v1](../../language/v1/README.md) の program を Kagura v1 上で実行するための、Ond側の契約を定義する。
 
 - [Target Runtime Contract](./machine.md)
-- [ABI `ond-kagura-v2`](./abi.md)
+- [ABI `ond-kagura-v4`](./abi.md)
+- [Garbage collection](./gc.md)
 - [Inline assembly](./inline-assembly.md)
 - [Objectとlinking](../../linking.md)
 

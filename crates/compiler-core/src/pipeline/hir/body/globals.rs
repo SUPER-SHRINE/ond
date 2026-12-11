@@ -18,6 +18,13 @@ impl BodyLowerer<'_> {
         if !package.visible_from(spec.span, span) {
             return self.fail(span, package.visibility_error("global", name));
         }
+        let index = spec
+            .names
+            .iter()
+            .position(|candidate| candidate.name == name)?;
+        if self.write_target != Some(span) {
+            self.reference(span, spec.names[index].span);
+        }
         let symbol = super::super::canonical_symbol_name(&package.logical_path, name);
         let key = (package_id, name.to_string());
         if !self.global_stack.insert(key.clone()) {
@@ -29,8 +36,10 @@ impl BodyLowerer<'_> {
         // A package initializer cannot capture the local scope of its caller.
         let saved_package = self.package_id;
         let names = std::mem::take(&mut self.names);
+        let outer_names = std::mem::take(&mut self.outer_names);
+        let captures = std::mem::take(&mut self.captures);
         let constants = std::mem::take(&mut self.constants);
-        let null_terminated_constants = std::mem::take(&mut self.null_terminated_constants);
+        let in_unsafe = std::mem::take(&mut self.in_unsafe);
         self.package_id = package_id;
         let ty = (|| {
             if let Some(annotation) = &spec.ty {
@@ -45,16 +54,14 @@ impl BodyLowerer<'_> {
                 spec.span,
                 "global declaration",
             )?;
-            let index = spec
-                .names
-                .iter()
-                .position(|candidate| candidate.name == name)?;
             values.types().get(index).copied()
         })();
+        self.in_unsafe = in_unsafe;
         self.package_id = saved_package;
         self.names = names;
+        self.outer_names = outer_names;
+        self.captures = captures;
         self.constants = constants;
-        self.null_terminated_constants = null_terminated_constants;
         self.global_stack.remove(&key);
         Some(hir::Expr {
             kind: hir::ExprKind::Global(symbol),

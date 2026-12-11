@@ -32,7 +32,7 @@ pub(super) fn input_run(bytes: &crate::linker::LinkedImage, a: u32, b: u32) -> u
     }
     panic!("CPU step limit");
 }
-const BITS: &str = "func bits(x:f32)->u32{return *((&x) as u32 as *u32)}\nfunc frombits(x:u32)->f32{var f:f32;*((&f) as u32 as *u32) = x;return f}";
+const BITS: &str = "func Bits(x:f32)->u32{var b:u32;unsafe { asm(r1 <- x,r2 -> b){ ADD r2,r1,r0,0 } };return b}\nfunc Frombits(x:u32)->f32{var f:f32;unsafe { asm(r1 <- x,r2 -> f){ ADD r2,r1,r0,0 } };return f}";
 
 #[test]
 fn float_operations_match_binary32_vectors() {
@@ -57,7 +57,7 @@ fn float_operations_match_binary32_vectors() {
     }
     for op in ["+", "-", "*", "/"] {
         let f = Fixture::new(&format!(
-            "package main\n{BITS}\nfunc main(){{var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as *u32;var pointerB = addressB as *u32;var a=frombits(*pointerA);var b=frombits(*pointerB);*(4294934608 as u32 as *u32) = bits(a {op} b)}}"
+            "package main\n{BITS}\nfunc main(){{ unsafe {{ var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as raw *u32;var pointerB = addressB as raw *u32;var a=Frombits(*pointerA);var b=Frombits(*pointerB);*(4294934608 as u32 as raw *u32) = Bits(a {op} b) }} }}"
         ));
         let bytes = crate::test_support::compile_image(&f.0).unwrap();
         for &(a, b) in &values {
@@ -82,7 +82,7 @@ fn float_operations_match_binary32_vectors() {
 fn float_comparison_casts_negation_and_storage_execute() {
     for op in ["==", "!=", "<", "<=", ">", ">="] {
         let f = Fixture::new(&format!(
-            "package main\n{BITS}\nfunc main(){{var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as *u32;var pointerB = addressB as *u32;var a=frombits(*pointerA);var b=frombits(*pointerB);var result:u32;if a {op} b{{result=1}};*(4294934608 as u32 as *u32) = result}}"
+            "package main\n{BITS}\nfunc main(){{ unsafe {{ var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as raw *u32;var pointerB = addressB as raw *u32;var a=Frombits(*pointerA);var b=Frombits(*pointerB);var result:u32;if a {op} b{{result=1}};*(4294934608 as u32 as raw *u32) = result }} }}"
         ));
         let bytes = crate::test_support::compile_image(&f.0).unwrap();
         for (a, b) in [
@@ -106,12 +106,12 @@ fn float_comparison_casts_negation_and_storage_execute() {
     }
     run(
         &format!("{BITS}\nfunc neg(x:f32)->f32{{return -x}}"),
-        "bits(neg(0.0))",
+        "Bits(neg(0.0))",
         0x80000000,
     );
     run(
         &format!("{BITS}\nfunc neg(x:f32)->f32{{return -x}}"),
-        "bits(neg(frombits(2143289345)))",
+        "Bits(neg(Frombits(2143289345)))",
         0x7fc00000,
     );
     run("func conv(x:f32)->u8{return x as u8}", "conv(-0.5)", 0);
@@ -127,12 +127,12 @@ fn float_comparison_casts_negation_and_storage_execute() {
     );
     run(
         &format!("{BITS}\nfunc conv(x:i8)->f32{{return x as f32}}"),
-        "bits(conv(-7))",
+        "Bits(conv(-7))",
         (-7.0f32).to_bits(),
     );
     run(
         &format!("{BITS}\nfunc conv(x:u32)->f32{{return x as f32}}"),
-        "bits(conv(4294967295))",
+        "Bits(conv(4294967295))",
         4294967296.0f32.to_bits(),
     );
     run(
@@ -158,7 +158,7 @@ fn float_cast_faults_preserve_destination_range() {
     }
     for bits in [0x7fc00000u32, 0x7f800000, 0xff800000, 0x7f7fffff] {
         fault(&format!(
-            "package main\n{BITS}\nfunc main(){{var x=frombits({bits});var y=x as i32}}"
+            "package main\n{BITS}\nfunc main(){{var x=Frombits({bits});var _=x as i32}}"
         ));
     }
 }
@@ -186,7 +186,7 @@ fn integer_division_remainder_widths_and_boundaries_execute() {
     }
     for op in ["/", "%"] {
         let f = Fixture::new(&format!(
-            "package main\nfunc main(){{var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as *u32;var pointerB = addressB as *u32;var a=*pointerA;var b=*pointerB;*(4294934608 as u32 as *u32) = a {op} b}}"
+            "package main\nfunc main(){{ unsafe {{ var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as raw *u32;var pointerB = addressB as raw *u32;var a=*pointerA;var b=*pointerB;*(4294934608 as u32 as raw *u32) = a {op} b }} }}"
         ));
         let bytes = crate::test_support::compile_image(&f.0).unwrap();
         for (a, b) in [
@@ -226,7 +226,7 @@ fn integer_division_remainder_widths_and_boundaries_execute() {
 fn signed_division_vectors_cover_all_sign_combinations() {
     for op in ["/", "%"] {
         let f = Fixture::new(&format!(
-            "package main\nfunc main(){{var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as *u32;var pointerB = addressB as *u32;var a=(*pointerA) as i32;var b=(*pointerB) as i32;*(4294934608 as u32 as *u32) = (a {op} b) as u32}}"
+            "package main\nfunc main(){{ unsafe {{ var addressA:u32=536870912;var addressB:u32=536870916;var pointerA = addressA as raw *u32;var pointerB = addressB as raw *u32;var a=(*pointerA) as i32;var b=(*pointerB) as i32;*(4294934608 as u32 as raw *u32) = (a {op} b) as u32 }} }}"
         ));
         let bytes = crate::test_support::compile_image(&f.0).unwrap();
         let mut seed = 771u32;

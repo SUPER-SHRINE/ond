@@ -85,6 +85,20 @@ fn format_value(types: &TypeTable, function: &Function, value: ValueId) -> Strin
 
 fn format_instruction(kind: &InstructionKind) -> String {
     match kind {
+        InstructionKind::PackClosure { .. }
+        | InstructionKind::CaptureEnvironment { .. }
+        | InstructionKind::SliceMake { .. }
+        | InstructionKind::SliceAppend { .. }
+        | InstructionKind::SliceRange { .. }
+        | InstructionKind::SliceMeasure { .. }
+        | InstructionKind::StringIndex { .. }
+        | InstructionKind::StringConcat { .. }
+        | InstructionKind::StringEqual { .. }
+        | InstructionKind::StringConvert { .. }
+        | InstructionKind::InterfacePack { .. }
+        | InstructionKind::InterfaceNarrow { .. }
+        | InstructionKind::InterfaceReceiver { .. }
+        | InstructionKind::InterfaceLookup { .. } => format!("{kind:?}"),
         InstructionKind::InlineAssembly { .. } => format!("asm {kind:?}"),
         InstructionKind::Constant(value) => format!("const {value:?}"),
         InstructionKind::Unary { op, operand } => format!("{op:?} %{}", operand.0),
@@ -102,6 +116,7 @@ fn format_instruction(kind: &InstructionKind) -> String {
             behavior,
         } => format!("cast.{behavior:?} %{} to {to}", value.0),
         InstructionKind::AddressOf(place) => format!("address_of {place:?}"),
+        InstructionKind::LocalStorageLive(local) => format!("storage_live {local:?}"),
         InstructionKind::Load { place, access } => format!("load.{access:?} {place:?}"),
         InstructionKind::Store {
             place,

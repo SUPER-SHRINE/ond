@@ -2,7 +2,7 @@
 <!-- ond-spec-id: language/v1-inline-assembly -->
 
 本章はOnd v1の`asm`文の構文、binding、評価、値の受渡し、および制御移行を定義する。\
-命令本文は[Ond for Kagura v1 inline assembly](../../targets/kagura-v1/inline-assembly.md)に従い、Kagura v1 targetでのみ成立する。
+すべての`asm`文は`unsafe` block内に置く。命令本文は[Ond for Kagura v1 inline assembly](../../targets/kagura-v1/inline-assembly.md)に従い、Kagura v1 targetでのみ成立する。`raw *T`はDirect-1 binding値として受け渡せる。
 
 ## 構文
 <!-- ond-spec-id: language/v1-inline-assembly-grammar -->
@@ -49,10 +49,10 @@ bindingの左辺register番号は一つのasm文内で重複してはならな�
 
 `<-`と`<->`はinput binding、`->`と`<->`はoutput bindingである。\
 binding型は[ABI分類](../../targets/kagura-v1/abi.md#3-value-classification)のDirect-1とする。\
-array型とstruct型はbinding値として扱わず、そのaddressをraw pointerとして渡す。
+バスaddressをbindingする場合は、バスaddressを保持する`raw *T`を用いる。
 
 input valueは[ABIのDirect-1値分類](../../targets/kagura-v1/abi.md#3-value-classification)が定めるbit representationでregister幅に配置する。\
-output integerはregister下位の型幅bitを型の符号で解釈し、boolはzeroをfalse、それ以外をtrue、浮動小数点型と固定小数点型はそれぞれの格納bits、pointerとfunction pointerはaddressとして解釈する。\
+output integerはregister下位の型幅bitを型の符号で解釈し、boolはzeroをfalse、それ以外をtrue、浮動小数点型と固定小数点型はそれぞれの格納bits、raw pointerはaddressとして解釈する。\
 defined typeはunderlying typeと同じrepresentationを持つ。
 
 ## 評価と値の受渡し

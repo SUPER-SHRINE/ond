@@ -24,7 +24,7 @@ pub(super) fn rows() -> Vec<Row> {
             Row::new(
                 format!("DECL-01.zero.{i}"),
                 &["DECL-01"],
-                format!("var g: {ty}\nfunc test() -> {ty} {{ var x: {ty}\nreturn x }}"),
+                format!("var G: {ty}\nfunc test() -> {ty} {{ var x: {ty}\nreturn x }}"),
             )
             .check(Check::Mir {
                 description: "typed local zero and zero-initialized global storage",
@@ -58,8 +58,7 @@ pub(super) fn rows() -> Vec<Row> {
         ("call", "func f() -> i32 { return 0 }", "f()"),
         ("function", "func callable() {}", "callable"),
         ("global", "var g = 0", "g"),
-        ("alloc", "", "alloc[u8](4)"),
-        ("new", "", "new(i32)"),
+        ("addressable-literal", "", "&[1]u8{}"),
         ("address", "var g = 0", "&g"),
         ("array-global", "var g = 0", "[2]i32{g, 0}"),
         ("struct-global", "var g = 0", "S{x: g}"),

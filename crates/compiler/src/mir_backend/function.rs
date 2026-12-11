@@ -23,18 +23,6 @@ pub(super) struct PendingDebugRange {
     pub span: Span,
 }
 
-#[derive(Default)]
-pub(super) struct EmittedLayout {
-    pub prologue_end: usize,
-    pub blocks: Vec<EmittedBlock>,
-}
-
-pub(super) struct EmittedBlock {
-    pub start: usize,
-    pub terminator: usize,
-    pub end: usize,
-}
-
 enum LoweringVariant {
     Standard,
     #[cfg(test)]
@@ -86,25 +74,7 @@ pub(super) fn lower(
     f: &mir::Function,
     e: &mut Emitter,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
-    lower_body(p, f, e, None, None)
-}
-
-pub(super) fn lower_body(
-    p: &mir::Project,
-    f: &mir::Function,
-    e: &mut Emitter,
-    induction: Option<&raw_induction::Plan>,
-    emitted: Option<&mut EmittedLayout>,
-) -> Result<PendingFunctionDebug, Diagnostic> {
-    lower_body_using(
-        p,
-        f,
-        e,
-        induction,
-        emitted,
-        &quotient_reuse::plan(f),
-        LoweringVariant::Standard,
-    )
+    lower_body_using(p, f, e, &quotient_reuse::plan(f), LoweringVariant::Standard)
 }
 
 #[cfg(test)]
@@ -117,8 +87,6 @@ pub(super) fn lower_without_quotient_reuse(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::Plan::new(),
         LoweringVariant::Standard,
     )
@@ -134,8 +102,6 @@ pub(super) fn lower_without_private_array_copies(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::plan(f),
         LoweringVariant::NoForwarding,
     )
@@ -147,15 +113,7 @@ pub(super) fn lower_without_private_copy_loops(
     f: &mir::Function,
     e: &mut Emitter,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
-    lower_body_using(
-        p,
-        f,
-        e,
-        None,
-        None,
-        &quotient_reuse::plan(f),
-        LoweringVariant::NoLoops,
-    )
+    lower_body_using(p, f, e, &quotient_reuse::plan(f), LoweringVariant::NoLoops)
 }
 
 #[cfg(test)]
@@ -168,8 +126,6 @@ pub(super) fn lower_without_return_relay(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::plan(f),
         LoweringVariant::NoReturnRelay,
     )
@@ -185,8 +141,6 @@ pub(super) fn lower_with_discarded_call_results(
         p,
         f,
         e,
-        None,
-        None,
         &quotient_reuse::plan(f),
         LoweringVariant::KeepDiscardedCallResults,
     )
@@ -196,12 +150,11 @@ fn lower_body_using(
     p: &mir::Project,
     f: &mir::Function,
     e: &mut Emitter,
-    induction: Option<&raw_induction::Plan>,
-    mut emitted: Option<&mut EmittedLayout>,
     quotients: &quotient_reuse::Plan,
     variant: LoweringVariant,
 ) -> Result<PendingFunctionDebug, Diagnostic> {
     let signature = mir::FunctionType {
+        variadic: false,
         parameters: f
             .parameters
             .iter()
@@ -217,10 +170,8 @@ fn lower_body_using(
     } else {
         private_array_copy::Plan::default()
     };
-    let frame = Frame::new(f, &p.types, &abi, &private_copies)?;
-    if induction.is_some() && !raw_induction::Plan::storage_available(&frame) {
-        return Err(error(f.span, "no private word for raw address induction"));
-    }
+    let frame = Frame::new(f, &p.types, &abi, &private_copies, &e.noescape)?;
+    let gc_roots = gc::Liveness::new(&p.types, f, &frame)?;
     let function_start = e.offset(f.span)?;
     let mut unwind = vec![PendingUnwindRow {
         offset: 0,
@@ -259,6 +210,10 @@ fn lower_body_using(
         cfa_sp_offset: frame.size,
         return_address: ReturnAddressLocation::StackOffset(frame.ra),
     });
+    // Control-flow merges can make a root slot live before its first write.
+    for offset in &gc_roots.local_slots {
+        e.store(0, *offset);
+    }
     let capture = |e: &mut Emitter, arg: layout::Argument| match arg {
         layout::Argument::Register(r) => r,
         layout::Argument::Stack(o) => {
@@ -308,9 +263,6 @@ fn lower_body_using(
     }
     let labels: Vec<_> = f.blocks.iter().map(|_| e.label()).collect();
     e.branch(0, labels[f.entry.0 as usize], f.span);
-    if let Some(code) = &mut emitted {
-        code.prologue_end = e.words.len();
-    }
     let private_copy_loops = variant.looped()
         && f.locals.iter().any(|l| {
             matches!(
@@ -328,6 +280,7 @@ fn lower_body_using(
         f,
         e,
         frame,
+        gc_roots,
         labels,
         abi,
         function_start,
@@ -335,7 +288,6 @@ fn lower_body_using(
         ranges: &mut ranges,
         retained: None,
         previous: None,
-        induction: induction.is_some(),
         private_copy_loops,
         return_relay: return_relay.as_ref(),
         emit_return_relay: variant.emit_return_relay(),
@@ -345,11 +297,9 @@ fn lower_body_using(
     let proven_bounds = super::bounds::proven_checks(&p.types, f);
     for b in &f.blocks {
         cx.e.bind(cx.labels[b.id.0 as usize]);
-        let block_start = cx.e.words.len();
         cx.retained = None;
         for i in &b.instructions {
-            if proven_bounds.contains(&i.id) || induction.is_some_and(|plan| plan.omit(&i.results))
-            {
+            if proven_bounds.contains(&i.id) {
                 continue;
             }
             cx.previous = cx.retained.take();
@@ -372,7 +322,7 @@ fn lower_body_using(
             let aggregate_transfer = match &i.kind {
                 mir::InstructionKind::Load { place, .. }
                 | mir::InstructionKind::Store { place, .. } => {
-                    layout::aggregate(&p.types, place.ty)
+                    layout::copy_by_leaves(&p.types, place.ty)
                 }
                 mir::InstructionKind::AggregateCopy { .. } => true,
                 _ => false,
@@ -384,20 +334,9 @@ fn lower_body_using(
                 cx.record_range(start, end, operation, None, i.span);
             }
         }
-        if let Some(plan) = induction {
-            plan.emit_update(cx.e, b.id, &cx.frame);
-        }
-        let term_start = cx.e.words.len();
         let start = cx.e.offset(b.terminator.span)?;
         cx.terminator(&b.terminator)?;
         let end = cx.e.offset(b.terminator.span)?;
-        if let Some(code) = &mut emitted {
-            code.blocks.push(EmittedBlock {
-                start: block_start,
-                terminator: term_start,
-                end: cx.e.words.len(),
-            });
-        }
         let (operation, message) = terminator_operation(&b.terminator);
         cx.record_range(start, end, operation, message, b.terminator.span);
     }
@@ -421,13 +360,13 @@ pub(super) struct Context<'a> {
     pub f: &'a mir::Function,
     pub e: &'a mut Emitter,
     pub frame: Frame,
+    pub gc_roots: gc::Liveness,
     pub labels: Vec<usize>,
     pub abi: layout::AbiPlan,
     pub function_start: u32,
     pub unwind: &'a mut Vec<PendingUnwindRow>,
     pub ranges: &'a mut Vec<PendingDebugRange>,
     pub(super) retained: Option<mir::ValueId>,
-    pub(super) induction: bool,
     previous: Option<mir::ValueId>,
     private_copy_loops: bool,
     pub(super) return_relay: Option<&'a return_relay::Plan>,
@@ -491,9 +430,9 @@ impl Context<'_> {
         self.e.load(reg, self.frame.value(id) + 4 * word);
     }
     pub(super) fn store_result(&mut self, id: mir::ValueId, reg: u8) {
-        self.e.store(reg, self.frame.value(id));
-        if layout::words(&self.p.types, self.ty(id)) == 2 {
-            self.e.store(reg + 1, self.frame.value(id) + 4);
+        for word in 0..layout::words(&self.p.types, self.ty(id)) {
+            self.e
+                .store(reg + word as u8, self.frame.value(id) + 4 * word);
         }
     }
     pub(super) fn ty(&self, id: mir::ValueId) -> mir::TypeId {
@@ -514,7 +453,7 @@ impl Context<'_> {
     ) -> Result<(), Diagnostic> {
         self.place(place, span)?;
         self.e.emit(0, 5, 4, 0, 0);
-        if layout::aggregate(&self.p.types, place.ty) {
+        if layout::copy_by_leaves(&self.p.types, place.ty) {
             memory::address(self.e, 4, self.frame.value(value));
             self.copy_aggregate(place.ty, span)?;
         } else {
@@ -540,8 +479,8 @@ impl Context<'_> {
         use mir::InstructionKind as I;
         match &i.kind {
             I::Constant(c) => {
-                if let mir::Constant::Zero(ty) = c {
-                    if layout::aggregate(&self.p.types, *ty) {
+                if let mir::Constant::Zero(ty) | mir::Constant::Nil(ty) = c {
+                    if layout::copy_by_leaves(&self.p.types, *ty) {
                         memory::address(self.e, 5, self.frame.value(i.results[0]));
                         for (offset, s) in layout::leaves(&self.p.types, *ty, i.span)? {
                             memory::write(self.e, 0, 5, offset, s);
@@ -565,16 +504,72 @@ impl Context<'_> {
                     }
                     mir::Constant::Float32 { bits, .. } => self.e.immediate(1, *bits),
                     mir::Constant::Bool { value, .. } => self.e.immediate(1, u32::from(*value)),
-                    mir::Constant::Function { symbol, .. } => self.e.symbol(1, symbol, i.span)?,
+                    mir::Constant::StringBytes { bytes, .. } => {
+                        return self.string_literal(i, bytes);
+                    }
+                    mir::Constant::Function { symbol, .. } => {
+                        self.e.symbol(1, symbol, i.span)?;
+                        self.e.immediate(2, 0);
+                    }
                 }
             }
+            I::PackClosure {
+                symbol,
+                environment,
+            } => {
+                self.e.symbol(1, symbol, i.span)?;
+                self.load(*environment, 2);
+            }
+            I::CaptureEnvironment { base } => {
+                self.load(*base, 1);
+                self.e.immediate(2, 0);
+            }
+            I::StringConcat { lhs, rhs } => return self.string_concat(i, *lhs, *rhs),
+            I::StringConvert { value } => return self.string_convert(i, *value),
+            I::StringIndex { base, index } => self.string_index(i, *base, *index)?,
+            I::StringEqual { lhs, rhs } => self.string_equal(i, *lhs, *rhs),
+            I::SliceMake { length, capacity } => return self.slice_make(i, *length, *capacity),
+            I::SliceAppend {
+                slice,
+                values,
+                spread,
+            } => return self.slice_append(i, *slice, values, *spread),
+            I::SliceRange { slice, lo, hi } => return self.slice_range(i, *slice, *lo, *hi),
+            I::SliceMeasure { slice, capacity } => {
+                self.load_word(*slice, if *capacity { 3 } else { 2 }, 1)
+            }
+            I::InterfacePack {
+                value,
+                by_reference,
+                table,
+                ..
+            } => {
+                return self.interface_pack(i, *value, *by_reference, table);
+            }
+            I::InterfaceNarrow { value } => {
+                return self.copy_slots(
+                    self.frame.value(*value),
+                    self.frame.value(i.results[0]),
+                    self.ty(i.results[0]),
+                    i.span,
+                );
+            }
+            I::InterfaceReceiver { value } => {
+                self.load_word(*value, 0, 1);
+                self.load_word(*value, 1, 2);
+            }
+            I::InterfaceLookup { value, key } => self.interface_lookup(i, *value, key)?,
             I::AddressOf(p) => {
-                self.place(p, i.span)?;
-                self.e.emit(0, 1, 4, 0, 0);
+                self.reference(p, i.span)?;
+            }
+            I::LocalStorageLive(local) => {
+                if self.frame.promoted.contains(local) {
+                    self.allocate_local(i, *local)?;
+                }
             }
             I::Load { place, .. } => {
                 self.place(place, i.span)?;
-                if layout::aggregate(&self.p.types, place.ty) {
+                if layout::copy_by_leaves(&self.p.types, place.ty) {
                     memory::address(self.e, 5, self.frame.value(i.results[0]));
                     self.copy_aggregate(place.ty, i.span)?;
                     return Ok(());
@@ -658,6 +653,14 @@ impl Context<'_> {
                 to,
                 behavior,
             } => {
+                if layout::copy_by_leaves(&self.p.types, *to) {
+                    return self.copy_slots(
+                        self.frame.value(*value),
+                        self.frame.value(i.results[0]),
+                        *to,
+                        i.span,
+                    );
+                }
                 self.numeric_cast(*value, *to, *behavior, i.span)?;
             }
             I::Call {
@@ -748,7 +751,8 @@ fn instruction_operation(instruction: &mir::Instruction, emitted_call: bool) -> 
             DebugOperation::MemoryWrite
         }
         mir::InstructionKind::Call { .. } => DebugOperation::Call,
-        mir::InstructionKind::Check(mir::Check::Bounds { .. }) => DebugOperation::BoundsCheck,
+        mir::InstructionKind::Check(mir::Check::Bounds { .. } | mir::Check::SliceBounds { .. })
+        | mir::InstructionKind::SliceRange { .. } => DebugOperation::BoundsCheck,
         mir::InstructionKind::Check(mir::Check::NonZero { .. }) => DebugOperation::DivisionByZero,
         mir::InstructionKind::Check(mir::Check::SignedDivisionOverflow { .. }) => {
             DebugOperation::SignedDivisionOverflow

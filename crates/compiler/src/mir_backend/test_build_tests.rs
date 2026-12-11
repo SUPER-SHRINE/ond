@@ -2,8 +2,9 @@
 use super::tests::{Fixture, execute};
 #[test]
 fn ordinary_startup_executes_suffix_functions_and_initializers() {
-    let fixture =
-        Fixture::new("package main\nfunc main(){*(4294934608 as u32 as *u32)=TestOne()}\n");
+    let fixture = Fixture::new(
+        "package main\nfunc main(){ unsafe { *(4294934608 as u32 as raw *u32)=TestOne() } }\n",
+    );
     std::fs::write(fixture.0.join("main_test.ond"), "package main\nvar Seed:u32=40\nfunc private()->u32{return Seed+2}\nfunc TestOne()->u32{return private()}\nfunc TestTwo(x:u32)->u32{return private()+x}\n").unwrap();
     let project = fixture.core();
     let metadata = crate::program::ProgramMetadata::from_mir(&project).unwrap();

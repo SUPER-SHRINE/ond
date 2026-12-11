@@ -106,6 +106,8 @@ fn visit(
     let dependencies = imports
         .get(path)
         .ok_or_else(|| vec![format!("unknown imported package: {path}")])?;
+    let mut dependencies: Vec<_> = dependencies.iter().collect();
+    dependencies.sort_unstable();
     for dep in dependencies {
         if dep == "." {
             return Err(vec!["importing root package is not allowed".into()]);

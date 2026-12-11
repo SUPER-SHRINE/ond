@@ -1,6 +1,8 @@
 //! ONDX version 1 standard executable wire format.
 use crate::object::SectionKind;
 
+const ABI_ID: u32 = 4;
+
 #[derive(Debug, Clone)]
 pub struct Executable {
     pub entry_address: u32,
@@ -32,8 +34,8 @@ impl Executable {
         if !(1..=4).contains(&self.sections.len()) {
             return Err("ONDX section count must be 1..4".into());
         }
-        if self.initial_sp == 0 || !self.initial_sp.is_multiple_of(8) {
-            return Err("ONDX initial SP must be nonzero and 8-byte aligned".into());
+        if self.initial_sp == 0 || !self.initial_sp.is_multiple_of(4) {
+            return Err("ONDX initial SP must be nonzero and word-aligned".into());
         }
         let table_end = 32 + 24 * self.sections.len() as u32;
         let mut image_size = table_end;
@@ -112,7 +114,7 @@ impl Executable {
                 .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
                 .ok_or_else(|| "truncated ONDX header/table".into())
         };
-        if bytes.get(..4) != Some(b"ONDX") || get(4)? != 1 || get(8)? != 1 || get(12)? != 2 {
+        if bytes.get(..4) != Some(b"ONDX") || get(4)? != 1 || get(8)? != 1 || get(12)? != ABI_ID {
             return Err("unsupported ONDX magic/version/target/abi".into());
         }
         let image_size = get(16)?;
@@ -188,7 +190,7 @@ impl Executable {
         for (index, value) in [
             1,
             1,
-            2,
+            ABI_ID,
             image_size,
             self.entry_address,
             self.initial_sp,

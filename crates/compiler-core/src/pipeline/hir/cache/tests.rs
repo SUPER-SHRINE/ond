@@ -109,11 +109,11 @@ fn test_entries_reuse_private_normal_declarations_and_preserve_main_requirement(
     let valid = project(&[
         (
             "main.ond",
-            "package main\nfunc main() {}\nconst private: u32 = 2\ntype box struct { value: u32 }\nfunc (value: box) read() -> u32 { return value.value }\nfunc normal[T](value: T) -> T { return value }\n",
+            "package main\nfunc main() {}\nconst private: u32 = 2\ntype box struct { value: u32 }\nfunc (value: box) read() -> u32 { return value.value }\nfunc normal(value: u32) -> u32 { return value }\n",
         ),
         (
             "test.ond",
-            "package main\nfunc TestOK() { value := box{value: private}; _ = normal[u32](value.read()) }\n",
+            "package main\nfunc TestOK() { value := box{value: private}; _ = normal(value.read()) }\n",
         ),
     ]);
     SemanticCache::default().validate(&valid).unwrap();
@@ -133,7 +133,7 @@ fn test_entries_reuse_private_normal_declarations_and_preserve_main_requirement(
 }
 
 #[test]
-fn dependency_constants_types_and_generic_bodies_invalidate_consumers() {
+fn dependency_constants_types_and_function_bodies_invalidate_consumers() {
     let mut files = [
         (
             "main.ond",
@@ -141,12 +141,12 @@ fn dependency_constants_types_and_generic_bodies_invalidate_consumers() {
         ),
         (
             "dep/api.ond",
-            "package dep\nconst Value = 1\ntype Number u32\nfunc Identity[T](value: T) -> T { return value }\n",
+            "package dep\nconst Value = 1\ntype Number u32\nfunc Identity(value: Number) -> Number { return value }\n",
         ),
         ("dep/test.ond", "package dep\nfunc TestDep() {}\n"),
         (
             "client/api.ond",
-            "package client\nimport \"dep\"\nfunc Use() { var value: dep.Number; _ = dep.Identity[dep.Number](value); _ = dep.Value }\n",
+            "package client\nimport \"dep\"\nfunc Use() { var value: dep.Number; _ = dep.Identity(value); _ = dep.Value }\n",
         ),
         (
             "client/test.ond",
@@ -159,9 +159,9 @@ fn dependency_constants_types_and_generic_bodies_invalidate_consumers() {
     cache.validate(&project(&files)).unwrap();
     assert_eq!(changed(&cache), [".", "client", "dep"]);
     for dependency in [
-        "package dep\nconst Value = 2\ntype Number u32\nfunc Identity[T](value: T) -> T { return value }\n",
-        "package dep\nconst Value = 2\ntype Number u16\nfunc Identity[T](value: T) -> T { return value }\n",
-        "package dep\nconst Value = 2\ntype Number u16\nfunc Identity[T](value: T) -> T { result := value; return result }\n",
+        "package dep\nconst Value = 2\ntype Number u32\nfunc Identity(value: Number) -> Number { return value }\n",
+        "package dep\nconst Value = 2\ntype Number u16\nfunc Identity(value: Number) -> Number { return value }\n",
+        "package dep\nconst Value = 2\ntype Number u16\nfunc Identity(value: Number) -> Number { result := value; return result }\n",
     ] {
         files[1].1 = dependency;
         cache.validate(&project(&files)).unwrap();
@@ -185,16 +185,16 @@ fn failed_results_resolve_against_new_package_declarations() {
 }
 
 #[test]
-fn generic_definitions_share_package_scope_across_source_filenames() {
+fn function_definitions_share_package_scope_across_source_filenames() {
     for normal in [
-        "package main\nfunc main() {}\nfunc Normal[T](value: T) { testHelper() }\n",
-        "package main\nfunc main() {}\nfunc Normal[T](value: T) { var x: TestType; _ = x }\n",
+        "package main\nfunc main() {}\nfunc Normal(_: u32) { testHelper() }\n",
+        "package main\nfunc main() {}\nfunc Normal(_: u32) { var x: TestType; _ = x; testHelper() }\n",
     ] {
         let loaded = project(&[
             ("main.ond", normal),
             (
                 "test.ond",
-                "package main\ntype TestType u32\nfunc testHelper() {}\nfunc TestCall() { Normal[u32](1) }\n",
+                "package main\ntype TestType u32\nfunc testHelper() {}\nfunc TestCall() { Normal(1) }\n",
             ),
         ]);
         SemanticCache::default().validate(&loaded).unwrap();
@@ -204,16 +204,10 @@ fn generic_definitions_share_package_scope_across_source_filenames() {
 
 #[test]
 fn diagnostic_labels_rebind_after_file_ids_change_and_clear_on_recovery() {
-    let invalid = "package main\nfunc Invalid[T](value: T) -> T { return value + value }\nfunc main() { _ = Invalid[bool](true) }\n";
+    let invalid = "package main\nfunc main() {}\nfunc main() {}\n";
     let mut cache = SemanticCache::default();
     let first = project(&[("main.ond", invalid)]);
-    let error = cache.validate(&first).unwrap_err();
-    assert!(
-        error
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| !diagnostic.related.is_empty())
-    );
+    cache.validate(&first).unwrap_err();
     let shifted = project(&[
         ("a/api.ond", "package a\nfunc Unrelated() {}\n"),
         ("main.ond", invalid),
@@ -239,11 +233,11 @@ fn diagnostic_labels_rebind_after_file_ids_change_and_clear_on_recovery() {
 }
 
 #[test]
-fn all_source_filenames_export_public_types_constants_methods_and_generics() {
+fn all_source_filenames_export_public_types_constants_methods_and_functions() {
     for body in [
         "_ = dep.TestValue",
         "var value: dep.TestType; _ = value",
-        "dep.OnlyGeneric[u32](1)",
+        "dep.OnlyFunction(1)",
         "value := dep.Value{}; value.OnlyMethod()",
     ] {
         let main = format!("package main\nimport \"dep\"\nfunc TestLeak() {{ {body} }}\n");
@@ -253,7 +247,7 @@ fn all_source_filenames_export_public_types_constants_methods_and_generics() {
             ("dep/api.ond", "package dep\ntype Value struct {}\n"),
             (
                 "dep/test.ond",
-                "package dep\nconst TestValue = 1\ntype TestType u32\nfunc OnlyGeneric[T](x: T) {}\nfunc (x: Value) OnlyMethod() {}\n",
+                "package dep\nconst TestValue = 1\ntype TestType u32\nfunc OnlyFunction(_: u32) {}\nfunc (x: Value) OnlyMethod() {}\n",
             ),
         ]);
         SemanticCache::default().validate(&loaded).unwrap();
@@ -269,7 +263,12 @@ fn import_alias_conflicts_include_unselected_visible_declarations() {
         "type dep u32",
         "func dep() {}",
     ] {
-        let normal = format!("package main\nfunc main() {{}}\n{declaration}\n");
+        let use_binding = if declaration.starts_with("type ") {
+            "var _: dep"
+        } else {
+            "_ = dep"
+        };
+        let normal = format!("package main\nfunc main() {{ {use_binding} }}\n{declaration}\n");
         let mut files = [
             ("main.ond", normal.as_str()),
             ("test.ond", "package main\nfunc TestOK() {}\n"),

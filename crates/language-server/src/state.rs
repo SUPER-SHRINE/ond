@@ -7,6 +7,8 @@ use compiler::ir::ast;
 use compiler::source::{SourceDb, Span};
 use serde_json::Value;
 
+type LocalPlacementMap = BTreeMap<(PathBuf, usize), ond_cli::LocalPlacement>;
+
 use crate::completion::{
     CompletionScope, append_builtin_function_completion_items,
     append_builtin_type_completion_items, append_import_completion_items,
@@ -20,7 +22,7 @@ use crate::completion::{
     resolve_completion_struct_fields, resolve_project_completion_methods,
     resolve_project_completion_struct_fields, struct_field_completion_items,
 };
-use crate::hover::{hover_for_file, hover_for_project};
+use crate::hover::{hover_for_file, hover_for_project_with_placements};
 use crate::navigation::{definition_for_file, definition_for_project};
 use crate::protocol::{
     TextDocumentContentChangeEvent, cursor_is_in_comment, lsp_offset, publish_diagnostics,
@@ -42,6 +44,7 @@ pub struct ServerState {
     published_project_uris: BTreeMap<PathBuf, BTreeSet<String>>,
     symbol_indexes: BTreeMap<PathBuf, ProjectSymbolIndex>,
     semantic_caches: BTreeMap<PathBuf, compiler::SemanticCache>,
+    placement_caches: BTreeMap<PathBuf, (u64, LocalPlacementMap)>,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +81,36 @@ impl ServerState {
         self.validate_uri(uri, writer)
     }
 
+    pub fn format_document(&self, uri: &str) -> Result<Value, String> {
+        let path = normalize_path(path_from_uri(uri)?);
+        let Some(document) = self.documents.get(&path) else {
+            return Ok(Value::Null);
+        };
+        let source = &document.text;
+        let Ok(formatted) = compiler::ond::format_source(compiler::source::FileId(0), source)
+        else {
+            return Ok(Value::Null);
+        };
+        if *source == formatted {
+            return Ok(serde_json::json!([]));
+        }
+        let mut line = 0;
+        let mut start = 0;
+        for (offset, end) in source.match_indices(['\r', '\n']) {
+            if end == "\r" || offset == 0 || source.as_bytes()[offset - 1] != b'\r' {
+                line += 1;
+            }
+            start = offset + 1;
+        }
+        Ok(serde_json::json!([{
+            "range": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": line, "character": source[start..].encode_utf16().count()},
+            },
+            "newText": formatted,
+        }]))
+    }
+
     pub fn validate_uri(&mut self, uri: &str, writer: &mut impl Write) -> Result<(), String> {
         let path = normalize_path(path_from_uri(uri)?);
         if let Some(project_root) = find_project_root(&path) {
@@ -107,19 +140,43 @@ impl ServerState {
         self.refresh_symbol_index(root, project.clone());
         let mut diagnostics_by_path = BTreeMap::<PathBuf, Vec<Value>>::new();
 
-        let cache = self
-            .semantic_caches
-            .entry(normalize_path(root.to_path_buf()))
-            .or_default();
-        let validation_error = match catch_unwind(AssertUnwindSafe(|| cache.validate(&project))) {
-            Ok(result) => result.err(),
-            Err(_) => Some(compiler::FrontendError::new(vec![
-                compiler::Diagnostic::error(
-                    Span::synthetic(),
-                    "compiler panicked while validating the document",
-                ),
-            ])),
+        let root_key = normalize_path(root.to_path_buf());
+        let (validation_error, placements) = {
+            let cache = self.semantic_caches.entry(root_key.clone()).or_default();
+            let validation_error = match catch_unwind(AssertUnwindSafe(|| cache.validate(&project)))
+            {
+                Ok(result) => result.err(),
+                Err(_) => Some(compiler::FrontendError::new(vec![
+                    compiler::Diagnostic::error(
+                        Span::synthetic(),
+                        "compiler panicked while validating the document",
+                    ),
+                ])),
+            };
+            let placements = validation_error
+                .is_none()
+                .then(|| {
+                    let revision = cache.revision();
+                    if self
+                        .placement_caches
+                        .get(&root_key)
+                        .is_some_and(|(cached_revision, _)| *cached_revision == revision)
+                    {
+                        None
+                    } else {
+                        Some((revision, ond_cli::local_placements(cache)))
+                    }
+                })
+                .flatten();
+            (validation_error, placements)
         };
+        if let Some((revision, placements)) = placements {
+            self.placement_caches
+                .insert(root_key.clone(), (revision, placements));
+        }
+        if validation_error.is_some() {
+            self.placement_caches.remove(&root_key);
+        }
         if let Some(error) = validation_error {
             for diagnostic in error.diagnostics() {
                 let path = if diagnostic.primary.span.is_synthetic() {
@@ -138,7 +195,7 @@ impl ServerState {
             }
         }
 
-        let root = normalize_path(root.to_path_buf());
+        let root = root_key;
         let current_uris = self.project_source_uris(&root, &project)?;
         let mut uris = current_uris.clone();
         if let Some(previous_uris) = self.published_project_uris.get(&root) {
@@ -885,17 +942,59 @@ impl ServerState {
         }
         let project = &index.loaded;
         let ast = &index.ast;
+        let root = normalize_path(root.to_path_buf());
+        let cursor_selected = project
+            .sources
+            .files()
+            .iter()
+            .enumerate()
+            .find(|(_, source)| same_path(source.path(), path))
+            .and_then(|(index, source)| {
+                lsp_offset(
+                    source.text(),
+                    &crate::protocol::Position { line, character },
+                )
+                .ok()
+                .map(|offset| {
+                    project
+                        .sources
+                        .roles(compiler::source::FileId(index))
+                        .is_none_or(|roles| roles.selected(offset))
+                })
+            })
+            .unwrap_or(false);
+        let current = self
+            .semantic_caches
+            .get(&root)
+            .is_some_and(|cache| cache.matches_project(project, ast))
+            && cursor_selected
+            && !index.has_failed_files();
+        let empty_placements = LocalPlacementMap::new();
+        let placements = if current {
+            self.placement_caches
+                .get(&root)
+                .filter(|(revision, _)| {
+                    self.semantic_caches
+                        .get(&root)
+                        .is_some_and(|cache| cache.revision() == *revision)
+                })
+                .map(|(_, placements)| placements)
+                .unwrap_or(&empty_placements)
+        } else {
+            &empty_placements
+        };
 
         for package in &ast.packages {
             for file in &package.files {
                 let source = project.sources.file(file.file_id);
                 if same_path(source.path(), path) {
-                    return Ok(hover_for_project(
+                    return Ok(hover_for_project_with_placements(
                         ast,
                         package,
                         file,
                         &project.sources,
                         &crate::protocol::Position { line, character },
+                        Some(placements),
                     )
                     .unwrap_or(Value::Null));
                 }
@@ -1682,7 +1781,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype Pair struct { Left: u32; Right: u16; left: u32; right: u16 }\nfunc explicit(value: Pair) { value.Left = 1 }\nfunc pointer(value: *Pair) { value.Right = 1 }\nfunc inferred() { value := Pair{}; value.Left = 1 }\nfunc allocated() { value := new(Pair); value.Right = 1 }\n";
+        let source = "package main\ntype Pair struct { Left: u32; Right: u16; left: u32; right: u16 }\nfunc explicit(value: Pair) { value.Left = 1 }\nfunc pointer(value: *Pair) { value.Right = 1 }\nfunc inferred() { value := Pair{}; value.Left = 1 }\nfunc allocated() { value := &Pair{}; value.Right = 1 }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -1759,7 +1858,7 @@ mod tests {
                 ("s.", true, true, true),
                 ("ptr.", true, true, true),
                 ("pp.", false, true, false),
-                ("make().", true, false, true),
+                ("create().", true, false, true),
             ] {
                 let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
                     "ond-lsp-address-of-members-{}-{}-{project_mode}",
@@ -1771,7 +1870,7 @@ mod tests {
                     std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
                 }
                 let source = format!(
-                    "package main\ntype S struct {{ A: u32 }}\nfunc (s: *S) PointerMethod() {{}}\nfunc (s: S) ValueMethod() {{}}\nfunc make() -> S {{ return S{{}} }}\nfunc main() {{\n    var s = S{{ A: 14 }}\n    ptr := &s\n    pp := &ptr\n    {selector}\n}}\n"
+                    "package main\ntype S struct {{ A: u32 }}\nfunc (s: *S) PointerMethod() {{}}\nfunc (s: S) ValueMethod() {{}}\nfunc create() -> S {{ return S{{}} }}\nfunc main() {{\n    var s = S{{ A: 14 }}\n    ptr := &s\n    pp := &ptr\n    {selector}\n}}\n"
                 );
                 let path = root.join("main.ond");
                 std::fs::write(&path, &source).unwrap();
@@ -1821,7 +1920,7 @@ mod tests {
             if project_mode {
                 std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
             }
-            let source = "package main\ntype Child struct {}\ntype S struct { child: Child }\ntype P *S\ntype R struct { A: u32 }\nfunc (s: S) Value() -> R { return R{} }\nfunc (s: *S) Pointer() {}\nfunc (p: *P) Address() {}\nfunc (child: *Child) Run() {}\nfunc make() -> P { return nil }\nfunc main() { var p: P; p. }\n";
+            let source = "package main\ntype Child struct {}\ntype S struct { child: Child }\ntype P *S\ntype R struct { A: u32 }\nfunc (s: S) Value() -> R { return R{} }\nfunc (s: *S) Pointer() {}\nfunc (p: *P) Address() {}\nfunc (child: *Child) Run() {}\nfunc create() -> P { return nil }\nfunc main() { var p: P; p. }\n";
             let path = root.join("main.ond");
             std::fs::write(&path, source).unwrap();
             let uri = uri_from_path(&path).unwrap();
@@ -1871,7 +1970,7 @@ mod tests {
                 );
             }
 
-            let source = source.replace("p. }", "make().child. }");
+            let source = source.replace("p. }", "create().child. }");
             state
                 .change_document(
                     uri.clone(),
@@ -1896,9 +1995,9 @@ mod tests {
     }
 
     #[test]
-    fn imported_generic_named_pointer_keeps_type_argument_package() {
+    fn imported_named_pointer_keeps_its_declaring_package() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-imported-generic-pointer-{}-{}",
+            "ond-lsp-imported-pointer-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
@@ -1906,11 +2005,11 @@ mod tests {
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         std::fs::write(
             root.join("runtime/api.ond"),
-            "package runtime\ntype P[T] *T\ntype S struct {}\nfunc (s: S) Foreign() {}\ntype Cell[T] struct { value: T }\ntype CellPointer[T] *Cell[T]\nfunc (cell: Cell[T]) Get() -> T { return cell.value }\n",
+            "package runtime\ntype P *S\ntype S struct { A: u32 }\nfunc (s: S) Foreign() {}\ntype Cell struct { value: S }\ntype CellPointer *Cell\nfunc (cell: Cell) Get() -> S { return cell.value }\n",
         )
         .unwrap();
         let path = root.join("main.ond");
-        let source = "package main\nimport \"members/runtime\"\ntype S struct {}\nfunc (s: S) Value() {}\nfunc main() { var p: runtime.P[S]; p. }\n";
+        let source = "package main\nimport \"members/runtime\"\ntype S struct { A: u32 }\nfunc (s: S) Value() {}\nfunc main() { var p: runtime.P; p. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -1923,15 +2022,15 @@ mod tests {
         let character = line.rfind('.').unwrap() as u32 + 1;
         let completions = state.completions(&uri, 4, character).unwrap();
         assert!(
-            completions.iter().any(|item| item["label"] == "Value"),
+            completions.iter().any(|item| item["label"] == "Foreign"),
             "{completions:?}"
         );
         assert!(
-            completions.iter().all(|item| item["label"] != "Foreign"),
+            completions.iter().all(|item| item["label"] != "Value"),
             "{completions:?}"
         );
 
-        let source = "package main\nimport \"members/runtime\"\ntype S struct { A: u32 }\nfunc main() { var p: runtime.CellPointer[S]; p.Get(). }\n";
+        let source = "package main\nimport \"members/runtime\"\ntype S struct { A: u32 }\nfunc main() { var p: runtime.CellPointer; p.Get(). }\n";
         state
             .change_document(
                 uri.clone(),
@@ -2117,16 +2216,16 @@ mod tests {
     }
 
     #[test]
-    fn generic_struct_completion_uses_applied_type_arguments() {
+    fn struct_completion_displays_method_and_field_types() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-struct-members-{}-{}",
+            "ond-lsp-concrete-struct-members-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"methods\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List[T] struct { item:T }\nfunc (value: List[T]) Get(index: u32) -> T { var result:T; return result }\nfunc (value: List[T]) Set(index: u32, item:T) {}\nfunc use(values: List[u16]) { values. }\n";
+        let source = "package main\ntype List struct { item:u16 }\nfunc (value: List) Get(index: u32) -> u16 { var result:u16; return result }\nfunc (value: List) Set(index: u32, item:u16) {}\nfunc use(values: List) { values. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2145,22 +2244,22 @@ mod tests {
             vec!["item", "Get", "Set"]
         );
         assert_eq!(completions[0]["detail"], "item: u16");
-        assert_eq!(completions[1]["detail"], "Get(index: u32) -> T");
-        assert_eq!(completions[2]["detail"], "Set(index: u32, item: T)");
+        assert_eq!(completions[1]["detail"], "Get(index: u32) -> u16");
+        assert_eq!(completions[2]["detail"], "Set(index: u32, item: u16)");
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn member_completion_includes_private_generic_fields_and_methods_in_same_package() {
+    fn member_completion_includes_private_fields_and_methods_in_same_package() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-private-generic-members-{}-{}",
+            "ond-lsp-private-concrete-members-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype Inner struct { hidden: u32 }\ntype Box[T] struct { Value: T; value: T }\nfunc (box: *Box[T]) Read() -> T { return box.value }\nfunc (box: *Box[T]) read() -> T { return box.value }\nfunc use(box: *Box[Inner]) { _ = box.Read(); _ = box.value.hidden }\n";
+        let valid = "package main\ntype Inner struct { hidden: u32 }\ntype Box struct { Value: Inner; value: Inner }\nfunc (box: *Box) Read() -> Inner { return box.value }\nfunc (box: *Box) read() -> Inner { return box.value }\nfunc use(box: *Box) { _ = box.Read(); _ = box.value.hidden }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2217,16 +2316,16 @@ mod tests {
     }
 
     #[test]
-    fn member_completion_infers_explicit_generic_function_result() {
+    fn member_completion_infers_function_result() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-call-result-{}-{}",
+            "ond-lsp-concrete-call-result-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype List[T] struct { length: u32; first: T }\nfunc (list: *List[T]) push(value: T) {}\nfunc NewList[T](length: u32, capacity: u32) -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[u32](1, 1); _ = l.length }\n";
+        let valid = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return &List{} }\nfunc f() { l := NewList(1, 1); _ = l.length }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2259,15 +2358,15 @@ mod tests {
     }
 
     #[test]
-    fn single_file_member_completion_infers_explicit_generic_function_result() {
+    fn single_file_member_completion_infers_function_result() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-single-file-generic-call-result-{}-{}",
+            "ond-lsp-single-file-concrete-call-result-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List[T] struct { length: u32; first: T }\nfunc (list: *List[T]) push(value: T) {}\nfunc NewList[T](length: u32, capacity: u32) -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[u32](1, 1); l. }\n";
+        let source = "package main\ntype List struct { length: u32; first: u32 }\nfunc (list: *List) push(value: u32) {}\nfunc NewList(length: u32, capacity: u32) -> *List { return &List{} }\nfunc f() { l := NewList(1, 1); l. }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2412,7 +2511,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"operators\"\n").unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\ntype Box[T] struct { Value: T; value: T }\nfunc (box: Box[T]) Read() -> T { return box.value }\noperator (left: Box[T]) + (right: Box[T]) -> Box[T] { return left }\n";
+        let valid = "package main\ntype Box struct { Value: u32; value: u32 }\nfunc (box: Box) Read() -> u32 { return box.value }\noperator (left: Box) + (right: Box) -> Box { return left }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2481,16 +2580,16 @@ mod tests {
     }
 
     #[test]
-    fn member_completion_chains_from_generic_function_results() {
+    fn member_completion_chains_from_function_results() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-result-chain-{}-{}",
+            "ond-lsp-concrete-result-chain-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"chains\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype Box[T] struct { Value: T; value: T }\nfunc (box: Box[T]) Read() -> T { return box.value }\nfunc NewBox[T]() -> Box[T] { return Box[T]{} }\nfunc f() { NewBox[u32](). }\n";
+        let source = "package main\ntype Box struct { Value: u32; value: u32 }\nfunc (box: Box) Read() -> u32 { return box.value }\nfunc NewBox() -> Box { return Box{} }\nfunc f() { NewBox(). }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2511,16 +2610,16 @@ mod tests {
     }
 
     #[test]
-    fn member_completion_chains_from_implicitly_dereferenced_generic_method_results() {
+    fn member_completion_chains_from_implicitly_dereferenced_method_results() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
-            "ond-lsp-generic-method-result-chain-{}-{}",
+            "ond-lsp-concrete-method-result-chain-{}-{}",
             std::process::id(),
             next_temp_root_id()
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"chains\"\n").unwrap();
         let path = root.join("main.ond");
-        let source = "package main\ntype List[T] struct {}\nfunc (list: List[T]) Pop() -> T { trap \"empty\" }\ntype Num u32\nfunc (value: Num) toStr() -> *u8 { return nil }\nfunc NewList[T]() -> *List[T] { return new(List[T]) }\nfunc f() { l := NewList[Num](); l.Pop(). }\n";
+        let source = "package main\ntype List struct {}\nfunc (list: List) Pop() -> Num { trap \"empty\" }\ntype Num u32\nfunc (value: Num) toStr() -> *u8 { return nil }\nfunc NewList() -> *List { return &List{} }\nfunc f() { l := NewList(); l.Pop(). }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2595,6 +2694,206 @@ mod tests {
     }
 
     #[test]
+    fn completion_recovers_local_and_member_expressions_in_if_regions() {
+        let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
+            "ond-lsp-if-completion-{}-{}",
+            std::process::id(),
+            next_temp_root_id()
+        ))));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname=\"ifcompletion\"\n").unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(
+            root.join("other/other.ond"),
+            "package other\ntype Pair struct { Value: u32 }\nfunc (pair: Pair) Read() -> u32 { return pair.Value }\n",
+        )
+        .unwrap();
+        let path = root.join("main.ond");
+        let uri = uri_from_path(&path).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+
+        for (region, body, expected, cursor, after, member) in [
+            (
+                "condition local",
+                "if enabled &&  {}",
+                "enabled",
+                "{}",
+                false,
+                false,
+            ),
+            (
+                "condition member",
+                "if pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition after initializer",
+                "if tmp := true; pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition after multiline initializer",
+                "if tmp := true;\n pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "else if condition",
+                "if enabled {} else if pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "tab after if",
+                "if\tpair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition member without brace",
+                "if pair.",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "condition member continuation",
+                "if pair.\n Value {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "then member",
+                "if enabled { pair.\n }",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "standalone block after member",
+                "_ = pair.\n {}",
+                "Value",
+                "pair.",
+                true,
+                true,
+            ),
+            (
+                "call result with brace text",
+                "get(\"} if label\").",
+                "Value",
+                "get(\"} if label\").",
+                true,
+                true,
+            ),
+            (
+                "then local prefix",
+                "if enabled {\n  pa\n}",
+                "pair",
+                "pa",
+                true,
+                false,
+            ),
+            (
+                "else local prefix",
+                "if enabled {} else {\n  pa\n}",
+                "pair",
+                "pa",
+                true,
+                false,
+            ),
+        ] {
+            let source = format!(
+                "package main\nimport \"ifcompletion/other\"\nfunc get(label: string) -> other.Pair {{ trap \"missing\" }}\nfunc demo(enabled: bool, pair: other.Pair) {{ {body} }}\n"
+            );
+            std::fs::write(&path, &source).unwrap();
+            if state.documents.contains_key(&path) {
+                state
+                    .change_document(
+                        uri.clone(),
+                        vec![TextDocumentContentChangeEvent {
+                            text: source.clone(),
+                            range: None,
+                        }],
+                        &mut output,
+                    )
+                    .unwrap();
+            } else {
+                state
+                    .open_document(uri.clone(), source.clone(), &mut output)
+                    .unwrap();
+            }
+            let body_start = source.rfind(body).unwrap();
+            let cursor_offset =
+                body_start + body.find(cursor).unwrap() + if after { cursor.len() } else { 0 };
+            let prefix = &source[..cursor_offset];
+            let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+            let character = prefix.rsplit('\n').next().unwrap().encode_utf16().count() as u32;
+            let items = state.completions(&uri, line, character).unwrap();
+            let labels: Vec<_> = items
+                .iter()
+                .filter_map(|item| item["label"].as_str())
+                .collect();
+            assert!(
+                labels.contains(&expected),
+                "{region}: missing {expected}: {labels:?}"
+            );
+            if member {
+                assert!(
+                    labels.contains(&"Read"),
+                    "{region}: missing Read: {labels:?}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn lsp_diagnostics_match_compiler_for_imported_underlying_type_casts() {
+        let root = test_project_root("imported-underlying-cast");
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname=\"castproject\"\n").unwrap();
+        std::fs::write(
+            root.join("other/other.ond"),
+            "package other\ntype Struct struct { Value: u32 }\n",
+        )
+        .unwrap();
+        let source = "package main\nimport \"castproject/other\"\ntype StructA other.Struct\nfunc observe() -> u32 { var value: StructA; var converted = value as other.Struct; return converted.Value }\nfunc main() { _ = observe }\n";
+        let path = root.join("main.ond");
+        std::fs::write(&path, source).unwrap();
+        compiler::compile_project(&root).expect("compiler accepts imported underlying type cast");
+
+        let uri = uri_from_path(&path).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_string(), &mut output)
+            .unwrap();
+        assert_eq!(
+            published_diagnostics(&output, &uri).last(),
+            Some(&serde_json::json!([])),
+            "LSP diagnostics should match the successful compiler result"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn member_completion_resolves_external_struct_types_and_results() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
             "ond-lsp-external-struct-members-{}-{}",
@@ -2605,11 +2904,11 @@ mod tests {
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         std::fs::write(
             root.join("shared/lib.ond"),
-            "package shared\ntype Inner struct { Visible: u16; hidden: u16 }\ntype Pair struct { Left: u32; Child: Inner; hidden: u32 }\ntype Box[T] struct { Visible: T; hidden: T }\nfunc NewPair() -> Pair { return Pair{} }\n",
+            "package shared\ntype Inner struct { Visible: u16; hidden: u16 }\ntype Pair struct { Left: u32; Child: Inner; hidden: u32 }\ntype Box struct { Visible: u32; hidden: u32 }\nfunc NewPair() -> Pair { return Pair{} }\n",
         )
         .unwrap();
         let path = root.join("main.ond");
-        let source = "package main\nimport \"members/shared\"\nfunc explicit(value: shared.Pair) { value.Left = 1 }\nfunc composite() { value := shared.Pair{}; value.Left = 1 }\nfunc allocated() { value := new(shared.Pair); value.Left = 1 }\nfunc factory() { value := shared.NewPair(); value.Left = 1 }\nfunc nested(value: shared.Pair) { value.Child.Visible = 1 }\nfunc generic(value: shared.Box[u32]) { value.Visible = 1 }\n";
+        let source = "package main\nimport \"members/shared\"\nfunc explicit(value: shared.Pair) { value.Left = 1 }\nfunc composite() { value := shared.Pair{}; value.Left = 1 }\nfunc allocated() { value := &shared.Pair{}; value.Left = 1 }\nfunc factory() { value := shared.NewPair(); value.Left = 1 }\nfunc nested(value: shared.Pair) { value.Child.Visible = 1 }\nfunc boxValue(value: shared.Box) { value.Visible = 1 }\n";
         std::fs::write(&path, source).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2642,8 +2941,8 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(labels, vec!["Visible"], "{completions:?}");
 
-        let generic = source.lines().nth(7).unwrap();
-        let character = generic.rfind('.').unwrap() as u32 + 1;
+        let box_value = source.lines().nth(7).unwrap();
+        let character = box_value.rfind('.').unwrap() as u32 + 1;
         let completions = state.completions(&uri, 7, character).unwrap();
         let labels = completions
             .iter()
@@ -2664,11 +2963,11 @@ mod tests {
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"members\"\n").unwrap();
         std::fs::write(
             root.join("shared/lib.ond"),
-            "package shared\ntype Item struct { Visible: u32; hidden: u32 }\nfunc (item: Item) Read() -> u32 { return item.Visible }\nfunc (item: Item) read() -> u32 { return item.hidden }\ntype Box[T] struct { Value: T; hidden: T }\nfunc (box: *Box[T]) Get() -> T { return box.Value }\nfunc (box: *Box[T]) get() -> T { return box.hidden }\n",
+            "package shared\ntype Item struct { Visible: u32; hidden: u32 }\nfunc (item: Item) Read() -> u32 { return item.Visible }\nfunc (item: Item) read() -> u32 { return item.hidden }\ntype Box struct { Value: u32; hidden: u32 }\nfunc (box: *Box) Get() -> u32 { return box.Value }\nfunc (box: *Box) get() -> u32 { return box.hidden }\n",
         )
         .unwrap();
         let path = root.join("main.ond");
-        let valid = "package main\nimport \"members/shared\"\nfunc plain(value: shared.Item) { _ = value.Read() }\nfunc generic(value: *shared.Box[u16]) { _ = value.Get() }\n";
+        let valid = "package main\nimport \"members/shared\"\nfunc plain(value: shared.Item) { _ = value.Read() }\nfunc boxValue(value: *shared.Box) { _ = value.Get() }\n";
         std::fs::write(&path, valid).unwrap();
         let uri = uri_from_path(&path).unwrap();
         let mut state = ServerState::default();
@@ -2944,7 +3243,7 @@ mod tests {
         std::fs::write(&path, baseline).unwrap();
         std::fs::write(
             root.join("collection/span/api.ond"),
-            "package span\ntype Span[T] struct { value: T }\nfunc Init[T](value: T) -> Span[T] { return Span[T]{value: value} }\nfunc New[T](value: T) -> *Span[T] { return nil }\nfunc hidden() {}\n",
+            "package span\ntype Span struct { value: u32 }\nfunc Init(value: u32) -> Span { return Span{value: value} }\nfunc New(value: u32) -> *Span { return nil }\nfunc hidden() {}\n",
         )
         .unwrap();
         std::fs::write(
@@ -3306,7 +3605,7 @@ mod tests {
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"lsp\"\n").unwrap();
-        let source = "package main\nfunc main() { var buffer:[536870912]u32 }\n";
+        let source = "package main\nfunc main() { var buffer:[536870912]u32; _ = &buffer }\n";
         let path = root.join("main.ond");
         std::fs::write(&path, source).unwrap();
         let mut state = ServerState::default();
@@ -3395,7 +3694,7 @@ mod tests {
     fn library_root_source_uses_manifest_namespace_with_open_buffer_features() {
         let root = test_project_root("library-root");
         std::fs::write(root.join("ond.toml"), "[project]\nname = \"console_v1\"\n").unwrap();
-        let source = "package console_v1\nfunc Value() -> i32 { return 1; }\nfunc use() { var value: bool = Value(); }\n";
+        let source = "package console_v1\nfunc Value() -> i32 { return 1; }\nfunc Use() { var value: bool = Value(); _ = value; }\n";
         std::fs::write(
             root.join("main.ond"),
             "package console_v1\nfunc Base() {}\n",
@@ -3999,6 +4298,7 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
         shortBinary := narrow + 1
         _ = shortBinary
     }
+
     _ = shortBinary
     {
         narrow, shortSibling := 0 as u8, narrow + 1
@@ -4047,7 +4347,7 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
         _ = outer
     }
 }
-func main() {}
+func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
 ";
         std::fs::write(&path, source).unwrap();
 
@@ -4143,6 +4443,81 @@ func main() {}
     }
 
     #[test]
+    fn project_local_hover_uses_cached_placement_and_invalidates_dependency_edits() {
+        let base = test_project_root("escape-placement-hover");
+        let root = base.join("project");
+        let dependency = root.join("lib/lib.ond");
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname=\"game\"\n").unwrap();
+        let source = "package main\nimport \"game/lib\"\ntype Box struct { value: i32 }\nfunc values(box: Box) {\n    stack := 1\n    _ = stack\n    heap := 2\n    _ = lib.Retain(&heap)\n    _ = heap\n    shadow := 3\n    {\n        shadow := 4\n        _ = lib.Retain(&shadow)\n        _ = shadow\n    }\n    _ = shadow\n    value := 7\n    _ = value\n    _ = box.value\n}\nfunc parameter(argument: i32) { _ = argument }\nfunc main() { _ = values; _ = parameter }\n";
+        std::fs::write(root.join("main.ond"), source).unwrap();
+        std::fs::write(
+            &dependency,
+            "package lib\nfunc Retain(value: *i32) -> *i32 { return value }\n",
+        )
+        .unwrap();
+        let uri = uri_from_path(&root.join("main.ond")).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_string(), &mut output)
+            .unwrap();
+        let hover_for = |state: &mut ServerState, needle: &str, occurrence: usize| {
+            let (offset, _) = source.match_indices(needle).nth(occurrence).unwrap();
+            let before = &source[..offset];
+            let line = before.bytes().filter(|byte| *byte == b'\n').count() as u32;
+            let character = before.rsplit('\n').next().unwrap().len() as u32;
+            state.hover(&uri, line, character).unwrap()["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let stack_hover = hover_for(&mut state, "stack", 0);
+        assert!(
+            stack_hover.contains("エスケープ解析: stack"),
+            "{stack_hover}"
+        );
+        assert!(hover_for(&mut state, "stack", 1).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "heap", 1).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 0).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "shadow", 1).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 2).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 3).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 4).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "argument", 0).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "argument", 1).contains("エスケープ解析: stack"));
+        let field_offset = source.find(".value").unwrap() + 1;
+        let before_field = &source[..field_offset];
+        let field_line = before_field.bytes().filter(|byte| *byte == b'\n').count() as u32;
+        let field_column = before_field.rsplit('\n').next().unwrap().len() as u32;
+        let field_hover = state.hover(&uri, field_line, field_column).unwrap()["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(field_hover.contains("value: i32"));
+        assert!(!field_hover.contains("エスケープ解析:"), "{field_hover}");
+
+        std::fs::write(
+            &dependency,
+            "package lib\nfunc Retain(value: *i32) -> *i32 { return \n",
+        )
+        .unwrap();
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: ー"));
+        assert!(hover_for(&mut state, "heap", 0).contains("heap: i32"));
+        state.validate_uri(&uri, &mut output).unwrap();
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: ー"));
+        std::fs::write(
+            &dependency,
+            "package lib\nfunc Retain(value: *i32) -> *i32 { _ = value; return nil }\n",
+        )
+        .unwrap();
+        state.validate_uri(&uri, &mut output).unwrap();
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: stack"));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn member_completion_respects_short_declaration_reuse_and_shadowing() {
         let root = test_project_root("completion-short-binding");
         let path = root.join("main.ond");
@@ -4150,18 +4525,18 @@ func main() {}
         let source = "package main
 type Alpha struct { AlphaField: u8 }
 type Beta struct { BetaField: u8 }
-func make() -> Alpha { return Alpha{} }
+func create() -> Alpha { return Alpha{} }
 func other() -> Beta { return Beta{} }
 func callbackPair() -> (u8, func() -> Beta) { return 0, other }
 func structPair() -> (u8, Beta) { return 0, Beta{} }
 func demo(reused: Beta) {
-    _, make := callbackPair()
-    _ = make().BetaField
+    _, create := callbackPair()
+    _ = create().BetaField
     fresh, reused := structPair()
     _ = fresh
     _ = reused.BetaField
 }
-func main() {}
+func main() { _ = create; _ = demo }
 ";
         std::fs::write(root.join("ond.toml"), "[project]\nname = \"app\"\n").unwrap();
         std::fs::write(&path, source).unwrap();
@@ -4185,7 +4560,7 @@ func main() {}
                 .completions(&uri, line as u32, (text.find('.').unwrap() + 1) as u32)
                 .unwrap()
         };
-        let shadowed = completions_at(&mut state, "make().BetaField");
+        let shadowed = completions_at(&mut state, "create().BetaField");
         let reused = completions_at(&mut state, "reused.BetaField");
         std::fs::remove_dir_all(root).unwrap();
         assert!(
@@ -4210,6 +4585,7 @@ func local(numbers: numbers.P) {
     var _: u16 = localMethodCall
 }
 func main() {
+    _ = local
     importedVar := numbers.Base + 1
     importedConst := numbers.Offset + 1
     importedFieldCall := numbers.Global.Call() + 1

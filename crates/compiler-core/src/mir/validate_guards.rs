@@ -101,10 +101,21 @@ pub(super) fn validate(
                 let mut current = match &place.base {
                     PlaceBase::Local(id) => f.locals.get(id.0 as usize).map(|l| l.ty),
                     PlaceBase::Static { ty, .. } => Some(*ty),
+                    PlaceBase::SliceElement { slice, index } => {
+                        valid &= guarded(
+                            &|c| matches!(c, Check::SliceBounds { slice: s, index: i } if s == slice && i == index),
+                        );
+                        f.values.get(slice.0 as usize).and_then(|v| {
+                            match types.underlying_kind(v.ty) {
+                                Some(TypeKind::Slice(element)) => Some(*element),
+                                _ => None,
+                            }
+                        })
+                    }
                     PlaceBase::Pointer(id) => f.values.get(id.0 as usize).and_then(|v| match types
                         .underlying_kind(v.ty)
                     {
-                        Some(TypeKind::Pointer(t)) => Some(*t),
+                        Some(TypeKind::Pointer(t) | TypeKind::RawPointer(t)) => Some(*t),
                         _ => None,
                     }),
                 };

@@ -99,13 +99,34 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                     }
                 }
                 I::Constant(_)
+                | I::PackClosure { .. }
+                | I::CaptureEnvironment { .. }
                 | I::Unary { .. }
                 | I::Binary { .. }
                 | I::Cast { .. }
+                | I::SliceRange { .. }
+                | I::SliceMeasure { .. }
+                | I::StringIndex { .. }
+                | I::StringEqual { .. }
+                | I::InterfacePack {
+                    by_reference: true, ..
+                }
+                | I::InterfaceNarrow { .. }
+                | I::InterfaceReceiver { .. }
+                | I::InterfaceLookup { .. }
                 | I::Check(_) => {}
                 // Calls, assembly and indirect/compound accesses may observe
                 // or modify storage, including frame slots via raw addresses.
                 I::Call { .. }
+                | I::SliceMake { .. }
+                | I::SliceAppend { .. }
+                | I::StringConcat { .. }
+                | I::StringConvert { .. }
+                | I::InterfacePack {
+                    by_reference: false,
+                    ..
+                }
+                | I::LocalStorageLive(_)
                 | I::InlineAssembly { .. }
                 | I::AddressOf(_)
                 | I::Load { .. }

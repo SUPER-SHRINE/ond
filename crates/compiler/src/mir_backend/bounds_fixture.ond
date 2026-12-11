@@ -28,9 +28,9 @@ func changed(i: u32) -> u32 {
     return 99
 }
 
-func main() {
-    var index = *(536870912 as *u32)
-    *(536871168 as *u32) = select(index)
-    *(536871172 as *u32) = scan(index)
-    *(536871176 as *u32) = changed(index)
-}
+func main() { unsafe {
+    var index = *(536870912 as raw *u32)
+    *(536871168 as raw *u32) = select(index)
+    *(536871172 as raw *u32) = scan(index)
+    *(536871176 as raw *u32) = changed(index)
+ } }

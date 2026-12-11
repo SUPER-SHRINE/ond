@@ -10,7 +10,7 @@
 Kagura VM は `ond-unit` に含まれ、MMIO 設定を使って実機 device を置き換えられます。\
 `ond` と `ond-unit` の両方を PATH から実行できるようにしてください。\
 配布版では同じリリースの実行ファイルを組み合わせます。\
-たとえば `ond-unit` 0.5.0 に対応するのは `ond` 0.5.0 です。\
+たとえば `ond-unit` 0.6.0 に対応するのは `ond` 0.6.0 です。\
 ソースから使う場合は Ond リポジトリのルートで次を実行し、生成される両方の実行ファイルを PATH から利用できるようにしてください。
 
 ```console
@@ -47,9 +47,11 @@ sample/checks/cases/check.ond:
 package cases
 
 func Check() {
-    var value = 0x8000 as *u32
-    if *value != 42 {
-        trap "unexpected value"
+    unsafe {
+        var value = 0x8000 as raw *u32
+        if *value != 42 {
+            trap "unexpected value"
+        }
     }
 }
 ```
@@ -107,11 +109,13 @@ sample/checks/cases/ram.ond として保存する関数:
 package cases
 
 func ReadAndWrite() {
-    var data = 0x8000 as *u32
-    if *data != 0x12345678 {
-        trap "input mismatch"
+    unsafe {
+        var data = 0x8000 as raw *u32
+        if *data != 0x12345678 {
+            trap "input mismatch"
+        }
+        *data = 0x90abcdef
     }
-    *data = 0x90abcdef
 }
 ```
 
@@ -214,8 +218,10 @@ trap の文字列が `expected` なら `reason = "expected"` を指定します�
 
 ```ond
 func UnalignedStore() {
-    var value = 0x8001 as *u32
-    *value = 1
+    unsafe {
+        var value = 0x8001 as raw *u32
+        *value = 1
+    }
 }
 ```
 
@@ -262,12 +268,14 @@ size = 4
 
 ```ond
 func ReadWritePort() {
-    var port = 0x10000000 as *u32
-    var value = *port
-    if value != 7 {
-        trap "port mismatch"
+    unsafe {
+        var port = 0x10000000 as raw *u32
+        var value = *port
+        if value != 7 {
+            trap "port mismatch"
+        }
+        *port = 9
     }
-    *port = 9
 }
 ```
 
@@ -347,9 +355,11 @@ package cases
 
 role Test {
     func VerifyFeature() {
-        var value = 0x8000 as *u32
-        if *value != 42 {
-            trap "feature mismatch"
+        unsafe {
+            var value = 0x8000 as raw *u32
+            if *value != 42 {
+                trap "feature mismatch"
+            }
         }
     }
 }

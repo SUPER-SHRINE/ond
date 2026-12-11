@@ -73,7 +73,20 @@ impl BodyLowerer<'_> {
             return self.fail(source_base.span(), "cannot assign to a constant");
         }
         let original_base = self.lower_expr(source_base, None)?;
-        let addressable = self.addressable(&original_base);
+        let slice = matches!(
+            self.types.underlying_kind(original_base.ty),
+            Some(TypeKind::Slice(_))
+        );
+        let may_borrow_receiver = !slice
+            || !self
+                .operator_declarations(ast::OperatorName::Index, original_base.ty, 2, span)
+                .is_empty()
+            || !self
+                .operator_declarations(ast::OperatorName::IndexSet, original_base.ty, 3, span)
+                .is_empty();
+        let addressable = may_borrow_receiver
+            && self.addressable(&original_base)
+            && !self.is_raw_place(&original_base);
         let mut statements = Vec::new();
         let (base_place, base_pointer) = if addressable {
             let ty = self.types.pointer(original_base.ty, span);
@@ -112,20 +125,23 @@ impl BodyLowerer<'_> {
         );
         let pointer_base = matches!(
             self.types.underlying_kind(base_place.ty),
-            Some(TypeKind::Pointer(_))
+            Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
         );
-        let base_value = if pointer_base || read_parameters.is_some() || write_parameters.is_some()
-        {
-            self.index_temporary(base_place.clone(), &mut statements)?.0
-        } else {
-            base_place.clone()
-        };
-        let builtin_base = if pointer_base || !addressable {
+        let base_value =
+            if slice || pointer_base || read_parameters.is_some() || write_parameters.is_some() {
+                self.index_temporary(base_place.clone(), &mut statements)?.0
+            } else {
+                base_place.clone()
+            };
+        let builtin_base = if slice || pointer_base || !addressable {
             base_value.clone()
         } else {
             base_place.clone()
         };
-        let read_index = read_parameters.as_ref().map(|parameters| parameters[1]);
+        let read_index = read_parameters
+            .as_ref()
+            .map(|parameters| parameters[1])
+            .or(slice.then_some(TypeId::U32));
 
         let contextual_index = contextual_literal(source_index);
         let index_value = if !contextual_index || read_index.is_some() {
@@ -145,21 +161,18 @@ impl BodyLowerer<'_> {
         let element_ty = if let Some(getter) = &getter {
             *getter.signature.returns.first()?
         } else {
-            match self.types.underlying_kind(base_place.ty) {
-                Some(TypeKind::Array { element, .. } | TypeKind::Pointer(element)) => *element,
-                _ => {
-                    return self.fail(
-                        span,
-                        "indexing requires an array, pointer, or matching operator",
-                    );
-                }
-            }
+            let Some((element, _)) = self.builtin_index_type(base_place.ty) else {
+                return self.fail(span, "indexing requires an array, slice, pointer to array, raw pointer, or matching operator");
+            };
+            element
         };
         // Type the arithmetic using the same expression path as ordinary binary expressions.
         // The getter's result is bound below, after capturing both adjusted receivers.
         let old_name = format!("\u{1}index.old.{}", self.locals.len());
         let old_local = self.add_local(old_name.clone(), element_ty, hir::LocalKind::User, span)?;
-        let source_place = getter.is_none() && (addressable || pointer_base);
+        let source_place = getter.is_none()
+            && (addressable || pointer_base || slice)
+            && !self.types.is_raw_pointer(base_place.ty);
         if !source_place {
             self.non_addressable_locals.insert(old_local);
         }
@@ -224,7 +237,11 @@ impl BodyLowerer<'_> {
             Some(index) => index,
             None => self.lower_value(
                 source_index,
-                write_index.or_else(|| pointer_base.then_some(TypeId::U32)),
+                write_index.or_else(|| {
+                    self.types
+                        .is_raw_pointer(base_place.ty)
+                        .then_some(TypeId::U32)
+                }),
             )?,
         };
         // Validate the final shared index on every builtin read, including when
@@ -244,9 +261,10 @@ impl BodyLowerer<'_> {
         )?;
         let builtin_write = if setter.is_none() {
             if !addressable
+                && !slice
                 && !matches!(
                     self.types.underlying_kind(base_place.ty),
-                    Some(TypeKind::Pointer(_))
+                    Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
                 )
             {
                 return self.fail(span, "assignment requires an addressable index base");

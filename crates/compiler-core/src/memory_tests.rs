@@ -12,7 +12,7 @@ fn nested_aggregates_copy_by_value_and_pointers_alias_storage() {
         r#"package main
 type Point struct { x: i32; y: i32; }
 type Box struct { p: Point; values: [3]i32; }
-func main() {}
+func main() {_ = run }
 func run() -> (i32, i32, i32, i32, i32, i32) {
     var a = [3]i32{1: 7, 8}
     var s = Box{p: Point{x: 1}, values: a}
@@ -53,7 +53,7 @@ func run() -> (i32, i32, i32, i32, i32, i32) {
 fn aggregate_arguments_returns_and_parallel_assignment_preserve_snapshots() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = run }
 func change(a: [2]i32) -> [2]i32 { a[0] = 99; return a; }
 func tick(p: *i32) -> i32 { *p = *p + 1; return *p; }
 func run() -> (i32, i32, i32, i32) {
@@ -69,19 +69,18 @@ func run() -> (i32, i32, i32, i32) {
 }
 
 #[test]
-fn string_literals_are_mutable_byte_array_values_and_copy_independently() {
+fn string_assignments_copy_the_descriptor_and_preserve_bytes() {
     let c = checked(
         r#"package main
 const Text = "音\xFF\000"
 const Size = len(Text)
 const First = Text[0]
-func main() {}
+func main() {_ = run }
 func run() -> (u32, u8, u8, u8, u32) {
     var text = Text
     var copy = text
-    text[3] = 42
-    text[1] = 0
-    var empty: [0]u8 = ""
+    text = "000*"
+    var empty:string
     return Size, First, text[3], copy[1], len(empty)
 }
 "#,
@@ -93,19 +92,19 @@ func run() -> (u32, u8, u8, u8, u32) {
 }
 
 #[test]
-fn string_literal_array_types_flow_through_globals_arguments_and_returns() {
+fn string_types_flow_through_globals_arguments_and_returns() {
     let c = checked(
         r#"package main
-var Global: [3]u8 = "abc"
+var Global:string = "abc"
 const Japanese = "日本語"
 const Emoji = "😀"
 const Bytes = "\xFF\000"
 const Raw = `a
 b`
-func main() {}
-func pass(value: [3]u8) -> [3]u8 { return value; }
+func main() {_ = run }
+func pass(value:string) -> string { return value; }
 func run() -> (u32, u32, u32, u32, u8, u8) {
-    var local: [3]u8 = pass("xyz")
+    var local:string = pass("xyz")
     local = "123"
     return len(Japanese), len(Emoji), len(Bytes), len(Raw), Global[2], local[0]
 }
@@ -118,13 +117,18 @@ func run() -> (u32, u32, u32, u32, u8, u8) {
 }
 
 #[test]
-fn string_literal_lengths_and_pointer_types_require_exact_matches() {
+fn strings_are_distinct_from_arrays_and_bytes_are_not_addressable() {
     for (body, message) in [
-        ("var x: [4]u8 = \"abc\"", "exactly match"),
-        ("var x: [2]u8 = \"abc\"", "exactly match"),
-        ("var x: [3]i8 = \"abc\"", "exactly match"),
+        ("var x: [4]u8 = \"abc\"", "type mismatch"),
+        ("var x: [2]u8 = \"abc\"", "type mismatch"),
+        ("var x: [3]i8 = \"abc\"", "type mismatch"),
         ("var x = \"abc\"\nvar p: *u8 = x", "type mismatch"),
         ("var values: [1]S\nvar p: *u8 = &values[0]", "type mismatch"),
+        (
+            "var text = \"abc\"\nvar p = &text[0]",
+            "addressable expression",
+        ),
+        ("var text = \"abc\"\ntext[0] = 97", "not addressable"),
     ] {
         let source =
             format!("package main\ntype S struct {{ byte: u8; }}\nfunc main() {{\n{body}\n}}\n");
@@ -132,18 +136,18 @@ fn string_literal_lengths_and_pointer_types_require_exact_matches() {
         assert!(error.to_string().contains(message), "{body}: {error}");
     }
     checked(
-        "package main\ntype S struct { byte: u8; }\nfunc main() { var text = \"abc\"; var head: *u8 = &text[0]; var values: [1]S; var first: *S = &values[0]; _ = head; _ = first; }\n",
+        "package main\ntype S struct { byte: u8; }\nfunc main() { var bytes = [3]u8{97, 98, 99}; var head: *u8 = &bytes[0]; var values: [1]S; var first: *S = &values[0]; _ = head; _ = first; }\n",
     );
 }
 
 #[test]
-fn arrays_including_string_literals_are_bounds_checked_but_raw_pointers_are_not() {
+fn arrays_and_strings_are_bounds_checked_but_raw_pointers_are_not() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = array; _ = text; _ = raw }
 func array(i: i32) -> u8 { var a: [2]u8; return a[i]; }
-func text(i: i32) -> u8 { return "ab"[i]; }
-func raw(p: *u8, i: u32) -> u8 { return p[i]; }
+func text(i: u32) -> u8 { return "ab"[i]; }
+func raw(p: raw *u8, i: u32) -> u8 { unsafe { return p[i]; } }
 "#,
     );
     assert_eq!(execute(&c.mir, "main.array", &[1]).unwrap(), [0]);
@@ -187,9 +191,9 @@ fn memory_errors_have_source_locations() {
         ("var p = Point{1}", "struct literal requires named fields"),
         ("var p = Point{missing: 1}", "unknown struct field"),
         ("var p: Point\np.missing = 1", "unknown struct field"),
-        ("var p = &Point{x: 1}", "not supported"),
+        ("var p = &Point{x: 1}.x", "addressable expression"),
         ("var x = *1", "requires a pointer"),
-        ("var p: *u8\nvar i: i32\nvar x = p[i]", "type mismatch"),
+        ("var p: *u8\nvar i: i32\nvar x = p[i]", "pointer to array"),
         ("var x = len(1)", "requires an array"),
         ("var x = \"\\q\"", "invalid string escape"),
     ] {
@@ -219,7 +223,7 @@ fn imported_private_fields_remain_private() {
 #[test]
 fn rejects_corrupted_place_projections_and_unordered_pointer_access() {
     let c = checked(
-        "package main\ntype S struct { X: i32; }\nfunc main() {}\nfunc read(p: *S) -> i32 { return p.X; }\n",
+        "package main\ntype S struct { X: i32; }\nfunc main() {_ = read }\nfunc read(p: *S) -> i32 { return p.X; }\n",
     );
     let mut bad = c.mir.clone();
     let function = bad.packages[0]

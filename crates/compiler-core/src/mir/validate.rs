@@ -61,7 +61,7 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
                 block: None,
                 message: format!("{} is still pending", definition.id),
             }),
-            TypeKind::Pointer(pointee) => {
+            TypeKind::Pointer(pointee) | TypeKind::RawPointer(pointee) => {
                 check(types, &mut errors, definition.id, *pointee, "pointee")
             }
             TypeKind::Function(signature) => {
@@ -72,12 +72,30 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
                     check(types, &mut errors, definition.id, *result, "return");
                 }
             }
-            TypeKind::Array { element, .. } => {
+            TypeKind::Array { element, .. } | TypeKind::Slice(element) => {
                 check(types, &mut errors, definition.id, *element, "element")
             }
             TypeKind::Struct(structure) => {
                 for field in &structure.fields {
                     check(types, &mut errors, definition.id, field.ty, "field");
+                }
+            }
+            TypeKind::Interface(methods) => {
+                for method in methods {
+                    for ty in method
+                        .signature
+                        .parameters
+                        .iter()
+                        .chain(&method.signature.returns)
+                    {
+                        check(
+                            types,
+                            &mut errors,
+                            definition.id,
+                            *ty,
+                            "interface method signature",
+                        );
+                    }
                 }
             }
             TypeKind::Defined { underlying } => check(
@@ -99,7 +117,8 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
             | TypeKind::I64
             | TypeKind::F64
             | TypeKind::Q16
-            | TypeKind::Q32 => {}
+            | TypeKind::Q32
+            | TypeKind::String => {}
         }
     }
     errors
@@ -306,9 +325,44 @@ impl Validator<'_> {
                 self.value_type(block, *value);
                 self.expect_result_type(block, instruction, 0, to);
             }
+            InstructionKind::PackClosure { .. }
+            | InstructionKind::CaptureEnvironment { .. }
+            | InstructionKind::SliceMake { .. }
+            | InstructionKind::SliceAppend { .. }
+            | InstructionKind::SliceRange { .. }
+            | InstructionKind::SliceMeasure { .. }
+            | InstructionKind::StringIndex { .. }
+            | InstructionKind::StringConcat { .. }
+            | InstructionKind::StringEqual { .. }
+            | InstructionKind::StringConvert { .. }
+            | InstructionKind::InterfacePack { .. }
+            | InstructionKind::InterfaceNarrow { .. }
+            | InstructionKind::InterfaceReceiver { .. }
+            | InstructionKind::InterfaceLookup { .. } => {
+                self.expect_results(block, instruction, 1);
+            }
+            InstructionKind::LocalStorageLive(local) => {
+                self.expect_results(block, instruction, 0);
+                if self.local(*local).is_none_or(|local| !local.address_taken) {
+                    self.error(
+                        Some(block),
+                        "storage_live requires an address-taken local".into(),
+                    );
+                }
+            }
             InstructionKind::AddressOf(place) => {
                 self.expect_results(block, instruction, 1);
                 self.validate_place(block, place);
+                if let PlaceBase::Pointer(value) = place.base
+                    && self
+                        .value_type(block, value)
+                        .is_some_and(|ty| self.types.is_raw_pointer(ty))
+                {
+                    self.error(
+                        Some(block),
+                        "cannot take the address of a raw pointer place".into(),
+                    );
+                }
                 if let Some(result) = instruction.results.first() {
                     if let Some(result_ty) = self.value_type(block, *result) {
                         if !matches!(
@@ -382,6 +436,7 @@ impl Validator<'_> {
                         self.expect_integer(block, *index, "bounds index");
                         self.expect_integer(block, *length, "bounds length");
                     }
+                    Check::SliceBounds { .. } => {}
                     Check::NonZero { value } => {
                         if let Some(ty) = self.value_type(block, *value)
                             && !self.types.is_integer(ty)

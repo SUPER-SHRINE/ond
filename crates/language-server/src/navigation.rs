@@ -164,8 +164,10 @@ fn declaration_in_block(block: &ast::Block, offset: usize) -> Option<(Span, Span
             .iter()
             .find_map(|spec| ident_in(&spec.names, spec.span, offset)),
         ast::Stmt::ShortVar(_) => None,
-        ast::Stmt::Block(block) => declaration_in_block(block, offset),
-        ast::Stmt::Defer(stmt) => declaration_in_block(&stmt.block, offset),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => declaration_in_block(block, offset),
+        ast::Stmt::Defer(stmt) => {
+            crate::util::deferred_lambda(stmt).and_then(|body| declaration_in_block(body, offset))
+        }
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -176,6 +178,10 @@ fn declaration_in_block(block: &ast::Block, offset: usize) -> Option<(Span, Span
                     .as_deref()
                     .and_then(|stmt| declaration_in_stmt(stmt, offset))
             }),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| declaration_in_block(&clause.body, offset)),
         ast::Stmt::For(stmt) => {
             let header = if let ast::ForKind::ThreeClause { init, post, .. } = &stmt.kind {
                 init.as_deref()
@@ -204,9 +210,15 @@ fn declaration_in_stmt(stmt: &ast::Stmt, offset: usize) -> Option<(Span, Span)> 
             .iter()
             .find_map(|spec| ident_in(&spec.names, spec.span, offset)),
         ast::Stmt::ShortVar(_) => None,
-        ast::Stmt::Block(block) => declaration_in_block(block, offset),
-        ast::Stmt::Defer(defer) => declaration_in_block(&defer.block, offset),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => declaration_in_block(block, offset),
+        ast::Stmt::Defer(defer) => {
+            crate::util::deferred_lambda(defer).and_then(|body| declaration_in_block(body, offset))
+        }
         ast::Stmt::If(stmt) => declaration_in_block(&stmt.then_block, offset),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| declaration_in_block(&clause.body, offset)),
         ast::Stmt::For(stmt) => declaration_in_block(&stmt.body, offset),
         _ => None,
     }
@@ -214,14 +226,14 @@ fn declaration_in_stmt(stmt: &ast::Stmt, offset: usize) -> Option<(Span, Span)> 
 
 fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
     match ty {
-        ast::Type::Apply { arguments, .. } => arguments
-            .iter()
-            .find_map(|argument| declaration_in_type(argument, offset)),
-        ast::Type::Resolved(_, _) => None,
-        ast::Type::Pointer(inner, _) => declaration_in_type(inner, offset),
-        ast::Type::Array { element, .. } => declaration_in_type(element, offset),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            declaration_in_type(inner, offset)
+        }
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            declaration_in_type(element, offset)
+        }
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|field| {
-            contains(field.name.span, offset)
+            (!field.embedded && contains(field.name.span, offset))
                 .then_some((field.name.span, field.span))
                 .or_else(|| declaration_in_type(&field.ty, offset))
         }),
@@ -232,8 +244,27 @@ fn declaration_in_type(ty: &ast::Type, offset: usize) -> Option<(Span, Span)> {
                 .and_then(|name| contains(name.span, offset).then_some((name.span, field.span)))
                 .or_else(|| declaration_in_type(&field.ty, offset))
         }),
+        ast::Type::Interface { members, .. } => members.iter().find_map(|member| {
+            let ast::InterfaceMember::Method(name, signature) = member else {
+                return None;
+            };
+            contains(name.span, offset)
+                .then_some((name.span, interface_method_span(name, signature)))
+                .or_else(|| {
+                    signature
+                        .params
+                        .iter()
+                        .map(|param| &param.ty)
+                        .chain(&signature.results)
+                        .find_map(|ty| declaration_in_type(ty, offset))
+                })
+        }),
         ast::Type::Named(_) => None,
     }
+}
+
+fn interface_method_span(name: &ast::Ident, signature: &ast::TypeSignature) -> Span {
+    Span::new(name.span.file, name.span.start, signature.span.end)
 }
 
 fn ident_in(names: &[ast::Ident], full: Span, offset: usize) -> Option<(Span, Span)> {
@@ -316,7 +347,11 @@ fn full_in_block(block: &ast::Block, selection: Span) -> Option<Span> {
             .iter()
             .any(|n| n.span == selection)
             .then_some(d.span),
-        ast::Stmt::Block(b) => full_in_block(b, selection),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| full_in_block(&clause.body, selection)),
+        ast::Stmt::Block(b) | ast::Stmt::Unsafe(b) => full_in_block(b, selection),
         ast::Stmt::If(s) => s
             .init
             .as_deref()
@@ -363,19 +398,23 @@ fn full_in_stmt(stmt: &ast::Stmt, selection: Span) -> Option<Span> {
             .iter()
             .any(|n| n.span == selection)
             .then_some(d.span),
-        ast::Stmt::Block(b) => full_in_block(b, selection),
+        ast::Stmt::Switch(stmt) => stmt
+            .clauses
+            .iter()
+            .find_map(|clause| full_in_block(&clause.body, selection)),
+        ast::Stmt::Block(b) | ast::Stmt::Unsafe(b) => full_in_block(b, selection),
         _ => None,
     }
 }
 
 fn full_in_type(ty: &ast::Type, selection: Span) -> Option<Span> {
     match ty {
-        ast::Type::Apply { arguments, .. } => arguments
-            .iter()
-            .find_map(|argument| full_in_type(argument, selection)),
-        ast::Type::Resolved(_, _) => None,
-        ast::Type::Pointer(inner, _) => full_in_type(inner, selection),
-        ast::Type::Array { element, .. } => full_in_type(element, selection),
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            full_in_type(inner, selection)
+        }
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            full_in_type(element, selection)
+        }
         ast::Type::Struct { fields, .. } => fields.iter().find_map(|f| {
             (f.name.span == selection)
                 .then_some(f.span)
@@ -386,6 +425,21 @@ fn full_in_type(ty: &ast::Type, selection: Span) -> Option<Span> {
             .iter()
             .find(|f| f.name.as_ref().is_some_and(|name| name.span == selection))
             .map(|f| f.span),
+        ast::Type::Interface { members, .. } => members.iter().find_map(|member| {
+            let ast::InterfaceMember::Method(name, signature) = member else {
+                return None;
+            };
+            (name.span == selection)
+                .then_some(interface_method_span(name, signature))
+                .or_else(|| {
+                    signature
+                        .params
+                        .iter()
+                        .map(|param| &param.ty)
+                        .chain(&signature.results)
+                        .find_map(|ty| full_in_type(ty, selection))
+                })
+        }),
         ast::Type::Named(_) => None,
     }
 }
@@ -450,6 +504,26 @@ mod tests {
     }
 
     #[test]
+    fn resolves_switch_labels_and_clause_scope() {
+        let text = "package main\nconst Label = 1\nfunc run(value: i32) {\n    switch value {\n    case Label:\n        var value: i32\n        _ = value\n        fallthrough\n    default:\n        _ = value\n    }\n}\n";
+        let mut sources = SourceDb::default();
+        let id = sources.add_file(test_path("switch.ond"), text.to_string());
+        let file = compiler::parse_source_file(id, text).unwrap();
+
+        for (name, occurrence, line) in [
+            ("Label", 1, 1),
+            ("value", 1, 2),
+            ("value", 3, 5),
+            ("value", 4, 2),
+        ] {
+            let definition = link(
+                definition_for_file(&file, &sources, &position(text, name, occurrence)).unwrap(),
+            );
+            assert_eq!(definition["targetSelectionRange"]["start"]["line"], line);
+        }
+    }
+
+    #[test]
     fn resolves_method_and_receiver_definitions() {
         let text = "package main\ntype Device struct {}\nfunc (device: *Device) Read() -> i32 { _ = device; return 1; }\nfunc main() { var device: *Device; _ = device.Read(); }\n";
         let mut sources = SourceDb::default();
@@ -477,6 +551,26 @@ mod tests {
                 definition_for_file(&file, &sources, &position(text, "Value", occurrence)).unwrap(),
             );
             assert_eq!(target["targetSelectionRange"]["start"]["line"], 1);
+        }
+    }
+
+    #[test]
+    fn resolves_embedded_and_interface_signature_type_names() {
+        let text = "package main\ntype Item struct {}\ntype Base interface { Read(Item) -> Item }\ntype Both interface { Base }\ntype Wrapper struct { Item }\n";
+        let mut sources = SourceDb::default();
+        let id = sources.add_file(test_path("composition.ond"), text.to_string());
+        let file = compiler::parse_source_file(id, text).unwrap();
+
+        for (name, occurrence, line) in [
+            ("Item", 1, 1),
+            ("Item", 2, 1),
+            ("Item", 3, 1),
+            ("Base", 1, 2),
+        ] {
+            let target = link(
+                definition_for_file(&file, &sources, &position(text, name, occurrence)).unwrap(),
+            );
+            assert_eq!(target["targetSelectionRange"]["start"]["line"], line);
         }
     }
 

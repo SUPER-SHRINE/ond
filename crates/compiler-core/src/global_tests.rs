@@ -19,7 +19,7 @@ var Zero: i32
 var Number = 9
 var Values = Pair{first: 4, second: 5}
 var Text = "abc"
-func main() {}
+func main() {_ = result }
 func result() -> (i32, i32, i32, i32, u32) {
     return Zero, Number, Values.first, Values.second, len(Text)
 }
@@ -42,13 +42,13 @@ func result() -> (i32, i32, i32, i32, u32) {
 #[test]
 fn runtime_global_initializers_are_rejected() {
     for declaration in [
-        "var Value = make()",
+        "var Value = create()",
         "var A = 1\nvar B = A",
-        "var Value = new(i32)",
+        "var Value = &[1]u8{}",
         "var A, B = pair()",
     ] {
         let source = format!(
-            "package main\n{declaration}\nfunc make() -> i32 {{ return 1; }}\nfunc pair() -> (i32, i32) {{ return 1, 2; }}\nfunc main() {{}}\n"
+            "package main\n{declaration}\nfunc create() -> i32 {{ return 1; }}\nfunc pair() -> (i32, i32) {{ return 1, 2; }}\nfunc main() {{}}\n"
         );
         let error = compile(&source, None).unwrap_err();
         assert!(
@@ -64,7 +64,7 @@ fn runtime_global_initializers_are_rejected() {
 #[test]
 fn imported_globals_and_lexical_shadowing_work() {
     let compilation = compile(
-        "package main\nimport \"test/shared\"\nvar Value = 1\nfunc main() {}\nfunc result() -> (i32, i32) {\nvar Value = 9\nshared.Value = Value\nreturn Value, shared.Value\n}\n",
+        "package main\nimport \"test/shared\"\nvar Value = 1\nfunc main() {_ = result }\nfunc result() -> (i32, i32) {\nvar Value = 9\nshared.Value = Value\nreturn Value, shared.Value\n}\n",
         Some("package shared\nvar Value = 2\n"),
     )
     .unwrap();
@@ -96,7 +96,7 @@ fn global_type_errors_are_diagnosed() {
 #[test]
 fn validator_rejects_automatic_initialization_metadata_and_bad_imports() {
     let compilation = checked(
-        "package main\nvar Value = 1\nfunc main() {}\nfunc get() -> i32 { return Value; }\n",
+        "package main\nvar Value = 1\nfunc main() {_ = get }\nfunc get() -> i32 { return Value; }\n",
     );
 
     let mut bad = compilation.mir.clone();
@@ -132,7 +132,7 @@ fn disconnected_packages_need_no_startup_order() {
     let compilation = compile_files(&[
         (
             "main.ond",
-            "package main\nimport \"test/used\"\nfunc main() {}\n",
+            "package main\nimport \"test/used\"\nfunc main() { _ = used.Value }\n",
         ),
         ("used/a.ond", "package used\nvar Value = 1\n"),
         ("unused/a.ond", "package unused\nvar Value = 2\n"),

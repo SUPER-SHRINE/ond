@@ -72,6 +72,7 @@ impl Parser {
         }
         let mut bindings = Vec::new();
         if self.at(TokenKind::LParen) {
+            self.mark(Mark::List);
             self.bump();
             while !self.at(TokenKind::RParen) {
                 let register = self.asm_register()?;
@@ -83,6 +84,7 @@ impl Parser {
                     if self.current().span.start != first.end {
                         return Err(self.error_here("asm direction must be contiguous"));
                     }
+                    self.mark(Mark::Tight);
                     if self.at(TokenKind::Arrow) {
                         self.bump();
                         Direction::InOut
@@ -104,17 +106,20 @@ impl Parser {
             }
             self.expect(TokenKind::RParen, "`)`")?;
         }
+        self.mark(Mark::Asm);
         self.expect(TokenKind::LBrace, "`{`")?;
         let mut instructions = Vec::new();
         let mut labels = Vec::new();
         while !self.at(TokenKind::RBrace) {
             if self.at(TokenKind::Semi) {
+                self.mark(Mark::Skip);
                 self.bump();
                 continue;
             }
             if self.at(TokenKind::Eof) {
                 return Err(self.error_here("expected asm block end"));
             }
+            self.mark(Mark::AsmLine);
             let begin = self.bump();
             if begin.kind != TokenKind::Identifier {
                 return Err(self.error_here("expected asm mnemonic or label"));
@@ -231,6 +236,7 @@ impl Parser {
         let start = self.current().span;
         let negative = self.at(TokenKind::Minus);
         if negative || self.at(TokenKind::Plus) {
+            self.mark(Mark::Prefix);
             self.bump();
         }
         let token = self.current().clone();

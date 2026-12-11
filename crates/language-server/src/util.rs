@@ -3,6 +3,27 @@ use std::path::{Path, PathBuf};
 
 use url::Url;
 
+pub fn deferred_lambda(stmt: &compiler::ir::ast::DeferStmt) -> Option<&compiler::ir::ast::Block> {
+    use compiler::ir::ast::Expr;
+    match &stmt.call {
+        Expr::Call { callee, .. } => match callee.as_ref() {
+            Expr::Lambda { body, .. } => Some(body),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub(crate) fn switch_body_at(
+    stmt: &compiler::ir::ast::SwitchStmt,
+    offset: usize,
+) -> Option<&compiler::ir::ast::Block> {
+    stmt.clauses
+        .iter()
+        .map(|clause| &clause.body)
+        .find(|body| (body.span.start..body.span.end).contains(&offset))
+}
+
 pub fn render_frontend_error(error: compiler::FrontendError) -> String {
     error
         .diagnostics()

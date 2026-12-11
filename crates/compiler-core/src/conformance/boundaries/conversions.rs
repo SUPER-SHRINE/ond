@@ -7,11 +7,11 @@ pub(super) fn rows() -> Vec<Row> {
             for (context, code) in [
                 (
                     "assignment",
-                    format!("func test(src: {from}) {{ var dst: {to}\ndst = src }}"),
+                    format!("func test(src: {from}) {{ var dst: {to}\ndst = src; _ = dst }}"),
                 ),
                 (
                     "argument",
-                    format!("func sink(dst: {to}) {{}}\nfunc test(src: {from}) {{ sink(src) }}"),
+                    format!("func sink(_: {to}) {{}}\nfunc test(src: {from}) {{ sink(src) }}"),
                 ),
                 (
                     "return",
@@ -25,17 +25,12 @@ pub(super) fn rows() -> Vec<Row> {
                     row.reject(IDENTICAL, "src")
                 });
             }
-            // All numeric pairs; integer/pointer casts; identical underlying types only otherwise.
+            // Numeric pairs and types with identical underlying types.
             let integer = integer(from);
             let target_integer = super::integer(to);
             let numeric = integer || *from == "f32";
             let target_numeric = target_integer || *to == "f32";
-            let pointer = matches!(*from, "*u8" | "*i32");
-            let target_pointer = matches!(*to, "*u8" | "*i32");
-            let valid = from == to
-                || (numeric && target_numeric)
-                || (integer && target_pointer)
-                || (pointer && target_integer);
+            let valid = from == to || (numeric && target_numeric);
             let row = Row::new(
                 format!("CAST-01.explicit.{i}.{j}"),
                 &["CAST-01"],
@@ -51,11 +46,11 @@ pub(super) fn rows() -> Vec<Row> {
         for (context, code) in [
             (
                 "assignment",
-                format!("func test() {{ var dst: {from} = nil }}"),
+                format!("func test() {{ var _: {from} = nil }}"),
             ),
             (
                 "argument",
-                format!("func sink(dst: {from}) {{}}\nfunc test() {{ sink(nil) }}"),
+                format!("func sink(_: {from}) {{}}\nfunc test() {{ sink(nil) }}"),
             ),
             ("return", format!("func test() -> {from} {{ return nil }}")),
         ] {

@@ -325,9 +325,6 @@ fn collect_top_declarations(
                 records,
             );
             let local_scope = DeclarationScope::Local(function.span);
-            for parameter in &function.type_params {
-                push_declaration(parameter, &local_scope, false, records);
-            }
             if let Some(receiver) = &function.receiver {
                 push_declaration(&receiver.name, &local_scope, false, records);
                 collect_type_declarations(&receiver.ty, records);
@@ -343,9 +340,6 @@ fn collect_top_declarations(
         }
         ast::TopLevelDecl::Operator(operator) => {
             let local_scope = DeclarationScope::Local(operator.span);
-            for parameter in &operator.type_params {
-                push_declaration(parameter, &local_scope, false, records);
-            }
             for parameter in &operator.signature.params {
                 push_declaration(&parameter.name, &local_scope, false, records);
                 collect_type_declarations(&parameter.ty, records);
@@ -361,12 +355,8 @@ fn collect_top_declarations(
 fn receiver_type_name(ty: &ast::Type) -> Option<&str> {
     match ty {
         ast::Type::Named(path) if path.segments.len() == 1 => Some(&path.segments[0].name),
-        ast::Type::Apply { base, .. } if base.segments.len() == 1 => Some(&base.segments[0].name),
         ast::Type::Pointer(inner, _) => match inner.as_ref() {
             ast::Type::Named(path) if path.segments.len() == 1 => Some(&path.segments[0].name),
-            ast::Type::Apply { base, .. } if base.segments.len() == 1 => {
-                Some(&base.segments[0].name)
-            }
             _ => None,
         },
         _ => None,
@@ -427,13 +417,15 @@ fn collect_stmt_declarations(
                 push_declaration(name, scope, true, records);
             }
         }
-        ast::Stmt::Block(block) => {
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             let nested = DeclarationScope::Local(block.span);
             collect_block_declarations(block, &nested, records);
         }
         ast::Stmt::Defer(stmt) => {
-            let nested = DeclarationScope::Local(stmt.block.span);
-            collect_block_declarations(&stmt.block, &nested, records);
+            if let Some(block) = crate::util::deferred_lambda(stmt) {
+                let nested = DeclarationScope::Local(block.span);
+                collect_block_declarations(block, &nested, records);
+            }
         }
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
@@ -445,6 +437,12 @@ fn collect_stmt_declarations(
             if let Some(other) = stmt.else_branch.as_deref() {
                 let else_scope = DeclarationScope::Local(stmt.span);
                 collect_stmt_declarations(other, &else_scope, records);
+            }
+        }
+        ast::Stmt::Switch(stmt) => {
+            for clause in &stmt.clauses {
+                let scope = DeclarationScope::Local(clause.body.span);
+                collect_block_declarations(&clause.body, &scope, records);
             }
         }
         ast::Stmt::For(stmt) => {
@@ -465,6 +463,7 @@ fn collect_stmt_declarations(
         | ast::Stmt::Return(_)
         | ast::Stmt::Break(_)
         | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
         | ast::Stmt::Trap { .. } => {}
     }
 }
@@ -472,14 +471,12 @@ fn collect_stmt_declarations(
 fn collect_type_declarations(ty: &ast::Type, records: &mut Vec<DeclarationRecord>) {
     match ty {
         ast::Type::Named(_) => {}
-        ast::Type::Apply { arguments, .. } => {
-            for argument in arguments {
-                collect_type_declarations(argument, records);
-            }
+        ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => {
+            collect_type_declarations(inner, records)
         }
-        ast::Type::Resolved(_, _) => {}
-        ast::Type::Pointer(inner, _) => collect_type_declarations(inner, records),
-        ast::Type::Array { element, .. } => collect_type_declarations(element, records),
+        ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
+            collect_type_declarations(element, records)
+        }
         ast::Type::Struct { fields, span } => {
             let scope = DeclarationScope::Fields(*span);
             for field in fields {
@@ -487,14 +484,28 @@ fn collect_type_declarations(ty: &ast::Type, records: &mut Vec<DeclarationRecord
                 collect_type_declarations(&field.ty, records);
             }
         }
-        ast::Type::Func { signature, .. } => {
-            for param in &signature.params {
-                collect_type_declarations(&param.ty, records);
-            }
-            for result in &signature.results {
-                collect_type_declarations(result, records);
+        ast::Type::Func { signature, .. } => collect_signature_declarations(signature, records),
+        ast::Type::Interface { members, .. } => {
+            for member in members {
+                if let ast::InterfaceMember::Method(_, signature) = member {
+                    collect_signature_declarations(signature, records);
+                }
             }
         }
+    }
+}
+
+fn collect_signature_declarations(
+    signature: &ast::TypeSignature,
+    records: &mut Vec<DeclarationRecord>,
+) {
+    for ty in signature
+        .params
+        .iter()
+        .map(|param| &param.ty)
+        .chain(&signature.results)
+    {
+        collect_type_declarations(ty, records);
     }
 }
 
@@ -539,7 +550,6 @@ fn collect_top_identifier_spans(decl: &ast::TopLevelDecl, spans: &mut Vec<Span>)
         }
         ast::TopLevelDecl::Func(function) => {
             spans.push(function.name.span);
-            spans.extend(function.type_params.iter().map(|parameter| parameter.span));
             if let Some(receiver) = &function.receiver {
                 spans.push(receiver.name.span);
                 collect_type_identifier_spans(&receiver.ty, spans);
@@ -554,7 +564,6 @@ fn collect_top_identifier_spans(decl: &ast::TopLevelDecl, spans: &mut Vec<Span>)
             collect_block_identifier_spans(&function.body, spans);
         }
         ast::TopLevelDecl::Operator(operator) => {
-            spans.extend(operator.type_params.iter().map(|parameter| parameter.span));
             for parameter in &operator.signature.params {
                 spans.push(parameter.name.span);
                 collect_type_identifier_spans(&parameter.ty, spans);
@@ -623,8 +632,10 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(value, spans);
             }
         }
-        ast::Stmt::Block(block) => collect_block_identifier_spans(block, spans),
-        ast::Stmt::Defer(stmt) => collect_block_identifier_spans(&stmt.block, spans),
+        ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
+            collect_block_identifier_spans(block, spans)
+        }
+        ast::Stmt::Defer(stmt) => collect_expr_identifier_spans(&stmt.call, spans),
         ast::Stmt::If(stmt) => {
             if let Some(init) = stmt.init.as_deref() {
                 collect_stmt_identifier_spans(init, spans);
@@ -633,6 +644,15 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
             collect_block_identifier_spans(&stmt.then_block, spans);
             if let Some(other) = stmt.else_branch.as_deref() {
                 collect_stmt_identifier_spans(other, spans);
+            }
+        }
+        ast::Stmt::Switch(stmt) => {
+            collect_expr_identifier_spans(&stmt.subject, spans);
+            for clause in &stmt.clauses {
+                for label in &clause.labels {
+                    collect_expr_identifier_spans(label, spans);
+                }
+                collect_block_identifier_spans(&clause.body, spans);
             }
         }
         ast::Stmt::For(stmt) => {
@@ -657,23 +677,19 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
             }
             collect_block_identifier_spans(&stmt.body, spans);
         }
-        ast::Stmt::Break(_) | ast::Stmt::Continue(_) | ast::Stmt::Trap { .. } => {}
+        ast::Stmt::Break(_)
+        | ast::Stmt::Continue(_)
+        | ast::Stmt::Fallthrough(_)
+        | ast::Stmt::Trap { .. } => {}
     }
 }
 
 fn collect_type_identifier_spans(ty: &ast::Type, spans: &mut Vec<Span>) {
     match ty {
         ast::Type::Named(path) => spans.extend(path.segments.iter().map(|ident| ident.span)),
-        ast::Type::Apply {
-            base, arguments, ..
-        } => {
-            spans.extend(base.segments.iter().map(|ident| ident.span));
-            for argument in arguments {
-                collect_type_identifier_spans(argument, spans);
-            }
-        }
-        ast::Type::Resolved(_, _) => {}
-        ast::Type::Pointer(inner, _) => collect_type_identifier_spans(inner, spans),
+        ast::Type::Pointer(inner, _)
+        | ast::Type::RawPointer(inner, _)
+        | ast::Type::Slice(inner, _) => collect_type_identifier_spans(inner, spans),
         ast::Type::Array { len, element, .. } => {
             if let Some(len) = len {
                 collect_expr_identifier_spans(len, spans);
@@ -682,27 +698,55 @@ fn collect_type_identifier_spans(ty: &ast::Type, spans: &mut Vec<Span>) {
         }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
-                spans.push(field.name.span);
+                if !field.embedded {
+                    spans.push(field.name.span);
+                }
                 collect_type_identifier_spans(&field.ty, spans);
             }
         }
-        ast::Type::Func { signature, .. } => {
-            for param in &signature.params {
-                if let Some(name) = &param.name {
-                    spans.push(name.span);
+        ast::Type::Func { signature, .. } => collect_signature_identifier_spans(signature, spans),
+        ast::Type::Interface { members, .. } => {
+            for member in members {
+                match member {
+                    ast::InterfaceMember::Embedded(path) => {
+                        spans.extend(path.segments.iter().map(|ident| ident.span))
+                    }
+                    ast::InterfaceMember::Method(_, signature) => {
+                        collect_signature_identifier_spans(signature, spans)
+                    }
                 }
-                collect_type_identifier_spans(&param.ty, spans);
-            }
-            for result in &signature.results {
-                collect_type_identifier_spans(result, spans);
             }
         }
+    }
+}
+
+fn collect_signature_identifier_spans(signature: &ast::TypeSignature, spans: &mut Vec<Span>) {
+    for param in &signature.params {
+        if let Some(name) = &param.name {
+            spans.push(name.span);
+        }
+        collect_type_identifier_spans(&param.ty, spans);
+    }
+    for result in &signature.results {
+        collect_type_identifier_spans(result, spans);
     }
 }
 
 fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
     match expr {
         ast::Expr::Literal(_) => {}
+        ast::Expr::Lambda {
+            signature, body, ..
+        } => {
+            for parameter in &signature.params {
+                spans.push(parameter.name.span);
+                collect_type_identifier_spans(&parameter.ty, spans);
+            }
+            for result in &signature.results {
+                collect_type_identifier_spans(result, spans);
+            }
+            collect_block_identifier_spans(body, spans);
+        }
         ast::Expr::Name(path) => spans.extend(path.segments.iter().map(|ident| ident.span)),
         ast::Expr::Unary { expr, .. } => collect_expr_identifier_spans(expr, spans),
         ast::Expr::Binary { lhs, rhs, .. } => {
@@ -715,14 +759,6 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(arg, spans);
             }
         }
-        ast::Expr::TypeApply {
-            base, arguments, ..
-        } => {
-            collect_expr_identifier_spans(base, spans);
-            for ty in arguments {
-                collect_type_identifier_spans(ty, spans);
-            }
-        }
         ast::Expr::Selector { base, field, .. } => {
             collect_expr_identifier_spans(base, spans);
             spans.push(field.span);
@@ -731,6 +767,18 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
             collect_expr_identifier_spans(base, spans);
             collect_expr_identifier_spans(index, spans);
         }
+        ast::Expr::SliceRange { base, lo, hi, .. } => {
+            for part in [base, lo, hi] {
+                collect_expr_identifier_spans(part, spans);
+            }
+        }
+        ast::Expr::MakeSlice { ty, args, .. } => {
+            collect_type_identifier_spans(ty, spans);
+            for arg in args {
+                collect_expr_identifier_spans(arg, spans);
+            }
+        }
+        ast::Expr::Spread(expr, _) => collect_expr_identifier_spans(expr, spans),
         ast::Expr::Cast { expr, ty, .. } => {
             collect_expr_identifier_spans(expr, spans);
             collect_type_identifier_spans(ty, spans);
@@ -744,7 +792,6 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(&element.value, spans);
             }
         }
-        ast::Expr::New { ty, .. } => collect_type_identifier_spans(ty, spans),
         ast::Expr::LayoutQuery { ty, .. } => collect_type_identifier_spans(ty, spans),
     }
 }
@@ -783,7 +830,8 @@ mod tests {
 
     #[test]
     fn asm_header_references_rename_ond_values_without_touching_registers_or_labels() {
-        let text = "package main\nfunc main(){var r1:u32=1;asm(r1<->r1){r1:;ADD r1,r1,r0,1}}\n";
+        let text =
+            "package main\nfunc main(){var r1:u32=1;unsafe { asm(r1<->r1){r1:;ADD r1,r1,r0,1} }}\n";
         let (sources, project, package, file) = fixture(text);
         let edit = rename(
             &project,
@@ -819,6 +867,60 @@ mod tests {
             )
             .is_none(),
             "binding LHS is a register"
+        );
+    }
+
+    #[test]
+    fn contextual_raw_keeps_value_references_inside_indexed_calls() {
+        let text = "package main\ntype T u32\nvar H:struct{Calls:[1]func()->u32}\nfunc typed(p:raw *T)->raw *T{return p}\nfunc main(){var a:[1]func()->u32;var raw:u32;var i:u32;_=a[raw*raw*i]();_=H.Calls[raw*i]();var p:raw *T;_=typed(p);_=typed}\n";
+        let (sources, project, package, file) = fixture(text);
+        let references = references(
+            &project,
+            &package,
+            &file,
+            &sources,
+            &position(text, "raw", 2),
+            false,
+        );
+        assert_eq!(references.as_array().unwrap().len(), 3);
+        let edit = rename(
+            &project,
+            &package,
+            &file,
+            &sources,
+            &position(text, "raw", 3),
+            None,
+            "factor",
+        )
+        .unwrap();
+        let changed = edit["changes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap();
+        assert_eq!(changed.as_array().unwrap().len(), 4);
+        assert!(
+            prepare_rename(
+                &project,
+                &package,
+                &file,
+                &sources,
+                &position(text, "raw", 0),
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            prepare_rename(
+                &project,
+                &package,
+                &file,
+                &sources,
+                &position(text, "raw", 6),
+                None
+            )
+            .is_none()
         );
     }
 
@@ -873,18 +975,18 @@ mod tests {
     }
 
     #[test]
-    fn renames_types_type_parameters_and_values_through_operator_scopes() {
+    fn renames_types_and_values_through_operator_scopes() {
         let text = r#"package main
-type Box[T] struct { Value: T }
+type Box struct { Value: u32 }
 
-operator (left: Box[T]) + (right: Box[T]) -> Box[T] {
-    result := Box[T]{Value: left.Value}
+operator (left: Box) + (right: Box) -> Box {
+    result := Box{Value: left.Value}
     {
         right := left
         _ = right.Value
     }
     result.Value = result.Value
-    return Box[T]{Value: right.Value}
+    return Box{Value: right.Value}
 }
 
 func main() {}
@@ -893,7 +995,6 @@ func main() {}
 
         for (needle, occurrence, new_name, expected_edits) in [
             ("Box", 0, "Container", 6),
-            ("T", 2, "Element", 5),
             ("left", 0, "lhs", 3),
             ("right", 0, "rhs", 2),
             ("result", 0, "sum", 3),

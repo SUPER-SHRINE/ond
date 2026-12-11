@@ -36,6 +36,9 @@ impl BodyLowerer<'_> {
             let ty = self.resolve_type(source)?;
             (Some(ty), self.types.underlying_kind(ty)?.clone())
         };
+        if let TypeKind::Slice(element) = kind {
+            return self.lower_slice_literal(ty?, element, elements, span);
+        }
         let mut next = 0u64;
         let mut inferred_length = 0u32;
         let mut seen = BTreeSet::new();

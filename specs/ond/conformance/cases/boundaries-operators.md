@@ -6,7 +6,8 @@
 規範定義元: [OP-01の定義元](../../language/v1/expressions.md#式と評価順)。\
 要件索引は[requirements](../requirements.md)、既存fixture宣言は[registry](../../../../crates/compiler-core/src/conformance/boundaries/operators.rs)を参照する。
 
-入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。
+入力・phase・比較の共通条件は[case契約](./README.md#入力と期待結果の読み方)に従う。\
+入力に関数 `test` がある行では、末尾の空の `main` を `func main() { _ = test }` に置換する。
 
 | Case ID | 要件ID | 入力 | 仕様由来の期待結果 | Phase・原因位置 |
 | --- | --- | --- | --- | --- |
@@ -251,8 +252,8 @@
 | <code>OP-01.binary.10.&amp;^</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; func() { return lhs &amp;^ rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>OP-01.binary.10.&lt;&lt;</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: u32) -&gt; func() { return lhs &lt;&lt; rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>OP-01.binary.10.&gt;&gt;</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: u32) -&gt; func() { return lhs &gt;&gt; rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
-| <code>OP-01.binary.10.==</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs == rhs }<br>func main() {}<br></code> | <code>accept; </code> | <code>Core; accept</code> |
-| <code>OP-01.binary.10.!=</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs != rhs }<br>func main() {}<br></code> | <code>accept; </code> | <code>Core; accept</code> |
+| <code>OP-01.binary.10.==</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs == rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
+| <code>OP-01.binary.10.!=</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs != rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>OP-01.binary.10.&lt;</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs &lt; rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>OP-01.binary.10.&lt;=</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs &lt;= rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |
 | <code>OP-01.binary.10.&gt;</code> | `OP-01` | <code>package main<br>type S struct { x: i32 }<br>type Count i32<br>func test(lhs: func(), rhs: func()) -&gt; bool { return lhs &gt; rhs }<br>func main() {}<br></code> | <code>compile error</code> | <code>Core; reject; 原因位置: main.ond</code> |

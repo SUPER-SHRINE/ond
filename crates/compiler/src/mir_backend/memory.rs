@@ -61,12 +61,6 @@ pub(super) fn store_opcode(ty: layout::ScalarLayout) -> u32 {
         _ => 11,
     }
 }
-/// Narrow Direct-1 return slots use natural alignment and zero upper bytes.
-pub(super) fn zero_upper_slot_bytes(e: &mut Emitter, ty: layout::ScalarLayout) {
-    for offset in ty.size..4 {
-        e.emit(8, 0, 5, 0, offset as i16);
-    }
-}
 /// Source/destination must be disjoint or identical. Arbitrary alias uses a snapshot first.
 pub(super) fn copy(
     e: &mut Emitter,
@@ -153,7 +147,7 @@ impl Context<'_> {
         span: Span,
     ) -> Result<(), Diagnostic> {
         address(self.e, 4, src);
-        if !layout::aggregate(&self.p.types, ty) {
+        if !layout::copy_by_leaves(&self.p.types, ty) {
             let scalar = layout::scalar(&self.p.types, ty, span)?;
             read(self.e, 1, 4, 0, scalar);
             self.e.store(1, dst);
@@ -167,24 +161,40 @@ impl Context<'_> {
     }
     /// Resolve the complete symbolic place into r4 without accessing its final value.
     pub(super) fn place(&mut self, p: &mir::Place, span: Span) -> Result<(), Diagnostic> {
-        // The induction proof accepts only raw places whose first projection
-        // is the selected offset. Field projections still use normal lowering.
-        let carried = self.induction
-            && matches!(p.base, mir::PlaceBase::Pointer(_))
-            && matches!(p.projections.first(), Some(mir::Projection::Offset { .. }));
+        self.place_with_base(p, span, false)
+    }
+
+    pub(super) fn reference(&mut self, p: &mir::Place, span: Span) -> Result<(), Diagnostic> {
+        self.place_with_base(p, span, true)?;
+        self.e.emit(1, 2, 6, 6, 0);
+        self.e.emit(0, 2, 4, 2, 1);
+        self.e.emit(0, 1, 6, 0, 0);
+        Ok(())
+    }
+
+    fn place_with_base(
+        &mut self,
+        p: &mir::Place,
+        span: Span,
+        keep_base: bool,
+    ) -> Result<(), Diagnostic> {
         let mut ty = match p.base {
             mir::PlaceBase::Local(id) => {
-                address(self.e, 4, self.frame.local(id));
+                if self.frame.promoted.contains(&id) {
+                    self.e.load(4, self.frame.local(id));
+                } else {
+                    address(self.e, 4, self.frame.local(id));
+                }
                 self.f.locals[id.0 as usize].ty
             }
+            mir::PlaceBase::SliceElement { slice, .. } => {
+                self.load(slice, 4);
+                self.slice_element_type(self.ty(slice))
+            }
             mir::PlaceBase::Pointer(v) => {
-                if carried {
-                    self.e.load(4, self.frame.scratch);
-                } else {
-                    self.load(v, 4);
-                }
+                self.load(v, 4);
                 match self.p.types.underlying_kind(self.ty(v)) {
-                    Some(mir::TypeKind::Pointer(t)) => *t,
+                    Some(mir::TypeKind::Pointer(t) | mir::TypeKind::RawPointer(t)) => *t,
                     _ => unreachable!("validated pointer"),
                 }
             }
@@ -193,10 +203,39 @@ impl Context<'_> {
                 ty
             }
         };
-        for projection in &p.projections[usize::from(carried)..] {
+        if keep_base {
+            self.e.emit(0, 6, 4, 0, 0);
+        }
+        if let mir::PlaceBase::Pointer(v) = p.base
+            && matches!(
+                self.p.types.underlying_kind(self.ty(v)),
+                Some(mir::TypeKind::Pointer(_))
+            )
+        {
+            self.check_reference_base();
+            self.load_word(v, 1, 2);
+            self.e.emit(0, 4, 4, 2, 0);
+        }
+        if let mir::PlaceBase::SliceElement { slice, index } = p.base {
+            self.load(index, 2);
+            self.load_word(slice, 1, 3);
+            self.e.emit(0, 2, 2, 3, 0);
+            self.e
+                .immediate(3, layout::data(&self.p.types, ty, span)?.size);
+            self.e.emit(3, 2, 2, 3, 0);
+            self.e
+                .emit(0, 4, 4, 2, super::slices::BACKING_PREFIX as i16);
+        }
+        for projection in &p.projections {
             match projection {
                 mir::Projection::Dereference => {
+                    self.e.emit(7, 2, 4, 0, 4);
                     self.e.emit(7, 4, 4, 0, 0);
+                    self.check_reference_base();
+                    if keep_base {
+                        self.e.emit(0, 6, 4, 0, 0);
+                    }
+                    self.e.emit(0, 4, 4, 2, 0);
                     ty = match self.p.types.underlying_kind(ty) {
                         Some(mir::TypeKind::Pointer(t)) => *t,
                         _ => unreachable!("validated dereference"),
@@ -216,6 +255,11 @@ impl Context<'_> {
             }
         }
         Ok(())
+    }
+
+    fn check_reference_base(&mut self) {
+        self.e.emit(13, 3, 4, 0, 0);
+        self.e.trap_if_nonzero(3);
     }
     fn offset(
         &mut self,

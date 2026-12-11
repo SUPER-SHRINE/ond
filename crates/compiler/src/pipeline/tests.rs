@@ -61,7 +61,7 @@ mod tests {
     #[test]
     fn public_pipeline_uses_mir_for_byte_literals_and_user_defined_str() {
         for source in [
-            "package main\nfunc main() { var text: [3]u8 = \"abc\"; _ = text; }\n",
+            "package main\nfunc main() { var text: string = \"abc\"; _ = text; }\n",
             "package main\ntype str [2]u8\nfunc main() { var value: str; _ = value; }\n",
         ] {
             let root = temp_dir();
@@ -144,12 +144,11 @@ mod tests {
     }
 
     #[test]
-    fn compile_project_rejects_addr_of_composite_literal() {
-        let error = compile_project_error(&[(
-            "main.ond",
-            "package main\n\ntype Item struct {\n    Value: u32\n}\n\nfunc main() {\n    var item: *Item = &Item{ Value: 1 as u32 }\n}\n",
-        )]);
-        assert!(error.contains("`&T{...}` is not supported"));
+    fn compile_project_accepts_addr_of_composite_literal() {
+        let root = temp_dir();
+        write_file(&root, "ond.toml", "[project]\nname=\"sample\"\n");
+        write_file(&root, "main.ond", "package main\ntype Item struct { Value: u32 }\nfunc main() { var item: *Item = &Item{ Value: 1 }; _ = item.Value }");
+        assert!(compile_project(root).is_ok());
     }
 
     #[test]
@@ -233,7 +232,7 @@ mod tests {
         write_file(
             &root,
             "main.ond",
-            "package main\n\nfunc init() {\n}\n\nfunc main() {\n}\n",
+            "package main\n\nfunc init() {\n}\n\nfunc main() {\n_ = init }\n",
         );
         compile_project(&root).expect("init is an ordinary function name");
     }

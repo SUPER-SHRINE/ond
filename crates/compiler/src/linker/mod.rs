@@ -3,6 +3,8 @@ use crate::ir::object::{Object, RelocationKind, SectionKind};
 use ond_protocol::debug::{DebugInfo, DebugObject, DebugRange, FunctionDebug, UnwindRow};
 use std::collections::BTreeMap;
 mod executable;
+mod gc;
+pub(crate) mod interface_tables;
 mod symbols;
 pub use executable::self_boot_prefix;
 #[cfg(test)]
@@ -85,6 +87,18 @@ fn link_with_ownership(
     executable_prefix: Option<u32>,
 ) -> Result<LinkedOutput, LinkError> {
     validate::validate(objects)?;
+    let directory = gc::directory(objects, plan)?;
+    let uses_gc = directory.is_some();
+    let selectors = interface_tables::selectors(objects, plan)?;
+    let mut with_metadata = Vec::new();
+    let objects = if uses_gc || selectors.is_some() {
+        with_metadata.extend_from_slice(objects);
+        with_metadata.extend(directory);
+        with_metadata.extend(selectors);
+        &with_metadata
+    } else {
+        objects
+    };
     let ram_size = plan.memory_size;
     let stack_size = plan.stack_size;
     let memory_end = plan
@@ -94,7 +108,10 @@ fn link_with_ownership(
     if ram_size == 0 || stack_size == 0 || stack_size >= ram_size {
         return Err(link_error("invalid RAM/stack configuration"));
     }
-    if plan.memory_base % 4 != 0 || memory_end % 8 != 0 || stack_size % 4 != 0 {
+    if !plan.memory_base.is_multiple_of(4)
+        || !memory_end.is_multiple_of(4)
+        || !stack_size.is_multiple_of(4)
+    {
         return Err(link_error("memory/stack must be word-aligned"));
     }
     let readonly_end = if let Some(r) = plan.read_only {
@@ -185,7 +202,11 @@ fn link_with_ownership(
         });
     }
 
-    let mut load_cursor = plan.memory_base;
+    let mut load_cursor = if plan.read_only.is_some() {
+        plan.memory_base.max(4)
+    } else {
+        plan.memory_base
+    };
     let mut rom_cursor = plan.read_only.map_or(0, |r| r.base);
     if let Some(prefix) = executable_prefix {
         load_cursor = executable::place(&mut linked_sections, plan, prefix)?;
@@ -217,6 +238,7 @@ fn link_with_ownership(
         .checked_add(ram_size)
         .and_then(|end| end.checked_sub(stack_size))
         .ok_or_else(|| link_error("invalid RAM/stack configuration"))?;
+    load_cursor = align_up(load_cursor, 4)?;
     if load_cursor > stack_bottom {
         return Err(link_error("final image does not fit before stack"));
     }
@@ -228,6 +250,7 @@ fn link_with_ownership(
         plan,
         load_cursor,
         stack_bottom,
+        uses_gc.then_some(memory_end),
     )?;
     let mut slot_interiors = Vec::new();
     for (i, o) in objects.iter().enumerate() {
@@ -369,7 +392,7 @@ fn link_with_ownership(
                         && symbol.offset == function.offset
                         && symbol.size == function.size
                 })
-                || function.frame_size % 8 != 0
+                || function.frame_size % 4 != 0
                 || (function.return_address_offset != 0
                     && (function.return_address_offset % 4 != 0
                         || function
@@ -385,7 +408,7 @@ fn link_with_ownership(
                     || row.offset > end
                     || row.offset % 4 != 0
                     || !positions.insert(row.offset)
-                    || row.cfa_sp_offset % 8 != 0
+                    || row.cfa_sp_offset % 4 != 0
                     || row.cfa_sp_offset > function.frame_size
                     || matches!(row.return_address, ond_protocol::debug::ReturnAddressLocation::StackOffset(offset) if offset % 4 != 0 || offset.checked_add(4).is_none_or(|end| end > row.cfa_sp_offset))
                 {

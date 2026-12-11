@@ -1,6 +1,23 @@
 //! Source-to-MIR regression tests for mandatory constant evaluation.
 use crate::{ir::hir, test_support::compile};
 
+#[test]
+fn string_literals_always_have_builtin_string_type() {
+    let declarations = "package main\ntype Address string\nfunc main() {}\n";
+    let source = format!("{declarations}var address:Address=\"a\"\n");
+    crate::test_support::reject(
+        &source,
+        None,
+        "expected `main.Address`, found `string`",
+        "\"a\"",
+    );
+    compile(
+        &format!("{declarations}var AddressValue:Address=\"a\" as Address\n"),
+        None,
+    )
+    .unwrap();
+}
+
 fn value(declarations: &str, expression: &str) -> hir::Expr {
     let result = compile(
         &format!("package main\n{declarations}\nconst Result = {expression}\nfunc main() {{}}\n"),
@@ -47,7 +64,7 @@ fn shifts_use_lhs_width_and_exact_left_shift() {
 
 #[test]
 fn nested_aggregate_constants_and_implicit_zeros() {
-    let declarations = "type S struct { xs: [3]u8; label: [3]u8; p: *u8; }\nconst A = S{xs: [3]u8{1: 5 + 2}, label: \"abc\"}";
+    let declarations = "type S struct { xs: [3]u8; label: string; p: *u8; }\nconst A = S{xs: [3]u8{1: 5 + 2}, label: \"abc\"}";
     integer(declarations, "A.xs[1]", 7);
     integer(declarations, "A.xs[0]", 0);
     integer(declarations, "len(A.label)", 3);
@@ -74,7 +91,7 @@ fn nested_aggregate_constants_and_implicit_zeros() {
 
 #[test]
 fn aggregate_constants_reach_mir_as_independent_values() {
-    let result = compile("package main\ntype S struct { x: i32; }\nconst C = [2]S{S{x: 7}}\nfunc main() {}\nfunc result() -> i32 { var a = C; a[0].x = 9; var b = C; return b[0].x; }\n", None).unwrap();
+    let result = compile("package main\ntype S struct { x: i32; }\nconst C = [2]S{S{x: 7}}\nfunc main() {_ = result }\nfunc result() -> i32 { var a = C; a[0].x = 9; var b = C; return b[0].x; }\n", None).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![7]
@@ -83,7 +100,7 @@ fn aggregate_constants_reach_mir_as_independent_values() {
 
 #[test]
 fn casts_and_indices_emit_the_checked_exact_result() {
-    let result = compile("package main\nfunc main() {}\nfunc result() -> i32 { var a = [2]i32{4, 7}; var x = ((2000000000 * 2) / 2000000000) as i32; return a[((2000000000 * 2) / 2000000000) - 1] + x; }\n", None).unwrap();
+    let result = compile("package main\nfunc main() {_ = result }\nfunc result() -> i32 { var a = [2]i32{4, 7}; var x = ((2000000000 * 2) / 2000000000) as i32; return a[((2000000000 * 2) / 2000000000) - 1] + x; }\n", None).unwrap();
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![9]
@@ -100,7 +117,7 @@ fn invalid_constants_produce_source_diagnostics() {
         "const X = [1]u8{250 + 6}",
         "const X = false && f()",
         "const X = [1]bool{f()}",
-        "const X = new(u8)",
+        "const X = &[1]u8{}",
         "const X: *u8 = 1 as *u8",
         "const X = nil",
     ] {

@@ -1,7 +1,7 @@
 # Debug metadataとfaultの契約case
 <!-- ond-spec-id: conformance/cases/debug-fault-contracts -->
 
-適用版はOnd v1、Kagura v1、artifact Contract revision 8とし、[debug schemaと操作](../../debug-metadata/v1.md)、[target fault表](../../targets/kagura-v1/machine.md#faultと観測結果)から期待を導く。\
+適用版はOnd v1、Kagura v1、artifact Contract revision 14とし、[debug schemaと操作](../../debug-metadata/v1.md)、[target fault表](../../targets/kagura-v1/machine.md#faultと観測結果)から期待を導く。\
 各操作は独立した入力とstateで行い、検査対象を下記のschema、区間、lookup、復元、CPU faultの各操作で指定する。
 
 ## Debug共有入力
@@ -17,7 +17,7 @@ Oに所属するDebugObject Dの全JSON値は次のとおりである。
 
 配置入力の論理値はread_only=null、memory_base4040、memory_size65592、stack_size8192、entry_symbol="F"、heap_base_symbol="heap"、stack_bottom_symbol="bottom"とし、Textの最終addressを4096に指定する。\
 link前の操作はschema・Object所属・symbol区間・数値条件の検査であり、CPU実行は行わない。\
-link後操作には標準実行バイナリIを使い、ヘッダはmagic=ONDX、version=target=abi=1、image_size=120、entry_address=4096、initial_sp=69632、section_count=1とする。\
+link後操作には標準実行バイナリIを使い、ヘッダはmagic=ONDX、version=target=1、abi=3、image_size=120、entry_address=4096、initial_sp=69632、section_count=1とする。\
 唯一のrecordはkind=Text、file_offset=56、file_size=memory_size=64、memory_address=4096、alignment=4とし、payloadはOの64個のzero byteである。\
 これらを[wire規則](../../artifacts.md#標準実行バイナリ)でencodeした120 byteをIの全bytesとする。\
 DebugInfoはDの位置へ4096を加算した値、Iの全bytesから求めたbuild_id、stack_bottom=61440、stack_top=69632で構成し、postlinkのschema・区間とlookupを検査する。
@@ -51,4 +51,4 @@ func main() { trap "reason" }
 ```
 
 `FAULT-01.nil-unmapped`は既存`NIL-02.call`と同じunmapped address0を前提にBUS_FAULTを比較する。\
-`FAULT-01.raw-unaligned`は`package main`と`func main(){var p=536870913 as u32 as *u32;_=*p}`の2行（LF区切り・末尾LFあり）を同じ初期stateで実行し、UNALIGNED_ACCESSとfaulting_pcが当該load命令のPCであることを比較する。
+`FAULT-01.raw-unaligned`は`package main`と`func main(){unsafe{var p=536870913 as raw *u32;_=*p}}`の2行（LF区切り・末尾LFあり）を同じ初期stateで実行し、UNALIGNED_ACCESSとfaulting_pcが当該load命令のPCであることを比較する。

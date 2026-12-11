@@ -9,9 +9,9 @@ pub mod link;
 pub mod object;
 pub use ond_interface as interface;
 
-pub const REVISION: u32 = 8;
+pub const REVISION: u32 = 14;
 pub const TARGET: &str = "kagura-v1";
-pub const ABI: &str = "ond-kagura-v2";
+pub const ABI: &str = "ond-kagura-v4";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +31,12 @@ impl Default for Contract {
 }
 impl Contract {
     pub fn validate(&self) -> Result<(), String> {
+        if self.revision < REVISION && self.target == TARGET {
+            return Err(format!(
+                "unsupported Ond contract revision {} (expected {REVISION}); rebuild with the current compiler",
+                self.revision
+            ));
+        }
         if self != &Self::default() {
             return Err(format!("unsupported Ond contract: {self:?}"));
         }
@@ -66,6 +72,68 @@ pub struct PackageArtifact {
     pub initializer: Option<String>,
     pub object: object::Object,
     pub debug: debug::DebugObject,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escape_summary: Option<EscapeSummary>,
+}
+
+pub const ESCAPE_SUMMARY_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EscapeSummary {
+    pub version: u32,
+    pub noescape: BTreeMap<String, Vec<u32>>,
+}
+
+impl<'de> Deserialize<'de> for EscapeSummary {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Current {
+            #[serde(deserialize_with = "escape_version::<true, _>")]
+            version: u32,
+            #[serde(deserialize_with = "unique_map")]
+            noescape: BTreeMap<String, Vec<u32>>,
+        }
+        #[derive(Deserialize)]
+        struct Future {
+            #[serde(deserialize_with = "escape_version::<false, _>")]
+            version: u32,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Current(Current),
+            Future(Future),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::Current(summary) => {
+                if summary.noescape.iter().any(|(name, indices)| {
+                    name.is_empty() || indices.windows(2).any(|pair| pair[0] >= pair[1])
+                }) {
+                    return Err(serde::de::Error::custom("invalid escape summary entries"));
+                }
+                Ok(Self {
+                    version: summary.version,
+                    noescape: summary.noescape,
+                })
+            }
+            Wire::Future(summary) => Ok(Self {
+                version: summary.version,
+                noescape: BTreeMap::new(),
+            }),
+        }
+    }
+}
+
+fn escape_version<'de, const CURRENT: bool, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<u32, D::Error> {
+    let version = u32::deserialize(d)?;
+    if (version == ESCAPE_SUMMARY_VERSION) == CURRENT {
+        Ok(version)
+    } else {
+        Err(serde::de::Error::custom("invalid escape summary version"))
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

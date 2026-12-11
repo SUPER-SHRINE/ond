@@ -8,12 +8,14 @@ mod validate_operations;
 mod validate_types;
 
 use crate::project::PackageId;
-pub use crate::semantic::{FunctionType, TypeId, TypeKind, TypeTable};
+pub use crate::semantic::{FunctionType, MethodKey, TypeId, TypeKind, TypeTable};
 use crate::source::Span;
 
 pub use display::format_project;
 pub(crate) use narrow_f32_roundtrip::elide_narrow_f32_roundtrips;
 pub use validate::{ValidationError, validate_function, validate_project};
+
+pub const INTERFACE_ADAPTER_PREFIX: &str = "\u{1}ond.interface.adapter.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -48,7 +50,6 @@ pub struct Static {
     pub value: StaticValue,
     pub exported: bool,
     /// The logical value excludes the trailing zero stored in read-only data.
-    pub null_terminated: bool,
     pub span: Span,
 }
 
@@ -66,6 +67,7 @@ pub enum StaticValueKind {
     NumericBits(u64),
     Bool(bool),
     Nil,
+    StringBytes(Vec<u8>),
     Function {
         symbol: String,
         signature: FunctionType,
@@ -134,6 +136,13 @@ pub enum InstructionKind {
         outputs: Vec<(crate::inline_asm::Register, TypeId)>,
     },
     Constant(Constant),
+    PackClosure {
+        symbol: String,
+        environment: ValueId,
+    },
+    CaptureEnvironment {
+        base: ValueId,
+    },
     Unary {
         op: UnaryOp,
         operand: ValueId,
@@ -149,7 +158,57 @@ pub enum InstructionKind {
         to: TypeId,
         behavior: CastBehavior,
     },
+    SliceMake {
+        length: ValueId,
+        capacity: ValueId,
+    },
+    SliceAppend {
+        slice: ValueId,
+        values: Vec<ValueId>,
+        spread: bool,
+    },
+    SliceRange {
+        slice: ValueId,
+        lo: ValueId,
+        hi: ValueId,
+    },
+    SliceMeasure {
+        slice: ValueId,
+        capacity: bool,
+    },
+    StringIndex {
+        base: ValueId,
+        index: ValueId,
+    },
+    StringConcat {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    StringEqual {
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    StringConvert {
+        value: ValueId,
+    },
+    InterfacePack {
+        value: ValueId,
+        by_reference: bool,
+        table: String,
+        keys: Vec<crate::semantic::MethodKey>,
+    },
+    InterfaceNarrow {
+        value: ValueId,
+    },
+    InterfaceReceiver {
+        value: ValueId,
+    },
+    InterfaceLookup {
+        value: ValueId,
+        key: crate::semantic::MethodKey,
+    },
     AddressOf(Place),
+    LocalStorageLive(LocalId),
     Load {
         place: Place,
         access: AccessKind,
@@ -174,6 +233,10 @@ pub enum InstructionKind {
 }
 
 impl InstructionKind {
+    pub fn operands(&self) -> Vec<ValueId> {
+        validate_flow::operands(self)
+    }
+
     pub fn effects(&self) -> Effects {
         match self {
             Self::InlineAssembly { .. } => Effects {
@@ -189,7 +252,62 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::Constant(_) | Self::Unary { .. } | Self::AddressOf(_) => Effects::PURE,
+            Self::Constant(_)
+            | Self::PackClosure { .. }
+            | Self::CaptureEnvironment { .. }
+            | Self::Unary { .. }
+            | Self::SliceMeasure { .. }
+            | Self::InterfacePack {
+                by_reference: true, ..
+            }
+            | Self::InterfaceNarrow { .. }
+            | Self::InterfaceReceiver { .. } => Effects::PURE,
+            Self::InterfacePack {
+                by_reference: false,
+                ..
+            } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: true,
+                calls: true,
+            },
+            Self::InterfaceLookup { .. } => Effects {
+                memory: MemoryEffect::Read,
+                may_trap: true,
+                calls: false,
+            },
+            Self::SliceMake { .. }
+            | Self::SliceAppend { .. }
+            | Self::StringConvert { .. }
+            | Self::StringConcat { .. } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: true,
+                calls: true,
+            },
+            Self::StringEqual { .. } => Effects {
+                memory: MemoryEffect::Read,
+                may_trap: false,
+                calls: false,
+            },
+            Self::StringIndex { .. } => Effects {
+                memory: MemoryEffect::Read,
+                may_trap: true,
+                calls: false,
+            },
+            Self::SliceRange { .. } => Effects {
+                memory: MemoryEffect::None,
+                may_trap: true,
+                calls: false,
+            },
+            Self::AddressOf(place) => Effects {
+                memory: MemoryEffect::None,
+                may_trap: place.requires_ordered_access(),
+                calls: false,
+            },
+            Self::LocalStorageLive(_) => Effects {
+                memory: MemoryEffect::Write,
+                may_trap: true,
+                calls: true,
+            },
             Self::Binary { overflow, .. } => Effects {
                 memory: MemoryEffect::None,
                 may_trap: matches!(overflow, OverflowBehavior::Checked),
@@ -259,11 +377,13 @@ pub struct Place {
 
 impl Place {
     pub fn requires_ordered_access(&self) -> bool {
-        matches!(self.base, PlaceBase::Pointer(_))
-            || self
-                .projections
-                .iter()
-                .any(|projection| matches!(projection, Projection::Dereference))
+        matches!(
+            self.base,
+            PlaceBase::Pointer(_) | PlaceBase::SliceElement { .. }
+        ) || self
+            .projections
+            .iter()
+            .any(|projection| matches!(projection, Projection::Dereference))
     }
 }
 
@@ -272,6 +392,7 @@ pub enum PlaceBase {
     Local(LocalId),
     Static { symbol: String, ty: TypeId },
     Pointer(ValueId),
+    SliceElement { slice: ValueId, index: ValueId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,15 +415,21 @@ pub enum Projection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Check {
     Bounds { index: ValueId, length: ValueId },
+    SliceBounds { slice: ValueId, index: ValueId },
     NonZero { value: ValueId },
     SignedDivisionOverflow { lhs: ValueId, rhs: ValueId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Callee {
-    Intrinsic(crate::semantic::Intrinsic),
     Direct(String),
     Indirect(ValueId),
+}
+
+pub fn environment_signature(signature: &FunctionType) -> FunctionType {
+    let mut signature = signature.clone();
+    signature.parameters.insert(0, TypeId::U32);
+    signature
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -475,6 +602,10 @@ pub enum Constant {
         ty: TypeId,
     },
     Nil(TypeId),
+    StringBytes {
+        bytes: Vec<u8>,
+        ty: TypeId,
+    },
     Function {
         symbol: String,
         signature: FunctionType,
@@ -491,6 +622,7 @@ impl Constant {
             | Self::NumericBits { ty, .. }
             | Self::Bool { ty, .. }
             | Self::Nil(ty)
+            | Self::StringBytes { ty, .. }
             | Self::Function { ty, .. } => *ty,
         }
     }

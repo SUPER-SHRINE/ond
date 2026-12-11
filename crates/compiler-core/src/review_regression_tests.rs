@@ -32,7 +32,7 @@ fn simple_setter_resolves_typed_operands_before_literal_contexts() {
         "var x:u32;b[0 as u16]=x",
         "b[0]=1",
     ] {
-        test_support::compile(&format!("package main\ntype B [1]u32\noperator(b:*B) []=(i:u16,x:u16){{}}\nfunc main(){{var b:B;{body}}}\n"),None).expect("typed operands select a matching custom or builtin setter");
+        test_support::compile(&format!("package main\ntype B [1]u32\noperator(b:*B) []=(_:u16,_:u16){{}}\nfunc main(){{var b:B;{body}}}\n"),None).expect("typed operands select a matching custom or builtin setter");
     }
 }
 
@@ -52,8 +52,7 @@ fn scalar_compound_assignment_applies_custom_priority_and_result_type() {
 
 #[test]
 fn custom_setter_cannot_assign_through_a_constant_root() {
-    let prefix =
-        "package main\ntype B [1]u32\noperator(b:*B) []=(i:u32,x:u32){(b as u32 as *u32)[i]=x}\n";
+    let prefix = "package main\ntype B [1]u32\noperator(b:*B) []=(i:u32,x:u32){(*b)[i as u64]=x}\n";
     assert!(
         test_support::compile(
             &format!("{prefix}const X=B{{1}}\nfunc main(){{X[0]=9}}\n"),
@@ -69,17 +68,17 @@ fn custom_setter_cannot_assign_through_a_constant_root() {
 }
 
 #[test]
-fn unused_generic_bodies_obey_declaration_scope_rules() {
+fn unused_function_bodies_obey_declaration_scope_rules() {
     let declarations = [
-        "func unused[T](x:T){var x:T}",
-        "func unused[T](x:T){const y=1;var y:T}",
-        "func unused[T](x:T){var y:T;const y=1}",
-        "func unused[T](x:T){x:=x}",
-        "func unused[T](x:T){_:=x}",
-        "func unused[T](x:T){y,y:=x,x}",
-        "func unused[T](x:T){const y=1;y,z:=1,x;_=z}",
-        "func unused[T](x:T,x:T){}",
-        "type Box[T] struct{Value:T}\nfunc(b:Box[T]) unused(){var b:Box[T]}",
+        "func unused(x:u32){var x:u32}",
+        "func unused(x:u32){const y=1;var y:u32}",
+        "func unused(x:u32){var y:u32;const y=1}",
+        "func unused(x:u32){x:=x}",
+        "func unused(x:u32){_:=x}",
+        "func unused(x:u32){y,y:=x,x}",
+        "func unused(x:u32){const y=1;y,z:=1,x;_=z}",
+        "func unused(x:u32,x:u32){}",
+        "type Box struct{Value:u32}\nfunc(b:Box) unused(){var b:Box}",
     ];
     for declaration in declarations {
         assert!(
@@ -91,7 +90,7 @@ fn unused_generic_bodies_obey_declaration_scope_rules() {
             "{declaration}"
         );
     }
-    test_support::compile("package main\nfunc unused[T](x:T){x,y:=x,x;_=y;{var x:T;_=x};{x:=x;_=x};const z=1;{z,w:=x,x;_=z;_=w}}\nfunc main(){}\n",None).expect("nested shadowing and same-block variable reuse remain valid");
+    test_support::compile("package main\nfunc unused(x:u32){x,y:=x,x;_=y;{var x:u32;_=x};{x:=x;_=x};const z=1;_=z;{z,w:=x,x;_=z;_=w}}\nfunc main(){_ = unused }\n",None).expect("nested shadowing and same-block variable reuse remain valid");
 }
 
 #[test]
@@ -103,19 +102,8 @@ fn nested_index_assignment_preserves_readonly_and_setter_rules() {
         let error = test_support::compile(&source, None).expect_err("constant array is readonly");
         assert!(!format!("{error:?}").contains("internal MIR"));
     }
-    let source = "package main\ntype T struct{}\noperator(t:T) []=(index:u32,value:u32){}\nfunc main(){var t:T;idx:=[1]u32{0};var i:u32;t[idx[i]]=5}\n";
+    let source = "package main\ntype T struct{}\noperator(t:T) []=(_:u32,_:u32){}\nfunc main(){var t:T;idx:=[1]u32{0};var i:u32;t[idx[i]]=5}\n";
     test_support::compile(source, None).expect("setter-only nested index");
-}
-
-#[test]
-fn unused_generic_nested_index_validates_value_names() {
-    for usage in ["_=a[missing[i]]", "a[missing[i]]()"] {
-        let source =
-            format!("package main\nfunc unused[T](a:*T){{var i:u32;{usage}}}\nfunc main(){{}}\n");
-        let error = test_support::compile(&source, None).expect_err("undefined nested index base");
-        assert!(format!("{error:?}").contains("missing"));
-    }
-    test_support::compile("package main\ntype Box[T] struct{Value:T}\nfunc Id[T](x:T)->T{return x}\nfunc unused[T](x:Box[T]){var f:func(Box[T])->Box[T]=Id[Box[T]];_=f}\nfunc main(){var b:Box[u8];var f:func(Box[u8])->Box[u8]=Id[Box[u8]];_=f(b)}\n",None).expect("nested type argument remains a generic function value");
 }
 
 #[test]
@@ -146,7 +134,7 @@ fn source_information_calls_keep_runtime_value_boundaries() {
         );
     }
     let source = format!(
-        "package main\n{}func observe()->(u8,u32){{return thisLine() as u8,thisLine()+4294967295}}\nfunc main(){{}}\n",
+        "package main\n{}func observe()->(u8,u32){{return thisLine() as u8,thisLine()+4294967295}}\nfunc main(){{_ = observe}}\n",
         "\n".repeat(260)
     );
     test_support::compile(&source, None).expect("source builtin operations are runtime operations");
@@ -156,12 +144,12 @@ fn source_information_calls_keep_runtime_value_boundaries() {
 fn compound_index_resolves_write_after_arithmetic_and_updates() {
     for update in ["+=1", "++", "--"] {
         let source = format!(
-            "package main\ntype B [1]u32\noperator(b:*B) [](i:u8)->u32{{return 2}}\noperator(b:*B) []=(i:u16,v:bool){{}}\nfunc main(){{var b:B;b[0]{update}}}\n"
+            "package main\ntype B [1]u32\noperator(b:*B) [](_:u8)->u32{{return 2}}\noperator(b:*B) []=(_:u16,_:bool){{}}\nfunc main(){{var b:B;b[0]{update}}}\n"
         );
         test_support::compile(&source, None)
             .expect("inapplicable setter does not constrain read index");
         let source = format!(
-            "package main\ntype B struct{{Value:u32}}\noperator(b:*B) [](i:u8)->u32{{return b.Value}}\noperator(b:*B) []=(i:u8,v:u32){{b.Value=v}}\nfunc main(){{var b:B;b[0]{update}}}\n"
+            "package main\ntype B struct{{Value:u32}}\noperator(b:*B) [](_:u8)->u32{{return b.Value}}\noperator(b:*B) []=(_:u8,v:u32){{b.Value=v}}\nfunc main(){{var b:B;b[0]{update}}}\n"
         );
         test_support::compile(&source, None).expect("custom index updates share compound lowering");
     }
@@ -182,8 +170,8 @@ fn compound_index_keeps_literal_conflicts_readonly_and_result_checks() {
 #[test]
 fn builtin_index_does_not_take_context_from_inapplicable_setter() {
     for declaration in [
-        "operator(b:*B) []=(i:bool,v:bool){}",
-        "operator(b:*B) []=(i:u8,v:u32){}",
+        "operator(b:*B) []=(_:bool,_:bool){}",
+        "operator(b:*B) []=(_:u8,_:u32){}",
     ] {
         let source = format!(
             "package main\ntype B [1]u32\n{declaration}\nfunc main(){{var b:B;b[0]+=1;b[0]++;b[0]--}}\n"
@@ -194,39 +182,39 @@ fn builtin_index_does_not_take_context_from_inapplicable_setter() {
 
 #[test]
 fn compound_index_literal_is_checked_only_in_final_context() {
-    test_support::compile("package main\ntype B *u32\noperator(b:B) []=(i:u32,v:u32){}\nfunc main(){var b:B;b[2147483648]+=1}\n",None).expect("u32 context accepts a literal beyond i32");
+    test_support::compile("package main\ntype B [1]u32\noperator(b:*B) [](_:u32)->u32{return 0}\noperator(b:*B) []=(_:u32,_:u32){}\nfunc main(){var b:B;b[2147483648]+=1}\n",None).expect("u32 context accepts a literal beyond i32");
     let source = "package main\ntype B [1]u32\noperator(b:*B) []=(i:u32,v:u32){}\nfunc main(){var b:B;b[2147483648]+=1}\n";
     let error = test_support::compile(source, None).unwrap_err();
     assert!(
         format!("{error:?}").contains("constant index out of bounds"),
         "{error:?}"
     );
-    let source = "package main\ntype B *u32\noperator(b:B) []=(i:u8,v:u32){}\nfunc main(){var b:B;b[0]+=1}\n";
+    let source = "package main\ntype B *u32\noperator(b:B) []=(_:u8,_:u32){}\nfunc main(){var b:B;b[0]+=1}\n";
     assert!(
         test_support::compile(source, None).is_err(),
-        "builtin pointer read requires u32 even with custom setter"
+        "scalar managed pointers have no builtin index operation"
     );
 }
 
 #[test]
 fn indexed_increment_keeps_numeric_operand_requirement() {
-    let prefix = "package main\ntype E struct{}\noperator(e:E)+(v:i32)->E{return e}\ntype B struct{}\noperator(b:*B) [](i:u8)->E{return E{}}\noperator(b:*B) []=(i:u8,v:E){}\n";
+    let prefix = "package main\ntype E struct{}\noperator(e:E)+(_:i32)->E{return e}\ntype B struct{}\noperator(b:*B) [](_:u8)->E{return E{}}\noperator(b:*B) []=(_:u8,_:E){}\n";
     test_support::compile(&format!("{prefix}func main(){{var b:B;b[0]+=1}}\n"), None)
         .expect("general compound custom operator remains valid");
     assert!(
         test_support::compile(&format!("{prefix}func main(){{var b:B;b[0]++}}\n"), None).is_err()
     );
-    test_support::compile("package main\ntype N u32\noperator(n:N)+(v:N)->N{return n}\ntype B struct{}\noperator(b:*B) [](i:u8)->N{return 0 as N}\noperator(b:*B) []=(i:u8,v:N){}\nfunc main(){var b:B;b[0]++;b[0]--}\n",None).expect("named numeric index remains updatable");
+    test_support::compile("package main\ntype N u32\noperator(n:N)+(_:N)->N{return n}\ntype B struct{}\noperator(b:*B) [](_:u8)->N{return 0 as N}\noperator(b:*B) []=(_:u8,_:N){}\nfunc main(){var b:B;b[0]++;b[0]--}\n",None).expect("named numeric index remains updatable");
 }
 
 #[test]
 fn operator_context_respects_receiver_addressability() {
-    test_support::compile("package main\ntype N i32\noperator(n:*N)+(rhs:u8)->N{return 9 as N}\nfunc get()->N{return 1 as N}\nfunc main(){var n:N=get()+1;_=n;var m:N;m+=1}\n",None).expect("nonaddressable receiver uses builtin context");
+    test_support::compile("package main\ntype N i32\noperator(n:*N)+(_:u8)->N{return 9 as N}\nfunc get()->N{return 1 as N}\nfunc main(){var n:N=get()+1;_=n;var m:N;m+=1}\n",None).expect("nonaddressable receiver uses builtin context");
 }
 
 #[test]
-fn qualified_generic_probe_respects_value_shadowing() {
-    test_support::compile("package main\nimport p \"test/shared\"\ntype S struct{Id:[1]func()->u32}\nfunc one()->u32{return 1}\nfunc main(){var g:func(u32)->u32=p.Id[u32];_=g; p:=S{Id:[1]func()->u32{one}};var i:u32;var f:func()->u32=p.Id[i];_=f()}\n",Some("package shared\nfunc Id[T](x:T)->T{return x}\n")).expect("local value precedes imported generic lookup");
+fn qualified_index_respects_value_shadowing() {
+    test_support::compile("package main\nimport p \"test/shared\"\ntype S struct{Id:[1]func()->u32}\nfunc one()->u32{return 1}\nfunc main(){var g:func(u32)->u32=p.Id;_=g; p:=S{Id:[1]func()->u32{one}};var i:u32;var f:func()->u32=p.Id[i];_=f()}\n",Some("package shared\nfunc Id(x:u32)->u32{return x}\n")).expect("local value precedes imported function lookup");
 }
 
 #[test]
@@ -240,7 +228,7 @@ fn fixed_boolean_results_precede_custom_operand_contexts() {
         "true",
     ] {
         let source = format!(
-            "package main\ntype B [1]bool\noperator(b:*B) []=(i:u8,v:u8){{}}\nfunc main(){{var b:B;b[0]={value}}}\n"
+            "package main\ntype B [1]bool\noperator(b:*B) []=(_:u8,_:u8){{}}\nfunc main(){{var b:B;b[0]={value}}}\n"
         );
         test_support::compile(&source, None)
             .expect("fixed bool result makes numeric setter inapplicable");
@@ -252,7 +240,7 @@ fn indexed_float_updates_use_the_selected_numeric_one() {
     for body in [
         "var a:[1]f32;a[0]++;a[0]--",
         "var a:[1]F;a[0]++;a[0]--",
-        "var a:[1]f32;var p:*f32=&a[0];p[0]++;p[0]--",
+        "var a:[1]f32;var p:*[1]f32=&a;p[0]++;p[0]--",
     ] {
         test_support::compile(
             &format!("package main\ntype F f32\nfunc main(){{{body}}}\n"),
@@ -260,7 +248,7 @@ fn indexed_float_updates_use_the_selected_numeric_one() {
         )
         .expect("builtin float update");
     }
-    test_support::compile("package main\ntype F f32\noperator(n:F)+(v:u8)->F{return n}\noperator(n:F)-(v:u8)->F{return n}\ntype B struct{Value:F}\noperator(b:*B) [](i:u8)->F{return b.Value}\noperator(b:*B) []=(i:u8,v:F){b.Value=v}\nfunc main(){var b:B;b[0]++;b[0]--}\n",None).expect("custom numeric RHS determines one type");
+    test_support::compile("package main\ntype F f32\noperator(n:F)+(_:u8)->F{return n}\noperator(n:F)-(_:u8)->F{return n}\ntype B struct{Value:F}\noperator(b:*B) [](_:u8)->F{return b.Value}\noperator(b:*B) []=(_:u8,v:F){b.Value=v}\nfunc main(){var b:B;b[0]++;b[0]--}\n",None).expect("custom numeric RHS determines one type");
 }
 
 #[test]
@@ -276,5 +264,5 @@ fn indexed_arithmetic_keeps_source_receiver_addressability() {
             "{operation}"
         );
     }
-    test_support::compile("package main\ntype N i32\noperator(n:*N)+(v:u8)->N{return 9 as N}\ntype B [1]N\noperator(b:*B) [](i:u32)->N{return 2 as N}\nfunc main(){var b:B;b[0]+=1}\n",None).expect("nonaddressable numeric getter uses builtin RHS context");
+    test_support::compile("package main\ntype N i32\noperator(n:*N)+(_:u8)->N{return 9 as N}\ntype B [1]N\noperator(b:*B) [](_:u32)->N{return 2 as N}\nfunc main(){var b:B;b[0]+=1}\n",None).expect("nonaddressable numeric getter uses builtin RHS context");
 }

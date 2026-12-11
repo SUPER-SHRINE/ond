@@ -75,8 +75,7 @@ pub fn scalar(types: &TypeTable, ty: TypeId) -> bool {
                 | TypeKind::Bool
                 | TypeKind::F32
                 | TypeKind::Q16
-                | TypeKind::Pointer(_)
-                | TypeKind::Function(_)
+                | TypeKind::RawPointer(_)
         )
     )
 }
@@ -258,7 +257,7 @@ pub fn validate(
     errors
 }
 
-/// Genericの未特殊化bodyにも適用できる、型引数に依存しないsource条件。
+/// Inline assemblyの構文とregisterの使用条件を検査する。
 pub(crate) fn validate_source(source: &crate::ir::ast::InlineAssembly) -> Vec<Diagnostic> {
     use crate::ir::ast;
     let mut inputs = Vec::new();

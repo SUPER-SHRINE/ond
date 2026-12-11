@@ -32,7 +32,7 @@ fn unit_enum_variants_require_json_strings() {
     check!(ValueKind, "Zero");
     check!(ValueKind, "Nil");
 }
-const SHARED_INTERFACE: &str = r###"{"exports":{"T0":{"Global":0},"T1":{"Global":1},"T10":{"Global":10},"T11":{"Global":11},"T2":{"Global":2},"T3":{"Global":3},"T4":{"Global":4},"T5":{"Global":5},"T6":{"Global":6},"T7":{"Global":7},"T8":{"Global":8},"T9":{"Global":9}},"package":"p","types":[{"kind":"I8","methods":[],"name":null},{"kind":"U8","methods":[],"name":null},{"kind":"I16","methods":[],"name":null},{"kind":"I32","methods":[],"name":null},{"kind":"U32","methods":[],"name":null},{"kind":"F32","methods":[],"name":null},{"kind":"Bool","methods":[],"name":null},{"kind":{"Pointer":1},"methods":[],"name":null},{"kind":{"Function":{"parameters":[],"returns":[]}},"methods":[],"name":null},{"kind":{"Array":{"element":1,"length":2}},"methods":[],"name":null},{"kind":{"Struct":[{"name":"Value","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":1},"methods":[],"name":"p.Byte"}]}"###;
+const SHARED_INTERFACE: &str = r###"{"exports":{"T0":{"Global":0},"T1":{"Global":1},"T10":{"Global":10},"T11":{"Global":11},"T2":{"Global":2},"T3":{"Global":3},"T4":{"Global":4},"T5":{"Global":5},"T6":{"Global":6},"T7":{"Global":7},"T8":{"Global":8},"T9":{"Global":9}},"package":"p","types":[{"kind":"I8","methods":[],"name":null},{"kind":"U8","methods":[],"name":null},{"kind":"I16","methods":[],"name":null},{"kind":"I32","methods":[],"name":null},{"kind":"U32","methods":[],"name":null},{"kind":"F32","methods":[],"name":null},{"kind":"Bool","methods":[],"name":null},{"kind":{"Pointer":1},"methods":[],"name":null},{"kind":{"Function":{"parameters":[],"returns":[],"variadic":false}},"methods":[],"name":null},{"kind":{"Array":{"element":1,"length":2}},"methods":[],"name":null},{"kind":{"Struct":[{"embedded":false,"name":"Value","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":1},"methods":[],"name":"p.Byte"}]}"###;
 fn typed_value(id: &str, json: &str, accept: bool, mutate: fn(&mut Interface)) {
     let mut interface: Interface = serde_json::from_str(SHARED_INTERFACE).unwrap();
     mutate(&mut interface);
@@ -278,7 +278,7 @@ fn art01_writer_sparse_order() {
         i.exports
     );
 }
-const ARTIFACT_A: &str = r###"{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v2","revision":8,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}"###;
+const ARTIFACT_A: &str = r###"{"build_id":"1111111111111111111111111111111111111111111111111111111111111111","compiler_id":"0000000000000000000000000000000000000000000000000000000000000000","contract":{"abi":"ond-kagura-v4","revision":14,"target":"kagura-v1"},"debug":{"functions":[],"package":"sample","ranges":[]},"dependencies":{},"imports":[],"initializer":null,"interface":{"exports":{},"package":"sample","types":[]},"object":{"name":"diagnostic","relocations":[],"sections":[],"symbols":[]},"package":"sample"}"###;
 fn artifact_mutation(
     change: fn(&mut serde_json::Value),
 ) -> Result<PackageArtifact, serde_json::Error> {
@@ -317,7 +317,7 @@ fn closed_artifact_and_manifest_reject_removed_tests_field() {
         let mut artifact: serde_json::Value = serde_json::from_str(ARTIFACT_A).unwrap();
         artifact["tests"] = tests.clone();
         assert!(serde_json::from_value::<PackageArtifact>(artifact).is_err());
-        let manifest = serde_json::json!({"contract":{"revision":8,"target":"kagura-v1","abi":"ond-kagura-v2"},"compiler_id":ZERO_COMPILER,"packages":[],"program":{"entry_symbol":"main.main","initializers":[]},"tests":tests});
+        let manifest = serde_json::json!({"contract":{"revision":14,"target":"kagura-v1","abi":"ond-kagura-v4"},"compiler_id":ZERO_COMPILER,"packages":[],"program":{"entry_symbol":"main.main","initializers":[]},"tests":tests});
         assert!(serde_json::from_value::<ond_protocol::CompilationManifest>(manifest).is_err());
     }
 }
@@ -325,7 +325,7 @@ fn closed_artifact_and_manifest_reject_removed_tests_field() {
 fn art01_duplicate_decoded_key() {
     assert!(
         serde_json::from_str::<Contract>(
-            r#"{"revision":8,"\u0072evision":8,"target":"kagura-v1","abi":"ond-kagura-v2"}"#
+            r#"{"revision":14,"\u0072evision":14,"target":"kagura-v1","abi":"ond-kagura-v4"}"#
         )
         .is_err(),
         "ART-01.duplicate-decoded-key"
@@ -396,40 +396,40 @@ fn art01_base64_reject() {
     }
 }
 #[test]
-fn contract_revision_eight() {
+fn contract_revision_fourteen() {
     let expected = Contract {
-        revision: 8,
+        revision: 14,
         target: "kagura-v1".into(),
-        abi: "ond-kagura-v2".into(),
+        abi: "ond-kagura-v4".into(),
     };
     assert_eq!(Contract::default(), expected);
     expected.validate().unwrap();
     let mut legacy = expected;
-    legacy.revision = 7;
+    legacy.revision = 13;
     assert!(legacy.validate().is_err(), "明示入力の旧revisionは拒否する");
 }
 #[test]
 fn hash01_public_struct_canonical_writer() {
     let c = Contract {
-        revision: 8,
+        revision: 14,
         target: "kagura-v1".into(),
-        abi: "ond-kagura-v2".into(),
+        abi: "ond-kagura-v4".into(),
     };
     assert_eq!(
         cache::encode(&c).unwrap(),
-        br#"{"abi":"ond-kagura-v2","revision":8,"target":"kagura-v1"}"#
+        br#"{"abi":"ond-kagura-v4","revision":14,"target":"kagura-v1"}"#
     );
 }
 #[test]
 fn hash01_file_bytes() {
-    assert_eq!(ARTIFACT_A.len(), 486);
+    assert_eq!(ARTIFACT_A.len(), 487);
     assert_eq!(
         cache::hash(ARTIFACT_A.as_bytes()),
-        "a51171e16aca5ead7836d219b42636b63c827ed2051bca75b7c4a6f8204a2141"
+        "0bbc1a7784d7da36a1ad495f4654a03e5130e7c6beb97576102e8ecf9283f2ab"
     );
     assert_eq!(
         cache::hash(format!("{ARTIFACT_A}\n").as_bytes()),
-        "1320ceb6256367ee0aff2e244002645fea64e9b4e37304ce38cbf80304722506"
+        "b1ed71497c4b382b71a6707fe0fb90d7b3dafac91ab4578abe2f91e784f40cf4"
     );
 }
 #[test]
@@ -475,7 +475,16 @@ fn hash01_scalar_key_order() {
         "a712a1804e0980b85da1fbebfb21070144773d51ac011435af287d757b3e7dc5"
     );
 }
-fn hash_package(label: &str, source: &str, expected: &str, length: usize) {
+const HASH01_PACKAGE_EMPTY: (usize, &str) = (
+    543,
+    "ddfcf119b113d3cc1b4ac5f20ba4de66d45122bef8186eb95de8e892163951a9",
+);
+const HASH01_PACKAGE_PRIVATE_BODY: (usize, &str) = (
+    716,
+    "b12115fecf594901694f53789828c0af0ea6c032f315dff006b1a9eeee214550",
+);
+
+fn hash_package(label: &str, source: &str, (length, expected): (usize, &str)) {
     let f = Fixture::new(label);
     fs::write(f.0.join("ond.toml"), "[project]\nname = \"main\"\n").unwrap();
     fs::write(f.0.join("main.ond"), source).unwrap();
@@ -484,12 +493,12 @@ fn hash_package(label: &str, source: &str, expected: &str, length: usize) {
     let (_, generation) =
         ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
     let generation: serde_json::Value = serde_json::from_str(&generation.packages["main"]).unwrap();
-    let input = serde_json::json!({"compiler_id":ZERO_COMPILER,"contract":{"abi":"ond-kagura-v2","revision":8,"target":"kagura-v1"},"dependencies":{},"generation":generation,"manifest_hash":cache::hash(b"[project]\nname = \"main\"\n"),"package":"main","sources":[{"content_hash":cache::hash(source.as_bytes()),"path":"main.ond"}]});
+    let input = serde_json::json!({"compiler_id":ZERO_COMPILER,"contract":{"abi":"ond-kagura-v4","revision":14,"target":"kagura-v1"},"dependencies":{},"generation":generation,"manifest_hash":cache::hash(b"[project]\nname = \"main\"\n"),"package":"main","sources":[{"content_hash":cache::hash(source.as_bytes()),"path":"main.ond"}]});
     let bytes = cache::encode(&input).unwrap();
     assert_eq!(bytes.len(), length, "{label}");
     assert_eq!(cache::hash(&bytes), expected, "{label}: canonical bytes");
-    request.contract.revision = 8;
-    let result = compile(request, ZERO_COMPILER).expect("HASH-01 revision 8 compile precondition");
+    request.contract.revision = 14;
+    let result = compile(request, ZERO_COMPILER).expect("HASH-01 revision 14 compile precondition");
     assert_eq!(result.manifest.packages.len(), 1);
     assert_eq!(result.manifest.packages[0].build_id, expected, "{label}");
 }
@@ -498,25 +507,23 @@ fn hash01_package_empty() {
     hash_package(
         "HASH-01.package-empty",
         "package main\nfunc main(){}\n",
-        "d6fff72e9563d08bb3aa314c69b0afa2a81ba1f1a3c30ff3d053b9c64fe485cf",
-        540,
+        HASH01_PACKAGE_EMPTY,
     );
 }
 #[test]
-fn hash01_package_unused_body() {
+fn hash01_package_private_body() {
     hash_package(
-        "HASH-01.package-unused-body",
-        "package main\nfunc add(x:i32)->i32{return x+1}\nfunc main(){}\n",
-        "8646d1bb2bb8b04ae50a390ef0a7ad4b363b93b8b2ef039bf5e34787333f1a75",
-        756,
+        "HASH-01.package-private-body",
+        "package main\nfunc add(x:i32)->i32{return x+1}\nfunc main(){_ = add }\n",
+        HASH01_PACKAGE_PRIVATE_BODY,
     );
 }
 
 const ROOT_SOURCE: &str = r###"package main
 type Root struct{secret:u8}
 var Global:u8
-func Id[T](x:T)->T{return x}
-func main(){Global=Id[u8](1)}
+func Id(x:u8)->u8{return x}
+func main(){Global=Id(1)}
 "###;
 const ROOT_TEST: &str = r###"package main
 func TestRoot(){var r:Root;_=r.secret}
@@ -574,57 +581,59 @@ fn pkg01_root_logical_normal() {
         "PKG-01.root-logical-normal: logical fields, nominal identity, private owner"
     );
 }
-fn generic_interface(label: &str) -> Interface {
-    let f = Fixture::new(label);
-    fs::write(f.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
-    fs::write(f.0.join("main.ond"),r###"package main
-import "p/lib"
-func observe()->u32{var b:lib.Box[u8];var f:func(u8)->u8=lib.Identity[u8];return (lib.Identity[u8](1) as u32)+(f(2) as u32)+lib.Identity[u32](4)+(b.Get() as u32)+((b+3) as u32)}
-func main(){}
-"###).unwrap();
-    fs::create_dir(f.0.join("lib")).unwrap();
-    fs::write(
-        f.0.join("lib/lib.ond"),
-        r###"package lib
-type Box[T] struct{Value:T}
-type Holder struct{Small:Box[u8];Nested:Box[Box[u8]]}
-func Identity[T](x:T)->T{return x}
-func Unused[T](x:T)->T{return x}
-func (b:Box[T]) Get()->T{return b.Value}
-operator (b:Box[T]) +(rhs:T)->T{return b.Value+rhs}
-"###,
-    )
-    .unwrap();
-    let c = ond_compiler_core::compile_project(&f.0).unwrap();
-    ond_compiler_core::export::package(&c.hir, "p/lib").unwrap()
-}
-#[test]
-fn art01_generic_exports() {
-    let i = generic_interface("ART-01.generic-exports");
-    assert_eq!(
-        i.exports.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["Holder"]
-    );
-    assert!(matches!(i.exports["Holder"], Export::Type(_)));
-}
-#[test]
-fn art01_generic_types() {
-    let i = generic_interface("ART-01.generic-types");
-    for name in [
-        "p/lib.Box[\"U8\"]",
-        r#"p/lib.Box[{"Defined":{"arguments":["U8"],"name":"Box","package":"p/lib"}}]"#,
-    ] {
-        assert!(
-            i.types.iter().any(|ty| ty.name.as_deref() == Some(name)),
-            "ART-01.generic-types: {name}: {:?}",
-            i.types
-        );
-    }
-}
-
 #[test]
 fn art01_duplicate_decoded_map_key() {
     assert!(serde_json::from_str::<Interface>(r#"{"package":"p","types":[{"name":null,"kind":"U8","methods":[]}],"exports":{"X":{"Global":0},"\u0058":{"Global":0}}}"#).is_err(),"ART-01 closed wire: duplicate decoded map key");
+}
+
+#[test]
+fn raw_pointer_cross_package_signature_survives_artifact_round_trip() {
+    let f = Fixture::new("raw-pointer-signature");
+    fs::write(f.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
+    fs::write(
+        f.0.join("main.ond"),
+        r#"package main
+import "p/lib"
+func main() {
+    unsafe {
+        var p = lib.Echo(0x20000000 as lib.Address)
+        unsafe { *p = 7 }
+        _ = p as u32
+    }
+}
+"#,
+    )
+    .unwrap();
+    fs::create_dir(f.0.join("lib")).unwrap();
+    fs::write(
+        f.0.join("lib/lib.ond"),
+        "package lib\ntype Address raw *u32\nfunc Echo(p: Address) -> Address {return p}\n",
+    )
+    .unwrap();
+    let result = compile(f.request(), ZERO_COMPILER).unwrap();
+    let dependency = result
+        .manifest
+        .packages
+        .iter()
+        .find(|entry| entry.package == "p/lib")
+        .unwrap();
+    let artifact = cache::read_artifact(dependency).unwrap();
+    let interface = artifact.interface;
+    let Export::Type(address) = interface.exports["Address"] else {
+        panic!("exported Address type")
+    };
+    let Export::Function(echo) = &interface.exports["Echo"] else {
+        panic!("exported Echo function")
+    };
+    assert_eq!(echo.parameters, [address]);
+    assert_eq!(echo.returns, [address]);
+    let Kind::Defined(underlying) = interface.types[address as usize].kind else {
+        panic!("nominal Address")
+    };
+    let Kind::RawPointer(pointee) = interface.types[underlying as usize].kind else {
+        panic!("raw pointer kind")
+    };
+    assert_eq!(interface.types[pointee as usize].kind, Kind::U32);
 }
 
 #[test]
@@ -636,7 +645,7 @@ fn direct_storage_cycles_reject_but_function_cycles_are_indirect() {
     };
     for kind in [
         r#"{"Array":{"length":1,"element":0}}"#,
-        r#"{"Struct":[{"name":"x","ty":0,"private_owner":"p"}]}"#,
+        r#"{"Struct":[{"embedded":false,"name":"x","ty":0,"private_owner":"p"}]}"#,
     ] {
         assert!(
             serde_json::from_str::<Interface>(&interface(kind))
@@ -647,13 +656,97 @@ fn direct_storage_cycles_reject_but_function_cycles_are_indirect() {
     }
     for kind in [
         r#"{"Pointer":0}"#,
-        r#"{"Function":{"parameters":[0],"returns":[0]}}"#,
+        r#"{"Function":{"parameters":[0],"returns":[0],"variadic":false}}"#,
     ] {
         serde_json::from_str::<Interface>(&interface(kind))
             .unwrap()
             .validate()
             .unwrap();
     }
+}
+
+#[test]
+fn variadic_public_signatures_roundtrip_and_validate() {
+    let f = Fixture::new("variadic-signature");
+    fs::write(f.0.join("ond.toml"), "[project]\nname = \"p\"\n").unwrap();
+    fs::write(
+        f.0.join("main.ond"),
+        r#"
+package main
+type Callback func(...u32)
+type Reader interface { Read(...u32) }
+type Box struct {}
+func (b:Box) Read(_:...u32) {}
+func Variadic(_:...u32) {}
+func Fixed(_:[]u32) {}
+func main() {}
+"#,
+    )
+    .unwrap();
+    let cold = compile(f.request(), ZERO_COMPILER).unwrap();
+    let warm = compile(f.request(), ZERO_COMPILER).unwrap();
+    assert!(!warm.frontend_ran);
+    assert_eq!(
+        cold.manifest.packages[0].build_id,
+        warm.manifest.packages[0].build_id
+    );
+    let artifact = cache::read_artifact(&warm.manifest.packages[0]).unwrap();
+    let mut interface = artifact.interface;
+    let Export::Function(variadic) = &interface.exports["Variadic"] else {
+        panic!("variadic function export")
+    };
+    let Export::Function(fixed) = &interface.exports["Fixed"] else {
+        panic!("fixed function export")
+    };
+    assert!(variadic.variadic && !fixed.variadic);
+    assert_eq!(variadic.parameters, fixed.parameters);
+    assert!(matches!(
+        interface.types[variadic.parameters[0] as usize].kind,
+        Kind::Slice(_)
+    ));
+    for (name, check) in [
+        (
+            "Callback",
+            (|kind| matches!(kind, Kind::Function(signature) if signature.variadic))
+                as fn(&Kind) -> bool,
+        ),
+        (
+            "Reader",
+            |kind| matches!(kind, Kind::Interface(methods) if methods[0].signature.variadic),
+        ),
+    ] {
+        let Export::Type(id) = interface.exports[name] else {
+            panic!("{name} type export")
+        };
+        let Kind::Defined(underlying) = interface.types[id as usize].kind else {
+            panic!("{name} nominal type")
+        };
+        assert!(check(&interface.types[underlying as usize].kind));
+    }
+    let Export::Type(boxed) = interface.exports["Box"] else {
+        panic!("Box type export")
+    };
+    assert!(
+        interface.types[boxed as usize].methods[0]
+            .signature
+            .variadic
+    );
+    let mut json = serde_json::to_value(&interface).unwrap();
+    json["exports"]["Variadic"]["Function"]
+        .as_object_mut()
+        .unwrap()
+        .remove("variadic");
+    assert!(serde_json::from_value::<Interface>(json).is_err());
+    let Export::Function(bad) = interface.exports.get_mut("Variadic").unwrap() else {
+        unreachable!()
+    };
+    bad.parameters.clear();
+    assert!(
+        interface
+            .validate()
+            .unwrap_err()
+            .contains("final slice parameter")
+    );
 }
 
 #[test]
@@ -741,13 +834,13 @@ fn wide_ondx_vector(cases: &str) -> Vec<u8> {
 }
 
 #[test]
-fn wide_v2_spec_wire_and_hash_vectors() {
+fn abi_v4_spec_wire_and_hash_vectors() {
     let ondx_lf = WIDE_ONDX_CASES.replace("\r\n", "\n");
     let bytes = wide_ondx_vector(&ondx_lf);
     assert_eq!(bytes.len(), 84);
     assert_eq!(
         cache::hash(&bytes),
-        "60b94a75019b353ab0513651ce0283fb2aa6aa12db5d8624ac2d66d6ae254771"
+        "0ce3e1162096eb6b3ce413b0bca4cf3f31209b64b8e1421dcd7563b993ccea72"
     );
 
     let cases = include_str!("../../../specs/ond/conformance/cases/package-hash.md");
@@ -760,16 +853,7 @@ fn wide_v2_spec_wire_and_hash_vectors() {
 fn check_wide_hash_vectors(cases: &str) {
     let cases = cases.replace("\r\n", "\n");
     let mut blocks = cases.split("```json\n").skip(1);
-    for (length, digest) in [
-        (
-            540,
-            "d6fff72e9563d08bb3aa314c69b0afa2a81ba1f1a3c30ff3d053b9c64fe485cf",
-        ),
-        (
-            756,
-            "8646d1bb2bb8b04ae50a390ef0a7ad4b363b93b8b2ef039bf5e34787333f1a75",
-        ),
-    ] {
+    for (length, digest) in [HASH01_PACKAGE_EMPTY, HASH01_PACKAGE_PRIVATE_BODY] {
         let block = blocks.next().unwrap();
         let json = block.lines().next().unwrap().as_bytes();
         assert_eq!(json.len(), length);
@@ -780,24 +864,29 @@ fn check_wide_hash_vectors(cases: &str) {
 }
 
 #[test]
-fn wide_v2_accepts_its_own_wire_versions() {
+fn abi_v4_accepts_its_own_wire_versions() {
     let old = ond_protocol::Contract {
-        revision: 7,
+        revision: 12,
         target: "kagura-v1".into(),
-        abi: "ond-kagura-v1".into(),
+        abi: "ond-kagura-v3".into(),
     };
     let new = ond_protocol::Contract {
-        revision: 8,
+        revision: 14,
         target: "kagura-v1".into(),
-        abi: "ond-kagura-v2".into(),
+        abi: "ond-kagura-v4".into(),
     };
     assert!(new.validate().is_ok());
     assert!(old.validate().is_err());
+    let mixed = ond_protocol::Contract {
+        revision: new.revision,
+        ..old
+    };
+    assert!(mixed.validate().is_err());
 
     let bytes = wide_ondx_vector(WIDE_ONDX_CASES);
     let executable = ond_protocol::executable::Executable::read(&bytes).unwrap();
     assert_eq!(executable.write().unwrap(), bytes);
     let mut previous = bytes;
-    previous[12..16].copy_from_slice(&1u32.to_le_bytes());
+    previous[12..16].copy_from_slice(&3u32.to_le_bytes());
     assert!(ond_protocol::executable::Executable::read(&previous).is_err());
 }

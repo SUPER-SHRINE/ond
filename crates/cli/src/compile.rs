@@ -160,10 +160,15 @@ pub fn compile(request: CompileRequest, compiler_id: &str) -> DriverResult<Compi
 
     if !missing.is_empty() {
         let debug_paths = debug_paths(&frontend.loaded);
-        let generated = ond_compiler::mir_backend::codegen_selected_with_debug(
+        let cached = artifacts
+            .iter()
+            .map(|(path, artifact)| (path.clone(), artifact.escape_summary.clone()))
+            .collect();
+        let (generated, mut escape_summaries) = ond_compiler::mir_backend::codegen_artifacts(
             &frontend.mir,
             &missing,
             Some((&frontend.loaded.sources, &debug_paths)),
+            &cached,
         )
         .map_err(|e| input::errors(e, &loaded))?;
         let mut debug_by_package: BTreeMap<_, _> = generated
@@ -182,6 +187,7 @@ pub fn compile(request: CompileRequest, compiler_id: &str) -> DriverResult<Compi
             artifacts.insert(
                 path.clone(),
                 PackageArtifact {
+                    escape_summary: escape_summaries.remove(&path),
                     interface: ond_compiler_core::export::package(&frontend.hir, &path)
                         .map_err(|e| vec![e])?,
                     contract: request.contract.clone(),

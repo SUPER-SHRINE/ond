@@ -7,19 +7,20 @@ target固有の挙動はtarget profileを参照する。
 ## メモリ管理
 <!-- ond-spec-id: runtime/memory-management -->
 
-- address を取得した local variable の storage はその関数 invocation の stack frame、package-level variable の storage は startup segment に置く
-- heap allocation は組み込みの `new(T)` または `alloc[T](count)` でだけ明示的に行う
-- `new(T)` は `T` 1 個分を `alignof(T)` に揃えて確保し、zero value で初期化した `*T` を返す
-- `alloc[T](count)` は `T` を `count: u32` 個格納できる連続領域を `alignof(T)` に揃えて確保し、`*T` を返す
-  - 初期byte値の選択は実装裁量とする
-- `new` と `alloc` は allocation failure 時に `nil` を返す
-  - `alloc[T](0)` は `nil` を返す
-  - zero-size 型を正の個数確保した成功結果は non-nil とする
-- 存続中のallocationの領域は互いに重ならず、pointerは解放まで同じ連続領域の先頭を示す
-- `free(pointer)` は `new` または `alloc` が返した未解放の先頭 pointer、または `nil` を受け取る
-  - 未解放のallocationを解放し、`free(nil)`はallocation状態を保持して正常に完了する
-- heap allocation の所有権は pointer を保持するプログラム側にあり、不要になった領域を `free` する
-- raw pointer accessの有効領域、生存期間、freeへ渡す未解放先頭pointerは利用側の成立前提である
+package-level variableのstorageはstartup segmentに置く。\
+local variableやcomposite literalのstorageは、そこを指すmanaged referenceから有効な参照として到達できる間、同じ値を読み書きできる状態を保つ。\
+内側の要素やfieldへの参照にも同じ生存条件を適用する。
+
+`&T{...}`は[composite literal](./types.md#配列とstruct)を一度評価し、その結果を保持する型`T`の新しいstorageを確保する。\
+初期化が完了したstorageを指す`*T`を返す。\
+size 0の型でも確保に成功するとnon-nilの参照を返す。\
+確保に失敗した場合はtrapで停止する。
+
+`make`およびpopulated slice literalはslice backing storageを確保し、sliceが到達可能な間その要素を保持する。`append`がcapacityを超える場合も新しいbacking storageを確保し、その要素を参照するmanaged referenceが残る間はold storageを保持する。
+
+文字列値の有効なviewが到達可能な間は、共有するbacking storageを保持する。関数値が到達可能な間はcapture環境とその中のmanaged値を保持する。defer登録の保持値は当該callの完了まで、確定したreturn値は呼出元へ返すまで、それぞれ到達可能な値として扱う。
+
+raw pointerの有効領域と生存期間は[raw pointer access](./runtime-behavior.md#raw-pointer-access)に従う。
 
 bounds checkの失敗は追加のstack frameやheap allocationに依存しない。\
 具体的なfault命令とdebug metadataはtarget仕様に従う。
@@ -38,11 +39,11 @@ bounds checkの失敗は追加のstack frameやheap allocationに依存しない
 - 実行projectの`main` packageはparameterと戻り値を持たない`func main()`をちょうど1個宣言する
 - `main` の return は正常終了 code `0` とする
 
-package内のsource fileをファイル名の辞書順で巡回し、各fileのimportをsource記述順に深さ優先で訪問する。\
-各packageは一度だけ初期化し、依存先の初期化を先に完了する。\
-package内のglobal initializerはsource file順、各fileの宣言順に適用する。\
-rootから到達するpackageのinitializerを実行する。\
-全globalのzero初期化を完了した後、この順序でinitializerを適用し、最後に`main.main`を呼び出す。
+全globalをzero初期化した後、rootから到達する各packageを一度ずつ初期化する。\
+各packageの初期化を始める前に、依存先の初期化をすべて完了する。\
+この依存条件を満たすpackage間の順序は実装が選ぶ。\
+package内のglobal initializerはファイル名の辞書順、各fileの宣言順に適用する。\
+すべての初期化が完了した後、`main.main`を呼び出す。
 
 Kagura targetのruntime entryと正常終了後の制御経路は[Ond for Kagura Machine Profile v1](../../targets/kagura-v1/machine.md)に従う。
 

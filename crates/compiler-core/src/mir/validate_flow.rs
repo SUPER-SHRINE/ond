@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
     let mut values = Vec::new();
     fn place(place: &Place, values: &mut Vec<ValueId>) {
-        if let PlaceBase::Pointer(id) = place.base {
-            values.push(id);
+        match place.base {
+            PlaceBase::Pointer(id) => values.push(id),
+            PlaceBase::SliceElement { slice, index } => values.extend([slice, index]),
+            _ => {}
         }
         for projection in &place.projections {
             if let Projection::Index { index, .. } | Projection::Offset { index } = projection {
@@ -18,11 +20,32 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         InstructionKind::InlineAssembly { inputs, .. } => {
             values.extend(inputs.iter().map(|(_, value)| *value))
         }
-        InstructionKind::Constant(_) => {}
+        InstructionKind::Constant(_) | InstructionKind::LocalStorageLive(_) => {}
+        InstructionKind::PackClosure { environment, .. }
+        | InstructionKind::CaptureEnvironment { base: environment } => values.push(*environment),
         InstructionKind::Unary { operand, .. } | InstructionKind::Cast { value: operand, .. } => {
             values.push(*operand)
         }
-        InstructionKind::Binary { lhs, rhs, .. } => values.extend([*lhs, *rhs]),
+        InstructionKind::Binary { lhs, rhs, .. }
+        | InstructionKind::StringConcat { lhs, rhs }
+        | InstructionKind::StringEqual { lhs, rhs } => values.extend([*lhs, *rhs]),
+        InstructionKind::SliceMake { length, capacity } => values.extend([*length, *capacity]),
+        InstructionKind::SliceAppend {
+            slice,
+            values: items,
+            ..
+        } => {
+            values.push(*slice);
+            values.extend(items);
+        }
+        InstructionKind::SliceRange { slice, lo, hi } => values.extend([*slice, *lo, *hi]),
+        InstructionKind::SliceMeasure { slice, .. } => values.push(*slice),
+        InstructionKind::StringIndex { base, index } => values.extend([*base, *index]),
+        InstructionKind::StringConvert { value }
+        | InstructionKind::InterfacePack { value, .. }
+        | InstructionKind::InterfaceNarrow { value }
+        | InstructionKind::InterfaceReceiver { value }
+        | InstructionKind::InterfaceLookup { value, .. } => values.push(*value),
         InstructionKind::AddressOf(p) | InstructionKind::Load { place: p, .. } => {
             place(p, &mut values)
         }
@@ -42,6 +65,7 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         }
         InstructionKind::Check(check) => match check {
             Check::Bounds { index, length } => values.extend([*index, *length]),
+            Check::SliceBounds { slice, index } => values.extend([*slice, *index]),
             Check::NonZero { value } => values.push(*value),
             Check::SignedDivisionOverflow { lhs, rhs } => values.extend([*lhs, *rhs]),
         },
@@ -62,11 +86,15 @@ pub(super) fn validate(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
     let mut predecessors = vec![Vec::new(); n];
     let mut successors = vec![Vec::new(); n];
     let mut definitions = BTreeMap::new();
+    let mut live_markers = BTreeMap::new();
     for (b, block) in f.blocks.iter().enumerate() {
         for id in &block.parameters {
             definitions.insert(*id, (b, 0usize));
         }
         for (i, instruction) in block.instructions.iter().enumerate() {
+            if let InstructionKind::LocalStorageLive(id) = instruction.kind {
+                live_markers.entry(id).or_insert_with(Vec::new).push((b, i));
+            }
             for id in &instruction.results {
                 definitions.insert(*id, (b, i + 1));
             }
@@ -160,6 +188,43 @@ pub(super) fn validate(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
         }
         for id in uses {
             check(id, usize::MAX);
+        }
+        for (i, instruction) in block.instructions.iter().enumerate() {
+            let check_local = |place: &Place, address: bool| -> Option<LocalId> {
+                let PlaceBase::Local(id) = place.base else {
+                    return None;
+                };
+                let local = f.locals.get(id.0 as usize)?;
+                let valid = if local.address_taken {
+                    matches!(live_markers.get(&id).map(Vec::as_slice),
+                        Some([(owner, position)]) if (*owner == b && *position < i)
+                            || (*owner != b && (!reachable.contains(&b) || dom[b].contains(owner))))
+                } else {
+                    !address
+                };
+                (!valid).then_some(id)
+            };
+            let invalid = match &instruction.kind {
+                InstructionKind::AddressOf(place) => check_local(place, true),
+                InstructionKind::Load { place, .. } | InstructionKind::Store { place, .. } => {
+                    check_local(place, false)
+                }
+                InstructionKind::AggregateCopy {
+                    source,
+                    destination,
+                    ..
+                } => check_local(source, false).or_else(|| check_local(destination, false)),
+                _ => None,
+            };
+            if let Some(local) = invalid {
+                errors.push(ValidationError {
+                    function: f.name.clone(),
+                    block: Some(block.id),
+                    message: format!(
+                        "address-taken local {local:?} is used without a dominating storage_live"
+                    ),
+                });
+            }
         }
     }
     errors.extend(super::validate_guards::validate(types, f, &dom, &reachable));

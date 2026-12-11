@@ -12,8 +12,10 @@ func __ond_udivrem(a:u32,b:u32)->(u32,u32) {
     }
     return q,r
 }
-func __ond_udiv(a:u32,b:u32)->u32 { var q,r=__ond_udivrem(a,b); return q }
-func __ond_urem(a:u32,b:u32)->u32 { var q,r=__ond_udivrem(a,b); return r }
+// Keep both result slots in the helper frame. The final references after
+// return declare that intent without adding a runtime load or changing spills.
+func __ond_udiv(a:u32,b:u32)->u32 { var q,r=__ond_udivrem(a,b); return q; _ = r }
+func __ond_urem(a:u32,b:u32)->u32 { var q,r=__ond_udivrem(a,b); return r; _ = q }
 func __ond_idiv(a:i32,b:i32)->u32 {
     var ua=a as u32
     var ub=b as u32
@@ -22,6 +24,7 @@ func __ond_idiv(a:i32,b:i32)->u32 {
     var q,r=__ond_udivrem(ua,ub)
     if (a<0)!=(b<0) { q=0-q }
     return q
+    _ = r
 }
 func __ond_irem(a:i32,b:i32)->u32 {
     var ua=a as u32
@@ -31,4 +34,5 @@ func __ond_irem(a:i32,b:i32)->u32 {
     var q,r=__ond_udivrem(ua,ub)
     if a<0 { r=0-r }
     return r
+    _ = q
 }

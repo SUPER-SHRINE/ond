@@ -215,318 +215,6 @@ fn compiler_manifest_and_source_set_changes_invalidate_cache() {
 }
 
 #[test]
-fn generic_specializations_are_part_of_cache_identity() {
-    let f = Fixture::new();
-    f.put(
-        "main.ond",
-        "package main\nimport \"test/shared\"\nimport \"test/types\"\nfunc main(){\nvar model: types.Model\nvar number: i32 = shared.Outer[i32](1)\n}",
-    );
-    f.put(
-        "shared/shared.ond",
-        "package shared\nfunc Inner[T](value:T)->T{return value}\nfunc Outer[T](value:T)->T{return Inner[T](value)}",
-    );
-    f.put("types/types.ond", "package types\ntype Model struct{}\n");
-
-    let id = compiler_identity().unwrap();
-    let cold = compile(f.request(), &id).unwrap();
-    link(request_link(cold.manifest.clone())).unwrap();
-    f.put(
-        "main.ond",
-        "package main\nimport \"test/shared\"\nimport \"test/types\"\nfunc main(){\nvar model: types.Model\nvar number: i32 = shared.Outer[i32](1)\nvar again: i32 = shared.Outer[i32](2)\n}\n// caller edit without a new specialization\n",
-    );
-    let same_specializations = compile(f.request(), &id).unwrap();
-    assert_eq!(same_specializations.rebuilt, ["."]);
-    assert!(same_specializations.reused.contains(&"test/shared".into()));
-    let original_shared = cold
-        .manifest
-        .packages
-        .iter()
-        .find(|package| package.package == "test/shared")
-        .unwrap();
-    assert_eq!(
-        original_shared.build_id,
-        same_specializations
-            .manifest
-            .packages
-            .iter()
-            .find(|package| package.package == "test/shared")
-            .unwrap()
-            .build_id
-    );
-
-    f.put(
-        "main.ond",
-        "package main\nimport \"test/shared\"\nimport \"test/types\"\nfunc main(){\nvar model: types.Model\nvar number: i32 = shared.Outer[i32](1)\nvar copy: types.Model = shared.Outer[types.Model](model)\n}",
-    );
-    let changed = compile(f.request(), &id).unwrap();
-    let old_shared = cold
-        .manifest
-        .packages
-        .iter()
-        .find(|package| package.package == "test/shared")
-        .unwrap();
-    let new_shared = changed
-        .manifest
-        .packages
-        .iter()
-        .find(|package| package.package == "test/shared")
-        .unwrap();
-    assert_ne!(old_shared.build_id, new_shared.build_id);
-    link(request_link(changed.manifest.clone())).unwrap();
-    let mut mixed = changed.manifest.clone();
-    *mixed
-        .packages
-        .iter_mut()
-        .find(|package| package.package == "test/shared")
-        .unwrap() = old_shared.clone();
-    assert!(
-        link(request_link(mixed))
-            .unwrap_err()
-            .join(" ")
-            .contains("stale")
-    );
-
-    let warm = compile(f.request(), &id).unwrap();
-    assert!(warm.rebuilt.is_empty());
-    assert!(!warm.frontend_ran);
-    let warm_image = link(request_link(warm.manifest)).unwrap();
-
-    f.put("aaa/aaa.ond", "package aaa\ntype Added struct{}\n");
-    let shifted = compile(f.request(), &id).unwrap();
-    assert!(shifted.reused.contains(&"test/shared".into()));
-    let shifted_image = link(request_link(shifted.manifest)).unwrap();
-
-    let mut fresh_request = f.request();
-    fresh_request.cache_dir = Some(f.0.join("fresh-cache"));
-    let fresh = compile(fresh_request, &id).unwrap();
-    let fresh_image = link(request_link(fresh.manifest)).unwrap();
-    assert_eq!(
-        cache::encode(&shifted_image).unwrap(),
-        cache::encode(&fresh_image).unwrap()
-    );
-    assert_eq!(
-        cache::encode(&warm_image).unwrap(),
-        cache::encode(&link(request_link(changed.manifest)).unwrap()).unwrap()
-    );
-}
-
-#[test]
-fn nested_generic_cache_tracks_caller_type_layout_and_signatureless_arguments() {
-    let f = Fixture::new();
-    f.put(
-        "main.ond",
-        r#"package main
-import "test/shared"
-import "test/inner"
-type Token struct { Value:u32 }
-type Box[T] struct { Value:T }
-func main() {
-    var token: Token
-    var box: Box[u32]
-    _ = shared.Outer[Token](token)
-    _ = shared.Outer[Box[u32]](box)
-    _ = inner.Zero[i32]()
-}
-"#,
-    );
-    f.put(
-        "shared/shared.ond",
-        "package shared\nimport \"test/inner\"\nfunc Outer[T](value:T)->T{return inner.Identity[T](value)}\n",
-    );
-    f.put(
-        "inner/inner.ond",
-        "package inner\nfunc Identity[T](value:T)->T{return value}\nfunc Zero[T]()->i32{return 0}\n",
-    );
-    let id = compiler_identity().unwrap();
-    let cold = compile(f.request(), &id).unwrap();
-    link(request_link(cold.manifest.clone())).unwrap();
-
-    f.put(
-        "main.ond",
-        r#"package main
-import "test/shared"
-import "test/inner"
-type Token struct { Value:u32; Next:*Token }
-type Box[T] struct { Value:T }
-func main() {
-    var token: Token
-    var box: Box[u32]
-    _ = shared.Outer[Token](token)
-    _ = shared.Outer[Box[u32]](box)
-    _ = inner.Zero[i32]()
-}
-"#,
-    );
-    let token_changed = compile(f.request(), &id).unwrap();
-    for owner in ["test/shared", "test/inner"] {
-        let before = cold
-            .manifest
-            .packages
-            .iter()
-            .find(|package| package.package == owner)
-            .unwrap();
-        let after = token_changed
-            .manifest
-            .packages
-            .iter()
-            .find(|package| package.package == owner)
-            .unwrap();
-        assert_ne!(before.build_id, after.build_id, "{owner}");
-        assert!(token_changed.rebuilt.contains(&owner.to_owned()));
-    }
-    link(request_link(token_changed.manifest.clone())).unwrap();
-
-    f.put(
-        "main.ond",
-        r#"package main
-import "test/shared"
-import "test/inner"
-type Token struct { Value:u32; Next:*Token }
-type Box[T] struct { Value:T; Extra:u32 }
-func main() {
-    var token: Token
-    var box: Box[u32]
-    _ = shared.Outer[Token](token)
-    _ = shared.Outer[Box[u32]](box)
-    _ = inner.Zero[i32]()
-}
-"#,
-    );
-    let layout_changed = compile(f.request(), &id).unwrap();
-    for owner in ["test/shared", "test/inner"] {
-        let before = token_changed
-            .manifest
-            .packages
-            .iter()
-            .find(|package| package.package == owner)
-            .unwrap();
-        let after = layout_changed
-            .manifest
-            .packages
-            .iter()
-            .find(|package| package.package == owner)
-            .unwrap();
-        assert_ne!(before.build_id, after.build_id, "{owner}");
-        assert!(layout_changed.rebuilt.contains(&owner.to_owned()));
-    }
-    link(request_link(layout_changed.manifest.clone())).unwrap();
-
-    f.put(
-        "main.ond",
-        r#"package main
-import "test/shared"
-import "test/inner"
-type Token struct { Value:u32; Next:*Token }
-type Box[T] struct { Value:T; Extra:u32 }
-type Added struct { Value:u32 }
-func main() {
-    var token: Token
-    var box: Box[u32]
-    var added: Added
-    _ = shared.Outer[Token](token)
-    _ = shared.Outer[Box[u32]](box)
-    _ = shared.Outer[Added](added)
-    _ = inner.Zero[i32]()
-    _ = inner.Zero[u32]()
-}
-"#,
-    );
-    let new_specializations = compile(f.request(), &id).unwrap();
-    for owner in ["test/shared", "test/inner"] {
-        assert!(new_specializations.rebuilt.contains(&owner.to_owned()));
-    }
-    link(request_link(new_specializations.manifest.clone())).unwrap();
-    let warm = compile(f.request(), &id).unwrap();
-    assert!(!warm.frontend_ran);
-    assert!(warm.rebuilt.is_empty());
-    link(request_link(warm.manifest)).unwrap();
-
-    let mut fresh_request = f.request();
-    fresh_request.cache_dir = Some(f.0.join("fresh-cache"));
-    let fresh = compile(fresh_request, &id).unwrap();
-    let fresh_image = link(request_link(fresh.manifest)).unwrap();
-    let mixed_image = link(request_link(new_specializations.manifest)).unwrap();
-    assert_eq!(
-        cache::encode(&mixed_image).unwrap(),
-        cache::encode(&fresh_image).unwrap()
-    );
-}
-
-#[test]
-fn generic_cache_tracks_folded_layout_query_results() {
-    let f = Fixture::new();
-    f.put(
-        "shared/shared.ond",
-        "package shared\nimport \"test/inner\"\nfunc Size[T]()->u32{return sizeof(T)}\nfunc Outer[T]()->u32{return inner.Align[T]()}\n",
-    );
-    f.put(
-        "inner/inner.ond",
-        "package inner\nfunc Align[T]()->u32{return alignof(T)}\n",
-    );
-    let id = compiler_identity().unwrap();
-    let source = |token: &str, extra: &str| {
-        format!(
-            r#"package main
-import "test/shared"
-type Token struct {{ Value:{token} }}
-type Box[T] struct {{ Value:T; {extra} }}
-func main() {{
-    _ = shared.Size[Token]()
-    _ = shared.Outer[Token]()
-    _ = shared.Size[Box[Token]]()
-    _ = shared.Outer[Box[Token]]()
-}}
-"#
-        )
-    };
-    f.put("main.ond", &source("u8", ""));
-    let mut before = compile(f.request(), &id).unwrap();
-    link(request_link(before.manifest.clone())).unwrap();
-    for (index, (token, extra)) in [("u32", ""), ("u32", "Extra:u32")].into_iter().enumerate() {
-        f.put("main.ond", &source(token, extra));
-        let changed = compile(f.request(), &id).unwrap();
-        // The second edit changes size alone; the alignment-only inner owner can be reused.
-        let owners: &[&str] = if index == 0 {
-            &["test/shared", "test/inner"]
-        } else {
-            &["test/shared"]
-        };
-        for owner in owners {
-            let old = before
-                .manifest
-                .packages
-                .iter()
-                .find(|package| package.package == *owner)
-                .unwrap();
-            let new = changed
-                .manifest
-                .packages
-                .iter()
-                .find(|package| package.package == *owner)
-                .unwrap();
-            assert_ne!(old.build_id, new.build_id, "{owner}");
-            assert!(changed.rebuilt.contains(&(*owner).to_owned()));
-        }
-        let changed_image = link(request_link(changed.manifest.clone())).unwrap();
-        let warm = compile(f.request(), &id).unwrap();
-        assert!(!warm.frontend_ran);
-        assert!(warm.rebuilt.is_empty());
-        assert_eq!(
-            cache::encode(&changed_image).unwrap(),
-            cache::encode(&link(request_link(warm.manifest)).unwrap()).unwrap()
-        );
-        let mut fresh_request = f.request();
-        fresh_request.cache_dir = Some(f.0.join(format!("fresh-layout-{index}")));
-        let fresh = compile(fresh_request, &id).unwrap();
-        assert_eq!(
-            cache::encode(&changed_image).unwrap(),
-            cache::encode(&link(request_link(fresh.manifest)).unwrap()).unwrap()
-        );
-        before = changed;
-    }
-}
-
-#[test]
 fn corrupt_project_cache_manifest_reuses_valid_package_objects() {
     let f = Fixture::new();
     let id = compiler_identity().unwrap();
@@ -619,6 +307,196 @@ fn virtual_sources_conflicts_diagnostics_and_failed_build() {
             .contains("cyclic")
     );
 }
+#[test]
+fn slice_interface_survives_package_cache_and_link_roundtrip() {
+    let fixture = Fixture::new();
+    fixture.put(
+        "main.ond",
+        r#"
+package main
+import "test/left"
+func main() {
+    var data = left.Create(42)
+    _ = data[0][0]
+}
+
+"#,
+    );
+    fixture.put(
+        "left/left.ond",
+        r#"
+package left
+type Table [][]u32
+func Create(value:u32) -> Table { return [][]u32{[]u32{value}} as Table }
+"#,
+    );
+    let id = compiler_identity().unwrap();
+    let cold = compile(fixture.request(), &id).unwrap();
+    let warm = compile(fixture.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+    let reference = warm
+        .manifest
+        .packages
+        .iter()
+        .find(|item| item.package == "test/left")
+        .unwrap();
+    let artifact = cache::read_artifact(reference).unwrap();
+    assert_eq!(
+        artifact
+            .interface
+            .types
+            .iter()
+            .filter(|ty| { matches!(ty.kind, ond_protocol::interface::Kind::Slice(_)) })
+            .count(),
+        2
+    );
+    let cold = link(request_link(cold.manifest)).unwrap();
+    let warm = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(cache::encode(&cold).unwrap(), cache::encode(&warm).unwrap());
+}
+
+#[test]
+fn string_exports_survive_package_cache_and_link_roundtrip() {
+    use ond_protocol::interface::{Export, Kind, ValueKind};
+
+    let fixture = Fixture::new();
+    fixture.put(
+        "main.ond",
+        r#"
+package main
+import "test/left"
+func main() { _ = left.Echo(left.Bytes) }
+"#,
+    );
+    fixture.put(
+        "left/left.ond",
+        r#"
+package left
+const Bytes = "\xff\000*"
+const Empty = ""
+func Echo(value:string) -> string { return value }
+"#,
+    );
+    let id = compiler_identity().unwrap();
+    let cold = compile(fixture.request(), &id).unwrap();
+    let warm = compile(fixture.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+    let reference = warm
+        .manifest
+        .packages
+        .iter()
+        .find(|item| item.package == "test/left")
+        .unwrap();
+    let artifact = cache::read_artifact(reference).unwrap();
+    let exports = &artifact.interface.exports;
+    let Export::Constant(bytes) = &exports["Bytes"] else {
+        panic!("missing byte constant")
+    };
+    assert!(matches!(
+        artifact.interface.types[bytes.ty as usize].kind,
+        Kind::String
+    ));
+    assert_eq!(bytes.kind, ValueKind::String(vec![255, 0, 42]));
+    let Export::Constant(empty) = &exports["Empty"] else {
+        panic!("missing empty constant")
+    };
+    assert_eq!(empty.kind, ValueKind::Zero);
+    let cold = link(request_link(cold.manifest)).unwrap();
+    let warm = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(cache::encode(&cold).unwrap(), cache::encode(&warm).unwrap());
+}
+
+#[test]
+fn composition_tables_and_owner_keys_survive_package_cache_reuse() {
+    use ond_protocol::interface::{Export, Kind};
+
+    let fixture = Fixture::new();
+    let main = r#"
+package main
+import "test/left"
+type Local interface { See() -> u32 }
+type Public interface { Read() -> u32 }
+type Wrapped struct { left.Value }
+func (value:Wrapped) See() -> u32 { return value.see() }
+func (value:Wrapped) see() -> u32 { return value.Read() }
+func main() {
+    var v = Wrapped{Value:left.Value{Number:42}}
+    var local = v as Local
+    _ = local.See()
+    _ = (left.Create(23) as Public).Read()
+}
+"#;
+    fixture.put("main.ond", main);
+    fixture.put(
+        "left/left.ond",
+        r#"
+package left
+type Value struct { Number:u32 }
+func (v:Value) Read() -> u32 { return v.Number }
+type Extra interface { Read() -> u32; Other() }
+func (v:Value) Other() {}
+func Create(n:u32) -> Extra { return Value{Number:n} as Extra }
+"#,
+    );
+    let id = compiler_identity().unwrap();
+    let cold = compile(fixture.request(), &id).unwrap();
+    let warm = compile(fixture.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+
+    let root = warm
+        .manifest
+        .packages
+        .iter()
+        .find(|item| item.package == "test")
+        .unwrap();
+    let artifact = cache::read_artifact(root).unwrap();
+    let interface = artifact.interface;
+    let Export::Type(local) = interface.exports["Local"] else {
+        panic!("interface export")
+    };
+    let Kind::Defined(underlying) = interface.types[local as usize].kind else {
+        panic!("named interface")
+    };
+    let Kind::Interface(methods) = &interface.types[underlying as usize].kind else {
+        panic!("interface method set")
+    };
+    assert_eq!(methods[0].name, "See");
+    assert_eq!(methods[0].private_owner, None);
+    let Export::Type(wrapped) = interface.exports["Wrapped"] else {
+        panic!("wrapped export")
+    };
+    let Kind::Defined(underlying) = interface.types[wrapped as usize].kind else {
+        panic!("named struct")
+    };
+    let Kind::Struct(fields) = &interface.types[underlying as usize].kind else {
+        panic!("struct field metadata")
+    };
+    assert!(fields[0].embedded);
+    assert_eq!(
+        interface.types[wrapped as usize]
+            .methods
+            .iter()
+            .find(|method| method.name == "see")
+            .unwrap()
+            .private_owner
+            .as_deref(),
+        Some("test")
+    );
+
+    let cold_image = link(request_link(cold.manifest)).unwrap();
+    let warm_image = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(
+        cache::encode(&cold_image).unwrap(),
+        cache::encode(&warm_image).unwrap()
+    );
+
+    fixture.put("main.ond", &main.replace("Create(23)", "Create(24)"));
+    let partial = compile(fixture.request(), &id).unwrap();
+    assert_eq!(partial.rebuilt, ["."]);
+    assert!(partial.reused.iter().any(|package| package == "test/left"));
+    link(request_link(partial.manifest)).unwrap();
+}
+
 fn request_link(manifest: ond_protocol::CompilationManifest) -> LinkRequest {
     LinkRequest {
         manifest,
@@ -640,7 +518,7 @@ fn explicit_trap_reason_is_emitted_only_to_linked_debug_metadata() {
     let f = Fixture::new();
     f.put(
         "main.ond",
-        "package main\nfunc index(values: [1]u8, at: u32) -> u8 { return values[at] }\nfunc divide(value: u32, by: u32) -> u32 { return value / by }\nfunc cast(value: f32) -> i32 { return value as i32 }\nfunc main() { trap \"player left world\" }\n",
+        "package main\nfunc index(values: [1]u8, at: u32) -> u8 { return values[at] }\nfunc divide(value: u32, by: u32) -> u32 { return value / by }\nfunc cast(value: f32) -> i32 { return value as i32 }\nfunc main() { _ = index; _ = divide; _ = cast; trap \"player left world\" }\n",
     );
     let id = compiler_identity().unwrap();
     let compiled = compile(f.request(), &id).unwrap();
@@ -716,7 +594,8 @@ fn serialized_packages_link_identically_to_full_codegen_without_runtime_initiali
         cache::encode(&first).unwrap(),
         cache::encode(&second).unwrap()
     );
-    let full = ond_compiler_core::compile_project(&f.0).unwrap();
+    let loaded = crate::input::load(&f.request()).unwrap();
+    let (full, _) = ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
     let metadata = ond_compiler::program::ProgramMetadata::from_mir(&full.mir).unwrap();
     assert_eq!(cold.manifest.program.initializers, metadata.initializers);
     let mut objects = vec![ond_compiler::program::program_startup(
@@ -782,74 +661,65 @@ fn serialized_packages_link_identically_to_full_codegen_without_runtime_initiali
     );
 }
 
-#[test]
-fn cached_generic_owner_links_rebuilt_caller_after_type_id_shift() {
-    let f = Fixture::new();
-    let main = r#"package main
-import "test/api"
-func main() {
-    cell := api.Cell[api.Token]{}
-    _ = cell.Get()
-    var reader = api.Reader[api.Token]{Cell:&cell}
-    _ = reader.Get()
-    _ = len(cell)
-    _ = api.Plain{} + cell
-}
-"#;
-    f.put("main.ond", main);
-    f.put(
-        "api/api.ond",
-        r#"package api
-type Token struct { Value:u32 }
-type Plain struct {}
-type Cell[T] struct { Value:T }
-type Reader[T] struct { Cell:*Cell[T] }
-func (reader:Reader[T]) Get()->T { return reader.Cell.Get() }
-func (cell: *Cell[T]) Get()->T { return cell.Value }
-operator (cell: Cell[T]) len()->u32 { return 1 }
-operator (plain: Plain) + (cell: Cell[Token])->u32 { return cell.Value.Value }
-"#,
-    );
-    let id = compiler_identity().unwrap();
-    let before = compile(f.request(), &id).unwrap();
-    link(request_link(before.manifest.clone())).unwrap();
-    let owner = before
-        .manifest
-        .packages
-        .iter()
-        .find(|p| p.package == "test/api")
-        .unwrap();
-    f.put(
-        "aaa/extra.ond",
-        "package aaa\ntype Extra struct { Value:u32 }",
-    );
-    f.put("main.ond", &format!("{main}\n// rebuild caller\n"));
-    let after = compile(f.request(), &id).unwrap();
-    assert!(after.reused.iter().any(|p| p == "test/api"));
-    assert!(after.rebuilt.iter().any(|p| p == "."));
-    assert_eq!(
-        owner.path,
-        after
-            .manifest
-            .packages
-            .iter()
-            .find(|p| p.package == "test/api")
-            .unwrap()
-            .path
-    );
-    let mixed = link(request_link(after.manifest)).unwrap();
-    let mut fresh_request = f.request();
-    fresh_request.cache_dir = Some(f.0.join("fresh-cache"));
-    let fresh = compile(fresh_request, &id).unwrap();
-    let cold = link(request_link(fresh.manifest)).unwrap();
-    assert_eq!(
-        cache::encode(&mixed).unwrap(),
-        cache::encode(&cold).unwrap()
-    );
-}
-
 #[path = "test_build_tests.rs"]
 mod test_build;
+
+#[test]
+fn initialization_traversal_is_independent_of_import_declaration_order() {
+    let f = Fixture::new();
+    for (package, imported) in [("left", true), ("right", true), ("leaf", false)] {
+        let dependency = if imported {
+            "import \"test/leaf\"\n"
+        } else {
+            ""
+        };
+        let value = if imported {
+            "Seed+leaf.Value()"
+        } else {
+            "Seed"
+        };
+        f.put(
+            &format!("{package}/{package}.ond"),
+            &format!(
+                "package {package}\n{dependency}var Seed:i32=1\nfunc Value()->i32{{return {value}}}"
+            ),
+        );
+    }
+    let compiler = compiler_identity().unwrap();
+    let mut previous = None;
+    for [first, second] in [["test/right", "test/left"], ["test/left", "test/right"]] {
+        f.put(
+            "main.ond",
+            &format!(
+                "package main\nimport \"{first}\"\nimport \"{second}\"\nfunc main(){{var _=left.Value()+right.Value()}}"
+            ),
+        );
+        let built = compile(f.request(), &compiler).unwrap().manifest;
+        let artifact = |path: &str| {
+            cache::read_artifact(built.packages.iter().find(|p| p.package == path).unwrap())
+                .unwrap()
+        };
+        assert_eq!(artifact("test").imports, [first, second]);
+        let expected = ["test/leaf", "test/left", "test/right"]
+            .map(|path| artifact(path).initializer.unwrap());
+        assert_eq!(built.program.initializers, expected);
+        let loaded = crate::input::load(&f.request()).unwrap();
+        let (compiled, _) =
+            ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
+        let metadata = ond_compiler::program::ProgramMetadata::from_mir(&compiled.mir).unwrap();
+        assert_eq!(metadata.initializers, expected);
+        let linked = link(request_link(built)).unwrap();
+        let bytes: Vec<_> = linked
+            .sections
+            .into_iter()
+            .map(|section| section.data)
+            .collect();
+        if let Some(previous) = &previous {
+            assert_eq!(&bytes, previous);
+        }
+        previous = Some(bytes);
+    }
+}
 
 #[test]
 fn linker_rejects_application_root_imports_from_unreachable_packages() {
@@ -1010,12 +880,12 @@ fn dependency_source_discovery_uses_its_own_manifest_ignore() {
 }
 
 #[test]
-fn inline_asm_generic_artifacts_link_and_cache_body_changes() {
+fn inline_asm_artifacts_link_and_cache_body_changes() {
     let f = Fixture::new();
-    f.put("main.ond", "package main\nimport \"test/shared\"\nfunc main(){var value=shared.Increment[u32](1);_=value}\n");
+    f.put("main.ond", "package main\nimport \"test/shared\"\nfunc main(){var value=shared.Increment(1);_=value}\n");
     let shared = |immediate| {
         format!(
-            "package shared\nfunc Increment[T](value:T)->T{{asm(r1<->value){{ADD r1,r1,r0,{immediate}}};return value}}\n"
+            "package shared\nfunc Increment(value:u32)->u32{{unsafe {{ asm(r1<->value){{ADD r1,r1,r0,{immediate}}} }};return value}}\n"
         )
     };
     f.put("shared/shared.ond", &shared(1));

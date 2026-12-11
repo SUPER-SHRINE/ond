@@ -28,14 +28,14 @@ fn ast_preserves_optional_names_and_type_spans() {
 
 #[test]
 fn named_unnamed_and_mixed_signatures_have_identical_types() {
-    compile("package main\nfunc main() { var a: func(i32, bool) -> i32; var b: func(x: i32, bool) -> i32; var c: func(i32, flag: bool) -> i32; var d: func(x: i32, x: bool) -> i32; a = b; b = c; c = d; }\n", None).unwrap();
-    compile("package main\nfunc main() { var a: func(*u8, [2]i32, struct { X: bool; }, func(i32) -> bool); var b: func(p: *u8, a: [2]i32, s: struct { X: bool; }, cb: func(n: i32) -> bool); a = b; }\n", None).unwrap();
+    compile("package main\nfunc main() { var a: func(i32, bool) -> i32; var b: func(x: i32, bool) -> i32; var c: func(i32, flag: bool) -> i32; var d: func(x: i32, x: bool) -> i32; a = b; b = c; c = d; _ = a; }\n", None).unwrap();
+    compile("package main\nfunc main() { var a: func(*u8, [2]i32, struct { X: bool; }, func(i32) -> bool); var b: func(p: *u8, a: [2]i32, s: struct { X: bool; }, cb: func(n: i32) -> bool); a = b; _ = a; }\n", None).unwrap();
 }
 
 #[test]
 fn callback_arguments_returns_and_indirect_calls_reach_valid_mir() {
-    compile("package main\nfunc identity(x: i32) -> i32 { return x; }\nfunc choose() -> func(i32) -> i32 { return identity; }\nfunc apply(f: func(i32) -> i32, x: i32) -> i32 { return f(x); }\nfunc main() { var callback: func(i32) -> i32 = choose(); var x = apply(callback, 7); }\n", None).unwrap();
-    compile("package main\nimport \"test/shared\"\nvar callback: func(shared.T) -> shared.T\nfunc main() {}\n", Some("package shared\ntype T i32\n")).unwrap();
+    compile("package main\nfunc identity(x: i32) -> i32 { return x; }\nfunc choose() -> func(i32) -> i32 { return identity; }\nfunc apply(f: func(i32) -> i32, x: i32) -> i32 { return f(x); }\nfunc main() { var callback: func(i32) -> i32 = choose(); var _ = apply(callback, 7); }\n", None).unwrap();
+    compile("package main\nimport \"test/shared\"\nvar callback: func(shared.T) -> shared.T\nfunc main() { _ = callback }\n", Some("package shared\ntype T i32\n")).unwrap();
 }
 
 #[test]

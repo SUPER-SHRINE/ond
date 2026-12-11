@@ -10,7 +10,9 @@ fn checked(source: &str, shared: Option<&str>) -> crate::Compilation {
 // independently of the legacy AST backend. Function pointers use table indices.
 fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>) -> Vec<u64> {
     assert!(trace.len() < 100, "unexpected recursion");
-    trace.push(name.to_string());
+    if !name.contains("\u{1f}function-value.") {
+        trace.push(name.to_string());
+    }
     let functions = project
         .packages
         .iter()
@@ -73,7 +75,6 @@ fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>
                 } => {
                     assert_eq!(*effects, CallEffects::Unknown);
                     let target = match callee {
-                        Callee::Intrinsic(_) => panic!("intrinsic outside test subset"),
                         Callee::Direct(name) => name.as_str(),
                         Callee::Indirect(id) => {
                             let pointer = values[id.0 as usize];
@@ -81,9 +82,10 @@ fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>
                             functions[pointer as usize - 1].name.as_str()
                         }
                     };
-                    let arguments = arguments
-                        .iter()
-                        .map(|id| values[id.0 as usize])
+                    let arguments = matches!(callee, Callee::Indirect(_))
+                        .then_some(0)
+                        .into_iter()
+                        .chain(arguments.iter().map(|id| values[id.0 as usize]))
                         .collect::<Vec<_>>();
                     execute(project, target, &arguments, trace)
                 }
@@ -133,7 +135,7 @@ fn execute(project: &Project, name: &str, input: &[u64], trace: &mut Vec<String>
 fn multiple_results_are_evaluated_once_and_forwarded() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = run }
 func pair(x: i32) -> (i32, i32) { return x, x + 1; }
 func forward(x: i32) -> (i32, i32) { return pair(x); }
 func run() -> (i32, i32) {
@@ -183,13 +185,14 @@ fn calls_support_imports_forward_references_and_mutual_recursion() {
     let c = checked(
         r#"package main
 import "test/shared"
-func main() {}
+func main() {_ = run; _ = even }
 func run() -> i32 { return shared.Double(later(3)); }
 func later(x: i32) -> i32 { return x + 1; }
 func even(x: i32) -> bool {
     if x == 0 { return true; }
     return odd(x - 1)
 }
+
 func odd(x: i32) -> bool {
     if x == 0 { return false; }
     return even(x - 1)
@@ -203,17 +206,54 @@ func odd(x: i32) -> bool {
 }
 
 #[test]
+fn static_function_values_require_an_environment_entry() {
+    let mut compilation = checked(
+        "package main\nvar Callback:func(u32)->u32\nfunc identity(n:u32)->u32 { return n }\nfunc main(){ _=identity }",
+        None,
+    );
+    let project = &mut compilation.mir;
+    let package = &mut project.packages[0];
+    let adapter = package
+        .functions
+        .iter()
+        .find(|function| function.name.contains("function-value."))
+        .unwrap()
+        .name
+        .clone();
+    let ty = package.globals[0].ty;
+    let TypeKind::Function(signature) = project.types.underlying_kind(ty).unwrap() else {
+        unreachable!();
+    };
+    let signature = signature.clone();
+    let static_value = |symbol| StaticValue {
+        ty,
+        kind: StaticValueKind::Function {
+            symbol,
+            signature: signature.clone(),
+        },
+    };
+    package.globals[0].initializer = Some(static_value("main.identity".into()));
+    assert!(validate_project(project).unwrap_err().iter().any(|error| {
+        error
+            .message
+            .contains("static function main.identity has incompatible signature")
+    }));
+    project.packages[0].globals[0].initializer = Some(static_value(adapter));
+    validate_project(project).unwrap();
+}
+
+#[test]
 fn indirect_calls_evaluate_callee_then_arguments_and_keep_short_circuit() {
     let c = checked(
         r#"package main
-func main() {}
+func main() {_ = run; _ = local }
 func pair(a: i32, b: i32) -> (i32, i32) { return a, b; }
 func choose() -> func(a: i32, b: i32) -> (i32, i32) { return pair; }
 func left() -> i32 { return 7; }
 func right() -> i32 { return 9; }
 func yes() -> bool { return true; }
 func run() -> (i32, i32) {
-    var skipped = false && yes()
+    var _ = false && yes()
     return choose()(left(), right())
 }
 func through(f: func(a: i32, b: i32) -> (i32, i32)) -> (i32, i32) { return f(1, 2); }

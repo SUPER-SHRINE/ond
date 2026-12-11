@@ -1,7 +1,7 @@
 # Ond ABI for Kagura v1
 <!-- ond-spec-id: targets/kagura-v1/abi -->
 
-本書は target `kagura-v1` の関数呼び出し規約 `ond-kagura-v2` を定義する。\
+本書は target `kagura-v1` の関数呼び出し規約 `ond-kagura-v4` を定義する。\
 値の memory layout は [Ond for Kagura Machine Profile v1](./machine.md) に従う。
 
 ## 1. Registers
@@ -29,7 +29,7 @@ Objectの`CallSlot`/`JumpSlot`によるlinker thunkは`r12`だけを変更し、
 <!-- ond-spec-id: targets/kagura-v1/abi-call-boundary -->
 
 - stack は full descending とする
-- loaderが設定する初期r14は[STACK_TOP](./machine.md#3-ram-layout)とし、call直前とcallee entryのr14も8-byte alignedとする
+- loaderが設定する初期r14は[STACK_TOP](./machine.md#3-ram-layout)とし、call直前とcallee entryのr14も4-byte alignedとする
 - callee entry 時の `r14` を `CFA` と呼ぶ
 - return address は `r15` に置く
 - stack 上の ABI word は 4 byte とする
@@ -48,7 +48,6 @@ JZ自身はload/storeを行わず、命令fetchとfaultのbus効果は固定CPU/
 N=15の場合もjump先は書込み前のR15である。\
 間接jump先のalignment違反はUNALIGNED_PCとなり、fault時の状態保持は固定CPUのfault規則に従う。\
 JZのbase register指定r0はPC相対形式を選ぶため、間接callのaddressはr1〜r15に保持する。\
-値0への間接callもこのregisterに0を保持して実行し、その先のfetch結果はmemory mapに従う。\
 call/returnを生成する命令列は本章のABIを満たす。
 
 ## 3. Value Classification
@@ -56,14 +55,23 @@ call/returnを生成する命令列は本章のABIを満たす。
 
 | Class | Values | ABI words |
 | --- | --- | ---: |
-| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、raw pointer、function pointer | 1 |
+| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T` | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
+| Direct-2 | managed reference `*T` | 2 |
+| Direct-2 | 関数値 | 2 |
+| Direct-3 | `string`、interface | 3 |
+| Direct-4 | slice `[]T` | 4 |
 | Indirect | array, struct | pointer 1 |
 
 defined typeの分類はunderlying型に従う。\
 Direct-1 のうち integer、`bool`、pointer は値を下位 bit に置き、未使用の上位 bit を `0` にする。\
 浮動小数点型と固定小数点型はそれぞれの格納bitsをそのまま渡す。\
-Direct-2は低位32 bit、高位32 bitの順にword列へ置く。
+64-bit数値は低位32 bit、高位32 bitの順にword列へ置く。\
+managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。\
+関数値は[Data Layout](./machine.md#5-data-layout)に従うcode address、environment baseの順に2 wordを置く。\
+`string`は同節が定めるbacking base、start byte index、lengthの順に3 wordを置く。\
+interfaceは[Data Layout](./machine.md#5-data-layout)に従うbase、offset、table addressの順に3 wordを置く。\
+sliceは[Data Layout](./machine.md#5-data-layout)に従うbacking base、start element index、length、capacityの順に4 wordを置く。
 
 Indirect argumentではcallerが値をcaller-owned temporaryへcopyし、その先頭pointerを渡す。\
 temporaryと渡したpointerの有効期間はcalleeのreturnまでであり、calleeはその期間内にtemporaryを変更できる。\
@@ -72,18 +80,19 @@ callerの元の値はcall後も保持する。
 ## 4. Arguments
 <!-- ond-spec-id: targets/kagura-v1/abi-arguments -->
 
-source-level argument を宣言順に ABI word 列へ変換する。
+可変長parameterは[言語の関数呼出し規則](../../language/v1/runtime-behavior.md#関数呼出し)が構成した1個のslice引数として扱う。\
+引数は宣言順に処理し、各値のword列を[値の分類](#3-value-classification)から得る。\
+hidden argumentを使うときは、次の順でuser argumentの前に置く。
 
-- Direct-1 は 1 word、Direct-2 は低位・高位の順に2 wordを追加する
-- Indirect は temporary の pointer 1 word を追加する
+1. memory returnのcaller-owned return areaの先頭address、1 word
+2. 間接callのenvironment base、1 word
 
-先頭 6 word を `r1..r6` に置き、残りを `CFA + 0`, `CFA + 4`, ... に置く。\
-各wordは連続して配置し、値の前にalignmentのための空きwordを挿入しない。\
-Direct-2の低位wordが `r6` に置かれる場合、その高位wordを `CFA + 0` に置く。\
-stack argument area は caller が確保し、全体を 8-byte 境界へ切り上げる。
+interface dispatchではenvironment baseに`0`を置き、その直後を[interface dispatch](#interface-dispatch)のreceiverとする。
 
-memory return を使う関数では、return area の pointer を先頭の hidden argument word とする。\
-user argument はその後ろへ続ける。
+各引数の全wordが残りの `r1..r6` に収まる間は、順に空いているregisterへ置く。\
+全wordが収まらない最初の引数から最後の引数までは、各値の全wordを順に `CFA + 0`、`CFA + 4`、…へ置く。\
+stack上の値の先頭と各wordは4-byte alignedとし、word列を連続して置く。\
+callerが確保するstack argument areaのsizeはstackへ置くword数の4倍とする。
 
 ## 5. Return Values
 <!-- ond-spec-id: targets/kagura-v1/abi-return-values -->
@@ -93,18 +102,31 @@ user argument はその後ろへ続ける。
 - すべて Direct で合計 4 word 以下なら `r1..r4` で返す
 - Indirect value を含む場合、または合計 5 word 以上なら、すべての戻り値を caller-owned return area へ書く
 
-return area は戻り値を field とする record として配置する。\
-Direct-1 は 4-byte slot、Direct-2 と Indirect value は通常の memory layout を使い、各値を最大 4-byte の natural alignment へ揃える。
+caller-owned return areaは戻り値を宣言順のfieldとするrecordとして配置する。\
+各fieldのoffset、alignment、sizeとrecord全体のsizeは[通常のstruct layout](./machine.md#5-data-layout)に従う。\
+たとえば `([1]u8, u8, u16, i32)` のfield offsetは0、1、2、4で、recordのsizeは8 byte、alignmentは4 byteとなる。\
+ゼロサイズfieldはsize 0とし、return area全体の物理予約には最低1 byteを使う。
 
-狭いDirect-1のslotも配置alignmentは元の型に従うため、word境界とは限らない（例: `([1]u8, u8, u16, i32)` はoffset 0/1/6/12）。\
-狭いslotの値は型幅で読み書きし、未使用の上位byteは0として書く。\
-各値を[配置とアクセス幅](./machine.md#5-data-layout)に従って読み書きする。\
-ゼロサイズのIndirect fieldはrecord内でsize=0を維持し、return area全体の物理予約は最低1 byteとする。
+calleeは全戻り値を確定し、各fieldへ型のアクセス幅で書き込む。\
+このcopyの途中ではsafepointを実行しない。
+
+## Interface dispatch
+<!-- ond-spec-id: targets/kagura-v1/abi-interface-dispatch -->
+
+同じlinked image内に配置したstatic tableを使う。\
+tableは4-byte alignedで、little-endianの`u32`によるmethod件数と、その件数分のselector address・adapter addressの組をこの順で保持する。\
+組は[method key](../../language/v1/types.md#interface)の名前順、同名の場合は非公開宣言package順とする。\
+各keyのselector addressは同じlinked image内で一意に対応し、呼出しは静的に決まるkeyのselector addressに対応するadapterへ制御を移す。\
+interface間変換は元のtableを保持し、変換先の各keyに対応する組を用いる。
+
+adapterの通常引数はreceiverのmanaged referenceに続いてmethod signatureの引数を宣言順に並べる。hidden argumentは[引数の規約](#4-arguments)に従う。\
+adapterはreceiverの埋め込み経路と宣言されたreceiver種別に応じてconcrete methodへ引数を渡し、[戻り値の規約](#5-return-values)に従って結果を返す。\
+adapterからGC safepointへ到達するcallには[call site record](./gc.md#ディレクトリとpackage-table)を適用する。
 
 ## 6. Stack Frame
 <!-- ond-spec-id: targets/kagura-v1/abi-stack-frame -->
 
-callee は `CFA` より低い address に、8-byte の倍数の frame を確保する。
+callee は `CFA` より低い address に、4-byte の倍数の frame を確保する。
 
 ```text
 high address
@@ -151,11 +173,12 @@ stack容量は[非公開ローカル集約値と一時値](./machine.md#34-非�
 bounds checkの失敗は呼び出しを追加せず、その場でCPU trapを実行する。\
 追加のstack frameやheap allocationに依存せず、debug sidecarの対応rangeには`BoundsCheck`を記録する。
 
-## 9. Function Pointer
+## 9. Function Value
 <!-- ond-spec-id: targets/kagura-v1/abi-function-pointer -->
 
-function pointer は 4-byte aligned な 32-bit entry address とする。\
-間接callは[CALLR register, 0](#2-call-boundary)を使い、direct callと同じABIに従う。
+関数値のcode wordは4-byte alignedの32-bit entry addressとする。environment wordはcapture storageのmanaged base addressであり、captureしない関数値では`0`とする。トップレベル関数から得た関数値のcode wordは、引数を通常のdirect call順へ渡すadapterのentry addressとする。関数literalのcalleeは、environmentからcapture storageを参照するときにbaseへoffset `0`を適用する。
+
+関数値の間接callでは[引数の規約](#4-arguments)に従ってhidden environmentを渡し、code addressが非zeroなら[CALLR register, 0](#2-call-boundary)で制御を移す。calleeとargumentsの評価が完了し、code addressがzeroであれば[target fault](./machine.md#faultと観測結果)を発生させる。
 
 ## 10. Stack frame容量
 <!-- ond-spec-id: targets/kagura-v1/large-stack-frame -->

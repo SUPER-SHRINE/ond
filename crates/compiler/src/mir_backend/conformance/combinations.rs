@@ -25,14 +25,14 @@ fn far_calls_large_frames_hidden_returns_stack_arguments_and_helpers_coexist() {
     let source=format!("package main\n
         type S struct{{a:u32;b:u32;}}
         var G:*S
-        func initialize()->*S{{return new(S)}}
+        func initialize()->*S{{return &S{{}}}}
         func leaf(a:u32,b:u32,c:u32,d:u32,e:u32,f:u32,g:S)->(S,u32){{
             var sum=a+b+c+d+e+f+g.a;return S{{a:sum,b:g.b}},sum/3
         }}
         func recur(s:S,n:u32)->S{{if n==0{{return s}};s.a=s.a+1;var q=(s.a as f32)/2.0; s.b=q as u32;return recur(s,n-1)}}
-        func padding(){{var buf:[34000]u8;buf[33999]=1}}
-        func main(){{G=initialize();var s=S{{a:7,b:8}};var t,q=leaf(1,2,3,4,5,6,s);var r=recur(t,3);
-            G.a=r.a;*({OUTPUT} as u32 as *u32) = t.a;*({} as u32 as *u32) = t.b;*({} as u32 as *u32) = q;*({} as u32 as *u32) = r.a;*({} as u32 as *u32) = r.b;*({} as u32 as *u32) = s.a;free(G)}}",
+        func Padding(){{var buf:[34000]u8;buf[33999]=1}}
+        func main(){{ unsafe {{ G=initialize();var s=S{{a:7,b:8}};var t,q=leaf(1,2,3,4,5,6,s);var r=recur(t,3);
+            G.a=r.a;*({OUTPUT} as u32 as raw *u32) = t.a;*({} as u32 as raw *u32) = t.b;*({} as u32 as raw *u32) = q;*({} as u32 as raw *u32) = r.a;*({} as u32 as raw *u32) = r.b;*({} as u32 as raw *u32) = s.a }} }}",
         OUTPUT+4,OUTPUT+8,OUTPUT+12,OUTPUT+16,OUTPUT+20);
     let mut p = project(&[("main.ond", &source)]);
     enlarge(&mut p);
@@ -86,6 +86,7 @@ fn size(p: &mir::Project, name: &str) -> u32 {
         .find(|f| f.name == name)
         .unwrap();
     let signature = mir::FunctionType {
+        variadic: false,
         parameters: f
             .parameters
             .iter()
@@ -99,13 +100,15 @@ fn size(p: &mir::Project, name: &str) -> u32 {
         copies.copies.is_empty(),
         "the fixture uses only scalar locals"
     );
-    Frame::new(f, &p.types, &abi, &copies).unwrap().size
+    Frame::new(f, &p.types, &abi, &copies, &Default::default())
+        .unwrap()
+        .size
 }
 
 #[test]
 fn large_recursive_frames_fit_exact_stack_then_fault_one_level_later() {
     let source = format!(
-        "package main\nfunc walk(n:u32)->u32{{if n==0{{return 7}};return walk(n-1)+1}}\nfunc main(){{var n=walk(*({INPUT} as u32 as *u32));*({OUTPUT} as u32 as *u32) = n}}"
+        "package main\nfunc walk(n:u32)->u32{{if n==0{{return 7}};return walk(n-1)+1}}\nfunc main(){{ unsafe {{ var n=walk(*({INPUT} as u32 as raw *u32));*({OUTPUT} as u32 as raw *u32) = n }} }}"
     );
     let mut p = project(&[("main.ond", &source)]);
     enlarge(&mut p);
