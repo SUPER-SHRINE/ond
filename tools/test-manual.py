@@ -26,13 +26,14 @@ class Case:
     role: str | None = None
     failure: bool = False
     trap_reason: str | None = None
+    section: str | None = None
 
 
 CASES = [
     Case("getting-started/first-program.md"),
-    Case("language-tour/packages/import.md", "app"),
-    Case("language-tour/declarations/variables.md", "broken", failure=True),
-    Case("language-tour/declarations/variables.md", "fixed"),
+    Case("language-tour/packages.md", "app", section="import"),
+    Case("language-tour/declarations.md", "broken", failure=True, section="変数"),
+    Case("language-tour/declarations.md", "fixed", section="変数"),
 ]
 
 
@@ -40,14 +41,17 @@ TITLE = re.compile(r'\btitle="([^"]+)"')
 LOCATION = re.compile(r"main\.ond:\d+(?::\d+)?")
 
 
-def parse_article(article: str, destination: Path) -> None:
+def parse_article(article: str, destination: Path, section: str | None = None) -> None:
     """title付きfenceだけを、記事内の相対fileとして保存する。"""
     source = MANUAL / article
     lines = source.read_text(encoding="utf-8-sig").splitlines(keepends=True)
     index = 0
     found: set[str] = set()
+    current_section: str | None = None
     while index < len(lines):
         line = lines[index]
+        if section is not None and line.startswith("## "):
+            current_section = line[3:].strip()
         if not line.startswith("```"):
             index += 1
             continue
@@ -62,6 +66,8 @@ def parse_article(article: str, destination: Path) -> None:
             raise ValueError(f"{source}: fenced code block is not closed")
         index += 1
         if not match:
+            continue
+        if section is not None and current_section != section:
             continue
         name = match.group(1)
         relative = PurePosixPath(name)
@@ -80,6 +86,22 @@ def parse_article(article: str, destination: Path) -> None:
         output.write_text("".join(body), encoding="utf-8", newline="\n")
     if not found:
         raise ValueError(f"{source}: no titled example files found")
+
+
+def titled_sections(article: str) -> list[str]:
+    """Return article sections that contain at least one titled example fence."""
+    source = MANUAL / article
+    sections: list[str] = []
+    current_section: str | None = None
+    in_fence = False
+    for line in source.read_text(encoding="utf-8-sig").splitlines():
+        if line.startswith("## "):
+            current_section = line[3:].strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+            if in_fence and current_section and TITLE.search(line) and current_section not in sections:
+                sections.append(current_section)
+    return sections
 
 
 def generated_root() -> Path:
@@ -189,17 +211,31 @@ def main() -> int:
         if generated.exists():
             shutil.rmtree(generated)
         generated.mkdir(parents=True)
-        tour = [
-            Case(
-                path.relative_to(MANUAL).as_posix(),
-                trap_reason="count must be nonzero"
-                if path.relative_to(MANUAL).as_posix() == "language-tour/control-flow/trap.md"
-                else None,
-            )
-            for path in sorted((MANUAL / "language-tour").rglob("*.md"))
+        tour = []
+        for path in sorted((MANUAL / "language-tour").rglob("*.md")):
+            article = path.relative_to(MANUAL).as_posix()
+            sections = titled_sections(article)
+            for section_index, section in enumerate(sections, start=1):
+                tour.append(
+                    Case(
+                        article,
+                        folder=f"section-{section_index:02}",
+                        trap_reason="count must be nonzero"
+                        if article == "language-tour/control-flow.md" and section == "trap"
+                        else None,
+                        section=section,
+                    )
+                )
+        role_article = "language-tour/roles-and-initialization.md"
+        role_section = next(
+            line[3:].strip()
+            for line in (MANUAL / role_article).read_text(encoding="utf-8-sig").splitlines()
+            if line.startswith("## ")
+        )
+        role_cases = [
+            Case(role_article, folder="role-debug", role="Debug", section=role_section),
+            Case(role_article, folder="role-development", role="Development", section=role_section),
         ]
-        role_article = "language-tour/configuration/roles.md"
-        role_cases = [Case(role_article, role="Debug"), Case(role_article, role="Development")]
         cases = [*CASES, *tour, *role_cases]
         articles = sorted({case.article for case in cases})
         article_roots = {
@@ -215,10 +251,20 @@ def main() -> int:
                 f"stdout:\n{initialized.stdout}\nstderr:\n{initialized.stderr}"
             )
         for article in articles:
-            parse_article(article, article_roots[article])
+            article_cases = [case for case in cases if case.article == article]
+            if any(case.section is not None for case in article_cases):
+                for case in article_cases:
+                    if case.section is None:
+                        continue
+                    destination = article_roots[article]
+                    if case in tour or case in role_cases:
+                        destination = destination / case.folder
+                    parse_article(article, destination, case.section)
+            else:
+                parse_article(article, article_roots[article])
         template = article_roots["getting-started/first-program.md"] / "ond.toml"
         for case in tour:
-            project = article_roots[case.article]
+            project = article_roots[case.article] / case.folder
             if not (project / "main.ond").is_file():
                 raise ValueError(f"{case.article}: main.ond is required")
             if not (project / "ond.toml").is_file():
@@ -226,7 +272,7 @@ def main() -> int:
         results = [check_help(ond)]
         for case in cases:
             article_root = article_roots[case.article]
-            project = article_root if case.folder == "." else article_root / case.folder
+            project = article_root / case.folder
             results.append(check_case(ond, project, case))
         for result in results:
             print(f"ok: {result}")
