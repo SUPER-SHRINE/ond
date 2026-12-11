@@ -86,6 +86,90 @@ pub struct CodegenOutput {
     pub debug: Vec<DebugObject>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalPlacement {
+    Stack,
+    GcHeap,
+}
+
+/// Compute the backend's actual placement for source locals in validated owner snapshots.
+/// This plans frames but does not lower functions or emit code.
+pub fn local_placements(
+    cache: &ond_compiler_core::SemanticCache,
+) -> BTreeMap<(std::path::PathBuf, usize), LocalPlacement> {
+    let mut summaries: BTreeMap<String, ond_protocol::EscapeSummary> = BTreeMap::new();
+    let mut placements = BTreeMap::new();
+    cache.for_each_validated_mir(|owner, project, sources| {
+        let cached = project
+            .packages
+            .iter()
+            .filter(|package| package.logical_path != owner)
+            .map(|package| {
+                (
+                    package.logical_path.clone(),
+                    summaries.get(&package.logical_path).cloned(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let external: gc::escape::NoEscape = summaries
+            .values()
+            .flat_map(|summary| {
+                summary
+                    .noescape
+                    .iter()
+                    .map(|(name, indices)| (name.clone(), indices.clone()))
+            })
+            .collect();
+        let (noescape, emitted) = gc::escape::summarize_with_external(project, &cached, &external);
+        summaries.extend(emitted);
+        for package in project.packages.iter().filter(|p| p.logical_path == owner) {
+            for function in &package.functions {
+                let signature = mir::FunctionType {
+                    variadic: false,
+                    parameters: function
+                        .parameters
+                        .iter()
+                        .map(|id| function.locals[id.0 as usize].ty)
+                        .collect(),
+                    returns: function.returns.clone(),
+                };
+                let Ok(abi) = layout::abi(&project.types, &signature, function.span) else {
+                    continue;
+                };
+                let aggregates =
+                    local_aggregate::LocalAggregates::new(&project.types, function, &abi);
+                let copies = if aggregates.is_none() {
+                    private_array_copy::Plan::new(&project.types, function, &abi)
+                } else {
+                    private_array_copy::Plan::default()
+                };
+                let Ok(frame) =
+                    frame::Frame::new(function, &project.types, &abi, &copies, &noescape)
+                else {
+                    continue;
+                };
+                for local in &function.locals {
+                    if local.kind == mir::LocalKind::Temporary
+                        || local.name.is_none()
+                        || local.span.is_synthetic()
+                        || copies.eliminated_locals.contains(&local.id)
+                    {
+                        continue;
+                    }
+                    let placement = if frame.promoted.contains(&local.id) {
+                        LocalPlacement::GcHeap
+                    } else {
+                        LocalPlacement::Stack
+                    };
+                    let source = sources.file(local.span.file);
+                    placements.insert((source.path().to_path_buf(), local.span.start), placement);
+                }
+            }
+        }
+    });
+    placements
+}
+
 fn error(span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(span, format!("Kagura MIR backend: {}", message.into()))
 }

@@ -42,3 +42,12 @@ stdio serverはmessage境界で標準入力がEOFになった場合に正常終�
 
 整形により内容が変わる場合は、UTF-16位置でdocument全体を指定する一つの`TextEdit`を返す。\
 内容が一致する場合は空の配列、対象bufferが開かれていない場合または構文errorの場合は`null`を返す。
+
+## Local binding hover
+<!-- ond-spec-id: tools/language-server/local-binding-hover -->
+
+Project内のlocal variableまたはparameterを示すhoverは、既存の型表示の後に`エスケープ解析: <placement>`を表示する。`<placement>`は`stack`、`GC heap`、`ー`のいずれかとする。宣言と同じbindingを参照する位置では同じplacementを表示する。
+
+placementは、現在のproject source、dependency inputs、およびrole contextで検証したMIRに対するKagura backendのlocal binding配置を示す。現在の検証結果から配置を得られない場合、またはbindingがstorage slotを持たない場合は`ー`を表示する。standalone fileではplacement行を表示しない。
+
+この表示はlocal bindingのescape placementを示し、target frame容量の検証結果を示さない。struct field、pointee、temporary valueのplacementは表示対象に含めない。

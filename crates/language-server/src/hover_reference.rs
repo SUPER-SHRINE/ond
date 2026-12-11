@@ -95,20 +95,44 @@ pub fn resolve_local_value_reference(
     }
     let Reference::Name {
         path,
-        segment,
+        segment: 0,
         function: Some(function),
         type_position: false,
     } = find_reference(file, offset)?
     else {
         return None;
     };
-    let name = path.segments.get(segment)?;
+    let name = path.segments.first()?;
     let binding = local_binding_info(Some(function), &name.name, offset)?;
     Some(LocalValueReference {
         name: name.name.clone(),
         reference: name.span,
         ty: binding.ty,
     })
+}
+
+pub fn resolve_local_binding_declaration(file: &ast::File, offset: usize) -> Option<Span> {
+    if let Some((function, declaration, name, scope_depth)) = find_short_declaration(file, offset) {
+        return Some(
+            local_binding_info(Some(function), &name.name, declaration.span.start)
+                .filter(|binding| binding.scope_depth == scope_depth)
+                .map_or(name.span, |binding| binding.declaration),
+        );
+    }
+    if let Some((_function, name)) = find_local_declaration(file, offset) {
+        return Some(name.span);
+    }
+    let Reference::Name {
+        path,
+        segment: 0,
+        function: Some(function),
+        type_position: false,
+    } = find_reference(file, offset)?
+    else {
+        return None;
+    };
+    let name = path.segments.first()?;
+    local_binding_info(Some(function), &name.name, offset).map(|binding| binding.declaration)
 }
 
 pub fn resolve_reference(
@@ -1404,8 +1428,11 @@ fn add_direct_bindings(stmt: &ast::Stmt, scope_depth: usize, locals: &mut Visibl
             }
         }
         ast::Stmt::ShortVar(decl) => {
-            for (name, value) in decl.names.iter().zip(&decl.values) {
-                let ty = known_expr_type(value, locals);
+            for (index, name) in decl.names.iter().enumerate() {
+                let ty = decl
+                    .values
+                    .get(index)
+                    .and_then(|value| known_expr_type(value, locals));
                 insert_binding(locals, name, ty, scope_depth, true);
             }
         }

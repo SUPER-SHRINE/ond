@@ -10,7 +10,15 @@ pub(in crate::mir_backend) fn summarize(
     project: &mir::Project,
     cached: &BTreeMap<String, Option<EscapeSummary>>,
 ) -> (NoEscape, BTreeMap<String, EscapeSummary>) {
-    let mut known = NoEscape::new();
+    summarize_with_external(project, cached, &NoEscape::new())
+}
+
+pub(in crate::mir_backend) fn summarize_with_external(
+    project: &mir::Project,
+    cached: &BTreeMap<String, Option<EscapeSummary>>,
+    external: &NoEscape,
+) -> (NoEscape, BTreeMap<String, EscapeSummary>) {
+    let mut known = external.clone();
     for package in &project.packages {
         if let Some(Some(summary)) = cached.get(&package.logical_path)
             && summary.version == ESCAPE_SUMMARY_VERSION

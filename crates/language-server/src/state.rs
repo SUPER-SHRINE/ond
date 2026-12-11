@@ -7,6 +7,8 @@ use compiler::ir::ast;
 use compiler::source::{SourceDb, Span};
 use serde_json::Value;
 
+type LocalPlacementMap = BTreeMap<(PathBuf, usize), ond_cli::LocalPlacement>;
+
 use crate::completion::{
     CompletionScope, append_builtin_function_completion_items,
     append_builtin_type_completion_items, append_import_completion_items,
@@ -20,7 +22,7 @@ use crate::completion::{
     resolve_completion_struct_fields, resolve_project_completion_methods,
     resolve_project_completion_struct_fields, struct_field_completion_items,
 };
-use crate::hover::{hover_for_file, hover_for_project};
+use crate::hover::{hover_for_file, hover_for_project_with_placements};
 use crate::navigation::{definition_for_file, definition_for_project};
 use crate::protocol::{
     TextDocumentContentChangeEvent, cursor_is_in_comment, lsp_offset, publish_diagnostics,
@@ -42,6 +44,7 @@ pub struct ServerState {
     published_project_uris: BTreeMap<PathBuf, BTreeSet<String>>,
     symbol_indexes: BTreeMap<PathBuf, ProjectSymbolIndex>,
     semantic_caches: BTreeMap<PathBuf, compiler::SemanticCache>,
+    placement_caches: BTreeMap<PathBuf, (u64, LocalPlacementMap)>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,19 +140,43 @@ impl ServerState {
         self.refresh_symbol_index(root, project.clone());
         let mut diagnostics_by_path = BTreeMap::<PathBuf, Vec<Value>>::new();
 
-        let cache = self
-            .semantic_caches
-            .entry(normalize_path(root.to_path_buf()))
-            .or_default();
-        let validation_error = match catch_unwind(AssertUnwindSafe(|| cache.validate(&project))) {
-            Ok(result) => result.err(),
-            Err(_) => Some(compiler::FrontendError::new(vec![
-                compiler::Diagnostic::error(
-                    Span::synthetic(),
-                    "compiler panicked while validating the document",
-                ),
-            ])),
+        let root_key = normalize_path(root.to_path_buf());
+        let (validation_error, placements) = {
+            let cache = self.semantic_caches.entry(root_key.clone()).or_default();
+            let validation_error = match catch_unwind(AssertUnwindSafe(|| cache.validate(&project)))
+            {
+                Ok(result) => result.err(),
+                Err(_) => Some(compiler::FrontendError::new(vec![
+                    compiler::Diagnostic::error(
+                        Span::synthetic(),
+                        "compiler panicked while validating the document",
+                    ),
+                ])),
+            };
+            let placements = validation_error
+                .is_none()
+                .then(|| {
+                    let revision = cache.revision();
+                    if self
+                        .placement_caches
+                        .get(&root_key)
+                        .is_some_and(|(cached_revision, _)| *cached_revision == revision)
+                    {
+                        None
+                    } else {
+                        Some((revision, ond_cli::local_placements(cache)))
+                    }
+                })
+                .flatten();
+            (validation_error, placements)
         };
+        if let Some((revision, placements)) = placements {
+            self.placement_caches
+                .insert(root_key.clone(), (revision, placements));
+        }
+        if validation_error.is_some() {
+            self.placement_caches.remove(&root_key);
+        }
         if let Some(error) = validation_error {
             for diagnostic in error.diagnostics() {
                 let path = if diagnostic.primary.span.is_synthetic() {
@@ -168,7 +195,7 @@ impl ServerState {
             }
         }
 
-        let root = normalize_path(root.to_path_buf());
+        let root = root_key;
         let current_uris = self.project_source_uris(&root, &project)?;
         let mut uris = current_uris.clone();
         if let Some(previous_uris) = self.published_project_uris.get(&root) {
@@ -915,17 +942,59 @@ impl ServerState {
         }
         let project = &index.loaded;
         let ast = &index.ast;
+        let root = normalize_path(root.to_path_buf());
+        let cursor_selected = project
+            .sources
+            .files()
+            .iter()
+            .enumerate()
+            .find(|(_, source)| same_path(source.path(), path))
+            .and_then(|(index, source)| {
+                lsp_offset(
+                    source.text(),
+                    &crate::protocol::Position { line, character },
+                )
+                .ok()
+                .map(|offset| {
+                    project
+                        .sources
+                        .roles(compiler::source::FileId(index))
+                        .is_none_or(|roles| roles.selected(offset))
+                })
+            })
+            .unwrap_or(false);
+        let current = self
+            .semantic_caches
+            .get(&root)
+            .is_some_and(|cache| cache.matches_project(project, ast))
+            && cursor_selected
+            && !index.has_failed_files();
+        let empty_placements = LocalPlacementMap::new();
+        let placements = if current {
+            self.placement_caches
+                .get(&root)
+                .filter(|(revision, _)| {
+                    self.semantic_caches
+                        .get(&root)
+                        .is_some_and(|cache| cache.revision() == *revision)
+                })
+                .map(|(_, placements)| placements)
+                .unwrap_or(&empty_placements)
+        } else {
+            &empty_placements
+        };
 
         for package in &ast.packages {
             for file in &package.files {
                 let source = project.sources.file(file.file_id);
                 if same_path(source.path(), path) {
-                    return Ok(hover_for_project(
+                    return Ok(hover_for_project_with_placements(
                         ast,
                         package,
                         file,
                         &project.sources,
                         &crate::protocol::Position { line, character },
+                        Some(placements),
                     )
                     .unwrap_or(Value::Null));
                 }
@@ -4229,6 +4298,7 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
         shortBinary := narrow + 1
         _ = shortBinary
     }
+
     _ = shortBinary
     {
         narrow, shortSibling := 0 as u8, narrow + 1
@@ -4370,6 +4440,81 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
 
         std::fs::remove_dir_all(root).unwrap();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn project_local_hover_uses_cached_placement_and_invalidates_dependency_edits() {
+        let base = test_project_root("escape-placement-hover");
+        let root = base.join("project");
+        let dependency = root.join("lib/lib.ond");
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname=\"game\"\n").unwrap();
+        let source = "package main\nimport \"game/lib\"\ntype Box struct { value: i32 }\nfunc values(box: Box) {\n    stack := 1\n    _ = stack\n    heap := 2\n    _ = lib.Retain(&heap)\n    _ = heap\n    shadow := 3\n    {\n        shadow := 4\n        _ = lib.Retain(&shadow)\n        _ = shadow\n    }\n    _ = shadow\n    value := 7\n    _ = value\n    _ = box.value\n}\nfunc parameter(argument: i32) { _ = argument }\nfunc main() { _ = values; _ = parameter }\n";
+        std::fs::write(root.join("main.ond"), source).unwrap();
+        std::fs::write(
+            &dependency,
+            "package lib\nfunc Retain(value: *i32) -> *i32 { return value }\n",
+        )
+        .unwrap();
+        let uri = uri_from_path(&root.join("main.ond")).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_string(), &mut output)
+            .unwrap();
+        let hover_for = |state: &mut ServerState, needle: &str, occurrence: usize| {
+            let (offset, _) = source.match_indices(needle).nth(occurrence).unwrap();
+            let before = &source[..offset];
+            let line = before.bytes().filter(|byte| *byte == b'\n').count() as u32;
+            let character = before.rsplit('\n').next().unwrap().len() as u32;
+            state.hover(&uri, line, character).unwrap()["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let stack_hover = hover_for(&mut state, "stack", 0);
+        assert!(
+            stack_hover.contains("エスケープ解析: stack"),
+            "{stack_hover}"
+        );
+        assert!(hover_for(&mut state, "stack", 1).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "heap", 1).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 0).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "shadow", 1).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 2).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 3).contains("エスケープ解析: GC heap"));
+        assert!(hover_for(&mut state, "shadow", 4).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "argument", 0).contains("エスケープ解析: stack"));
+        assert!(hover_for(&mut state, "argument", 1).contains("エスケープ解析: stack"));
+        let field_offset = source.find(".value").unwrap() + 1;
+        let before_field = &source[..field_offset];
+        let field_line = before_field.bytes().filter(|byte| *byte == b'\n').count() as u32;
+        let field_column = before_field.rsplit('\n').next().unwrap().len() as u32;
+        let field_hover = state.hover(&uri, field_line, field_column).unwrap()["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(field_hover.contains("value: i32"));
+        assert!(!field_hover.contains("エスケープ解析:"), "{field_hover}");
+
+        std::fs::write(
+            &dependency,
+            "package lib\nfunc Retain(value: *i32) -> *i32 { return \n",
+        )
+        .unwrap();
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: ー"));
+        assert!(hover_for(&mut state, "heap", 0).contains("heap: i32"));
+        state.validate_uri(&uri, &mut output).unwrap();
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: ー"));
+        std::fs::write(
+            &dependency,
+            "package lib\nfunc Retain(value: *i32) -> *i32 { _ = value; return nil }\n",
+        )
+        .unwrap();
+        state.validate_uri(&uri, &mut output).unwrap();
+        assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: stack"));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

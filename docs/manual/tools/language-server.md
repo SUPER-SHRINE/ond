@@ -25,3 +25,5 @@ Ond VS Code拡張はLanguage Serverを拡張機能内に同梱します。\
 CLIを使ってcompile、linkする場合は、[Ondのインストール案内](../getting-started/installation.md)からcompilerを別途導入します。
 
 Language Serverの解析、role-aware補完と診断は[Language v1の仕様](../../../specs/ond/language/v1/roles.md#lspの補完と診断)、project/cacheとの関係は[role仕様](../../../specs/ond/build/roles.md)と[cache仕様](../../../specs/ond/build/cache.md)を参照してください。
+
+project内local bindingのhover表示は[Language Server仕様](../../../specs/ond/tools/language-server.md#local-binding-hover)を参照してください。

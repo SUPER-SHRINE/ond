@@ -126,8 +126,6 @@ impl ProjectSymbolIndex {
             }
         }
 
-        let mut loaded = loaded;
-        loaded.sources = sources;
         let packages = loaded
             .packages
             .iter()
@@ -141,6 +139,10 @@ impl ProjectSymbolIndex {
             })
             .collect();
         let ast = ast::Project { packages };
+        let mut loaded = loaded;
+        if !failed_files.is_empty() {
+            loaded.sources = sources;
+        }
         Self::with_file_state(loaded, ast, last_good_sources, failed_files)
     }
 
@@ -180,6 +182,10 @@ impl ProjectSymbolIndex {
         self.failed_files
             .iter()
             .any(|failed| crate::util::same_path(failed, path))
+    }
+
+    pub(crate) fn has_failed_files(&self) -> bool {
+        !self.failed_files.is_empty()
     }
 
     #[cfg(test)]
