@@ -97,8 +97,8 @@ fn delimiter_bearing_owners_emit_distinct_callable_symbols() {
     let (owner, argument, first, second, expression, marker) = (
         "p.\u{1f}operator.add.2:n3:p.An65:q/r",
         "q/r.\u{1f}operator.add.2:n33:p.\u{1f}operator.add.2:n3:p.An65:q/r.Bn5:a/r",
-        "type A struct {}\noperator (x:A) + (y:n1.Z)->u32{return 1}",
-        "type B struct {}\noperator (x:B) + (y:n2.Z)->u32{return 2}",
+        "type A struct {}\noperator (x:A) + (_:n1.Z)->u32{return 1}",
+        "type B struct {}\noperator (x:B) + (_:n2.Z)->u32{return 2}",
         "p.A{}+n1.Z{},d2.B{}+n2.Z{}",
         ".\u{1f}operator.add.",
     );
@@ -108,7 +108,7 @@ fn delimiter_bearing_owners_emit_distinct_callable_symbols() {
         "import p \"p\"\nimport n1 \"{escaped_argument}\"\nimport n2 \"a/r\"\nimport d2 \"{escaped_owner}\"\n"
     );
     let main = format!(
-        "package main\n{imports}func observe()->(u32,u32){{return {expression}}}\nfunc main(){{}}"
+        "package main\n{imports}func observe()->(u32,u32){{return {expression}}}\nfunc main(){{observe()}}"
     );
     let first_source = format!("package p\nimport n1 \"{escaped_argument}\"\n{first}");
     let second_source = format!("package r\nimport n2 \"a/r\"\n{second}");
@@ -163,13 +163,13 @@ fn generated_callable_symbols_do_not_alias_ordinary_function_namespace() {
 #[test]
 fn generated_callables_and_delimiter_bearing_ordinary_functions_execute_separately() {
     let (declaration, expression, other_owner) = (
-        "type A struct {}\noperator (x:A)+(y:r.B)->u32{return 1}",
+        "type A struct {}\noperator (x:A)+(_:r.B)->u32{return 1}",
         "p.A{}+r.B{}",
         "1:p.\u{1f}operator.add.2:n3:p.An5:q/r",
     );
     let escaped_owner = other_owner.replace('\u{1f}', "\\u001f");
     let main = format!(
-        "package main\nimport \"p\"\nimport r \"q/r\"\nimport other \"{escaped_owner}\"\nfunc observe()->(u32,u32){{return {expression},other.B()}}\nfunc main(){{}}"
+        "package main\nimport \"p\"\nimport r \"q/r\"\nimport other \"{escaped_owner}\"\nfunc observe()->(u32,u32){{return {expression},other.B()}}\nfunc main(){{observe()}}"
     );
     let owner_source = format!("package p\nimport r \"q/r\"\n{declaration}");
     let compilation = compile_with_package_names(&[
