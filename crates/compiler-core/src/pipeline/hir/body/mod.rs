@@ -20,6 +20,7 @@ mod globals;
 mod inline_asm;
 mod integer_literal;
 mod memory;
+mod method_values;
 mod slices;
 mod statements;
 mod strings;

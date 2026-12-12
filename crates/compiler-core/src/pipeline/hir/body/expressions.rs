@@ -683,7 +683,8 @@ impl BodyLowerer<'_> {
                         }
                     }
                 }
-                let value = self.lower_field(base, &field.name, *span)?;
+                let base = self.lower_expr(base, None)?;
+                let value = self.lower_member_value(base, field, *span)?;
                 return self.constant_use(value, expected, *span);
             }
             ast::Expr::Name(path) => {

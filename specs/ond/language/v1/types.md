@@ -247,14 +247,16 @@ field名は型名の最後のidentifier `A` とし、直接field名の一意性�
 
 structのselector `x.M` はfieldまたはmethodへの経路を選択する。\
 深さ0をreceiver型の直接fieldと直接methodとし、埋め込みfieldを1段辿るごとに深さを1増やす。\
-method候補には[通常のmethod呼出し](#method)が要求するreceiver条件を適用する。
+method候補には[通常のmethod呼出し](#method)が要求するreceiver条件を適用する。\
+直接呼出しのcalleeとして使わないselectorでは、値baseのaddressabilityによって加わるpointer receiver methodを除いてmember選択を行い、fieldが一意に選ばれる場合はそのfieldを採用する。それ以外の場合は通常のmethod呼出しと同じ候補集合でmember選択を行う。\
+method値では選択した経路に[method値の成立条件](#method値)を適用する。
 
 各経路では末端memberの可視性を判定する。\
 可視な候補を持つ最小深度を採用し、その深度に経路が1本あれば選択する。\
 候補がない場合や、同じ最小深度に複数の経路がある場合はcompile errorとなる。\
 同じ宣言へ至る別々の埋め込み経路も個別の候補として数える。
 
-選択後はbaseを一度評価し、選択した埋め込み経路を辿った対象にfieldアクセスまたはmethod呼出しを適用する。\
+選択後はbaseを一度評価し、選択した埋め込み経路を辿った対象にfieldアクセス、method呼出し、またはmethod値の生成を適用する。\
 fieldのaddressabilityはそのstorageを明示的なfield選択で参照した場合と同じとする。\
 `x.A.M` のようにselectorを複数書いた場合は、記述された各selectorで独立にmember選択と可視性を検査する。
 
@@ -283,9 +285,19 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 - method名の先頭がASCII大文字なら他packageから呼べる
   - 非公開named typeの値でも、公開APIから型推論で得られた値に対する公開method呼出しは許可する
 - `receiver.Method(arguments...)` はreceiverを1回評価した後、argumentsを左から右へ1回ずつ評価する
-- method selectorは上記のmethod callのcalleeとして使う
-  - callを伴わないmethod値と`Type.Method`による関数値参照はcompile errorとなる
-  - 関数値として渡す関数は[トップレベル関数](./declarations.md#関数)の規則に従う
+### Method値
+<!-- ond-spec-id: type-system/method-values -->
+
+値を表す式をbaseに取るselectorがmethodを選択すると、通常のmethod呼出しのcalleeとして直接使う場合を除き、receiverを束縛した関数値を生成する。\
+concrete methodでは[member選択](#member選択)を適用し、経路末端のreceiver式の型と宣言のreceiver型の一致を要求する。\
+埋め込み経路のfieldを辿る場合は通常のfieldアクセスを適用する。receiver型が一致しない場合はcompile errorとなり、`(&v).M`や`(*p).M`のように必要なaddress取得または参照外しを式に明示する。\
+`Type.Method`のように型名をbaseとしてmethodを参照するとcompile errorとなる。\
+interfaceをbaseとするselectorは、その型のmethod集合から要件を選択する。
+
+関数値の型は選択したconcrete methodのreceiverを除いたsignature、または選択したinterface要件のsignatureから得る。parameter型の列、戻り値型の列、可変長parameterの有無を保持する。\
+selectorの評価時にreceiverを一度評価し、結果を通常の値copyで束縛する。concrete value receiverではその値、concrete pointer receiverではmanaged reference値、interface receiverではinterface値を保持する。\
+結果は非nilの関数値となる。[関数値の呼出し](./runtime-behavior.md#関数呼出し)で準備済みのargumentsを、このreceiverとともに選択したmethodへ渡し、methodの結果を返す。\
+concrete pointer receiverのnil値は通常のmethod呼出しと同様に渡す。interface receiverは[interfaceの呼出し規則](#interface)を適用する。
 
 ## Interface
 <!-- ond-spec-id: type-system/interfaces -->
@@ -306,8 +318,8 @@ copyはこの組を保持し、同じstorageとmethod実装を使う。\
 interface値をoperandに取る比較は、片方をinterface型の式、もう片方を`nil`とする`==`と`!=`であり、結果型は`bool`とする。\
 `==`はinterface値がnilのときにtrue、`!=`はその反転を返す。
 
-interface selectorは呼出しのcalleeとして使い、指定したmethod要件のsignatureを引数と戻り値に適用する。\
-receiverと引数には[関数呼出しの評価順と受渡し](./runtime-behavior.md#関数呼出し)を適用する。\
+interface methodの呼出しでは指定したmethod要件のsignatureを引数と戻り値に適用する。\
+直接のinterface method呼出しではreceiverと引数に[関数呼出しの評価順と受渡し](./runtime-behavior.md#関数呼出し)を適用する。[method値](#method値)の呼出しでは束縛したreceiverと準備済みの引数を使う。\
 引数の準備を終えた時点で、先に評価したreceiverがnilならtrapで停止する。\
 それ以外はreceiverのstorageから選択された実装を呼び出す。
 

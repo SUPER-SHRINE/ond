@@ -135,6 +135,54 @@ mod tests {
     }
 
     #[test]
+    fn compile_project_rejects_invalid_method_values() {
+        let declarations = r#"
+package main
+type A struct {}
+func (a:A) Read() {}
+func (a:*A) Write() {}
+type B struct { A }
+type C struct { A }
+type Diamond struct { B; C }
+"#;
+        for (body, diagnostic) in [
+            ("var a:A; _ = a.Write", "method value `Write` requires receiver type"),
+            ("var a:*A; _ = a.Read", "method value `Read` requires receiver type"),
+            ("var b:B; _ = (&b).Write", "method value `Write` requires receiver type"),
+            ("var d:Diamond; _ = d.Read", "ambiguous promoted member `Read`"),
+            ("_ = A.Read", "unknown identifier `A`"),
+        ] {
+            let source = format!("{declarations}func main() {{ {body} }}");
+            let error = compile_project_error(&[("main.ond", &source)]);
+            assert!(error.contains(diagnostic), "{body}: {error}");
+        }
+    }
+
+    #[test]
+    fn compile_project_rejects_out_of_range_method_value_receiver() {
+        let error = compile_project_error(&[(
+            "main.ond",
+            "package main\ntype Small u8\nfunc (s:Small) Get() -> u8 { return s as u8 }\nfunc main() { _ = ((255 as Small) + 1).Get }",
+        )]);
+        assert!(error.contains("out of range"), "{error}");
+    }
+
+    #[test]
+    fn compile_project_rejects_nonexported_method_values() {
+        let error = compile_project_error(&[
+            (
+                "main.ond",
+                "package main\nimport \"compile_fail/lib\"\nfunc main() { _ = lib.Value.read }",
+            ),
+            (
+                "lib/source.ond",
+                "package lib\ntype A struct {}\nvar Value:A\nfunc (a:A) read() {}",
+            ),
+        ]);
+        assert!(error.contains("method `read` is not exported"), "{error}");
+    }
+
+    #[test]
     fn compile_project_rejects_nil_without_type_context() {
         let error = compile_project_error(&[(
             "main.ond",

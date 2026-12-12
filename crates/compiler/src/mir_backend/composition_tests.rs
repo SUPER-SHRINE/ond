@@ -182,3 +182,150 @@ func main() { Current.Read(effect()) }
     assert_eq!(fault.code(), kagura::FaultCode::InvalidInstruction);
     assert_eq!(bus.read32(4294934608).unwrap(), 42);
 }
+
+#[test]
+fn method_value_of_nil_interface_traps_after_argument_side_effects() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Value struct {}
+type Reader interface { Read(u32) }
+func (value:Value) Read(_:u32) {}
+var Current:Reader
+func effect() -> u32 {
+    unsafe { *(4294934608 as raw *u32) = 42 }
+    return 1
+}
+func main() {
+    var f = Current.Read
+    if f == nil { return }
+    Current = Value{} as Reader
+    f(effect())
+}
+"#,
+    );
+    let compilation = crate::pipeline::compile_project(&fixture.0).unwrap();
+    let trap = compilation
+        .debug_objects
+        .iter()
+        .flat_map(|object| &object.ranges)
+        .find(|range| range.message.as_deref() == Some("nil interface method call"))
+        .expect("nil dispatch has debug metadata");
+    let source = trap.source.as_ref().expect("trap source");
+    assert!(source.path.ends_with("main.ond"));
+    assert_eq!((source.line, source.column), (12, 13));
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    let (mut cpu, mut bus, _) = machine(&image);
+    let fault = (0..10_000)
+        .find_map(|_| cpu.step(&mut bus).err())
+        .expect("nil interface method value traps when called");
+    assert_eq!(fault.code(), kagura::FaultCode::InvalidInstruction);
+    assert_eq!(bus.read32(4294934608).unwrap(), 42);
+}
+
+#[test]
+fn method_values_bind_qualified_globals_and_preserve_field_calls() {
+    let fixture = Fixture::new(
+        r#"
+package main
+import "test/lib"
+func main() {
+    lib.Prepare()
+    lib.Item.Set(17)
+    var read = lib.Item.Value
+    var set = (&lib.Item).Set
+    set(23)
+    var field = lib.Holder.Run
+    var sum = read() + lib.Item.Value() + field() + lib.Holder.Run()
+    unsafe { *(4294934608 as raw *u32) = sum }
+}
+"#,
+    );
+    std::fs::create_dir(fixture.0.join("lib")).unwrap();
+    std::fs::write(
+        fixture.0.join("lib/source.ond"),
+        r#"
+package lib
+type Counter struct { value:u32 }
+func (c:Counter) Value() -> u32 { return c.value }
+func (c:*Counter) Set(value:u32) { c.value = value }
+var Item:Counter
+func increment() -> u32 { return 1 }
+var Holder:struct { Run:func() -> u32 }
+func Prepare() { Holder.Run = increment }
+"#,
+    )
+    .unwrap();
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(execute(&image), 42);
+}
+
+#[test]
+fn method_values_root_captured_receiver_storage_through_collection() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Node struct { value:u32 }
+func (n:*Node) Read() -> u32 { return n.value }
+type Reader interface { Read() -> u32 }
+func makePointerValue() -> func() -> u32 { return (&Node{value:19}).Read }
+func makeInterfaceValue() -> func() -> u32 { return ((&Node{value:23}) as Reader).Read }
+var direct:func() -> u32
+var dynamic:func() -> u32
+func main() {
+    direct = makePointerValue()
+    dynamic = makeInterfaceValue()
+    var i:u32
+    for i < 60 { _ = make([]u32, 40); i += 1 }
+    unsafe { *(4294934608 as raw *u32) = direct() + dynamic() }
+}
+"#,
+    );
+    let first = crate::test_support::compile_image(&fixture.0).unwrap();
+    std::fs::write(
+        fixture.0.join("ond.toml"),
+        format!(
+            "[project]\nname=\"test\"\n[target.kagura]\nstack=8192\nram={}\n",
+            first.heap_base - 0x1000 + 512 + 8192
+        ),
+    )
+    .unwrap();
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(image.stack_bottom - image.heap_base, 512);
+    assert_eq!(execute_steps(&image, 1_500_000), 42);
+}
+
+#[test]
+fn method_value_selection_preserves_fields_competing_with_implicit_address_methods() {
+    run(
+        r#"
+type A struct {}
+func (a:*A) Read() {}
+type B struct { Read:u32 }
+type D struct { A; B }
+func calc() -> u32 {
+    var d:D
+    d.Read = 42
+    return d.Read
+}
+"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn method_value_finishes_a_constant_receiver_after_exact_arithmetic() {
+    run(
+        r#"
+type Small u8
+func (s:Small) Get() -> u8 { return s as u8 }
+func calc() -> u32 {
+    var bound = (((250 as Small) + 10) - 218).Get
+    return bound() as u32
+}
+"#,
+        "calc()",
+        42,
+    );
+}
