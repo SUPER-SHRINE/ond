@@ -124,6 +124,7 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 | I::MapWrite { .. }
                 | I::SliceMake { .. }
                 | I::SliceAppend { .. }
+                | I::Here { .. }
                 | I::StringConcat { .. }
                 | I::StringConvert { .. }
                 | I::InterfacePack {

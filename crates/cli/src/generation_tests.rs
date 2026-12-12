@@ -85,23 +85,18 @@ fn maximal_and_duplicate_constants() {
 }
 
 #[test]
-fn source_information_calls_add_only_source_types() {
-    let g = generation(
-        "generation-source-information",
-        "func Value(){_=thisFile();_=thisLine()}",
-    );
+fn here_adds_string_type_without_generated_constants() {
+    let g = generation("generation-here", "func Value(){_=here()}");
     assert_eq!(g["constants"], json!([]));
-    assert!(
-        !g["types"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|ty| ty.get("Array").is_some()),
-        "{g}"
-    );
-    assert!(g["types"].as_array().unwrap().contains(&json!("U32")));
     assert!(g["types"].as_array().unwrap().contains(&json!("String")));
-    let g=generations("generation-source-information-contexts","package main\nfunc Value(x:u8)->u8{_=thisLine();return x}\nfunc emit(_:u32){}\nfunc main(){_=false&&(thisLine()==0);defer emit(thisLine());_=Value(1)}\n",None).remove("main").unwrap();
+
+    let g = generations(
+        "generation-here-contexts",
+        "package main\nfunc Value(x:u8)->u8{_=here();return x}\nfunc emit(_:string){}\nfunc main(){_=false&&(here()==\"\");defer emit(here());_=Value(1)}\n",
+        None,
+    )
+    .remove("main")
+    .unwrap();
     assert!(
         g["constants"]
             .as_array()
@@ -110,7 +105,7 @@ fn source_information_calls_add_only_source_types() {
             .all(|constant| constant["owner"]["Function"]["name"] == "main"),
         "{g}"
     );
-    assert!(g["types"].as_array().unwrap().contains(&json!("U32")));
+    assert!(g["types"].as_array().unwrap().contains(&json!("String")));
 }
 #[test]
 fn short_circuit_preserves_types_and_declaration_values() {

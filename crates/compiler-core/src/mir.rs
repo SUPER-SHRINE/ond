@@ -199,6 +199,10 @@ pub enum InstructionKind {
         lhs: ValueId,
         rhs: ValueId,
     },
+    Here {
+        path: ValueId,
+        line: u32,
+    },
     StringEqual {
         lhs: ValueId,
         rhs: ValueId,
@@ -295,7 +299,8 @@ impl InstructionKind {
             | Self::SliceMake { .. }
             | Self::SliceAppend { .. }
             | Self::StringConvert { .. }
-            | Self::StringConcat { .. } => Effects {
+            | Self::StringConcat { .. }
+            | Self::Here { .. } => Effects {
                 memory: MemoryEffect::ReadWrite,
                 may_trap: true,
                 calls: true,

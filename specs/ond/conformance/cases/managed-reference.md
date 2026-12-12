@@ -65,17 +65,3 @@ func main() {
 | --- | --- | --- | --- |
 | PTR-01.nil-index | `missing` | `0` | nilの参照外し |
 | PTR-01.bounds-index | `&array` | `2` | 配列の範囲外index |
-
-## 論理source pathの先頭byte
-<!-- ond-spec-id: conformance/managed-reference/this-file -->
-
-`BI-03.this-file-first-byte`は次の全文をproject rootの`main.ond`に置く。\
-Core受理後に実行し、先頭のOUTPUT wordがUTF-8の`m`を表す109、終了通知が0であることを照合する。
-
-```ond
-package main
-func main() {
-    var first = thisFile()[0]
-    unsafe { *(536871168 as raw *u32) = first as u32 }
-}
-```

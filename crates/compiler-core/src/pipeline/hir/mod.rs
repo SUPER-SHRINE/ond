@@ -33,22 +33,26 @@ pub(crate) fn lower_to_hir(
     loaded: &LoadedProject,
     ast: &ast::Project,
 ) -> Result<hir::Project, FrontendError> {
-    lower_context_to_hir(loaded, ast, None)
+    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
+    lower_context_to_hir(loaded, ast, None, root_name.as_deref())
 }
 
 fn lower_context_to_hir(
     loaded: &LoadedProject,
     ast: &ast::Project,
     selected: Option<&BTreeSet<crate::source::FileId>>,
+    root_name: Option<&str>,
 ) -> Result<hir::Project, FrontendError> {
-    lower_context_with_generation(loaded, ast, selected, false).map(|(project, _)| project)
+    lower_context_with_generation(loaded, ast, selected, false, root_name)
+        .map(|(project, _)| project)
 }
 
 pub(crate) fn lower_to_hir_with_generation(
     loaded: &LoadedProject,
     ast: &ast::Project,
 ) -> Result<(hir::Project, generation::Collected), FrontendError> {
-    lower_context_with_generation(loaded, ast, None, true)
+    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
+    lower_context_with_generation(loaded, ast, None, true, root_name.as_deref())
 }
 
 fn lower_context_with_generation(
@@ -56,6 +60,7 @@ fn lower_context_with_generation(
     ast: &ast::Project,
     selected: Option<&BTreeSet<crate::source::FileId>>,
     capture: bool,
+    root_name: Option<&str>,
 ) -> Result<(hir::Project, generation::Collected), FrontendError> {
     let mut diagnostics = Diagnostics::new();
     let early_return_diagnostics = return_diagnostics(ast);
@@ -65,7 +70,8 @@ fn lower_context_with_generation(
     }
     let mut types = crate::semantic::TypeTable::new();
     let symbols = validation::collect_symbols(ast, &logical_to_package);
-    let type_universe = collect_type_universe(loaded, ast, &logical_to_package, &mut types);
+    let type_universe =
+        collect_type_universe(loaded, ast, &logical_to_package, &mut types, root_name);
     for package in &type_universe {
         package.generation.borrow_mut().enabled = capture;
     }

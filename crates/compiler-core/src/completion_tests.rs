@@ -60,7 +60,7 @@ fn allocation_related_names_remain_identifiers() {
 
 #[test]
 fn builtin_names_cannot_be_shadowed() {
-    for name in ["len", "trap", "sizeof", "alignof", "thisFile", "thisLine"] {
+    for name in ["len", "trap", "sizeof", "alignof", "here"] {
         let source = format!("package main\nfunc {name}() {{}}\nfunc main() {{}}\n");
         let error = compile(&source, None).unwrap_err();
         assert!(
@@ -138,8 +138,7 @@ fn invalid_literals_and_intrinsics_are_source_errors() {
         ("var x = 1e100", "out of range"),
         ("var x = (250 + 6) as u8", "out of range"),
         ("var x = (1.0 / 0.0) as i32", "conversion"),
-        ("var x = thisFile(1)", "thisFile expects 0 arguments"),
-        ("var x = thisLine(1)", "thisLine expects 0 arguments"),
+        ("var x = here(1)", "here expects 0 arguments"),
         ("var x = missing()", "unknown"),
     ] {
         let error =

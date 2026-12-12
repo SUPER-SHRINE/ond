@@ -96,6 +96,7 @@ fn format_instruction(kind: &InstructionKind) -> String {
         | InstructionKind::SliceRange { .. }
         | InstructionKind::SliceMeasure { .. }
         | InstructionKind::StringIndex { .. }
+        | InstructionKind::Here { .. }
         | InstructionKind::StringConcat { .. }
         | InstructionKind::StringEqual { .. }
         | InstructionKind::StringConvert { .. }

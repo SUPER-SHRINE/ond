@@ -1,4 +1,4 @@
-//! Builtin name lookup, compile-time source locations, and array `len`.
+//! Builtin name lookup, source locations, and array `len`.
 use super::BodyLowerer;
 use crate::{
     ir::{ast, hir},
@@ -90,79 +90,53 @@ impl BodyLowerer<'_> {
     pub(super) fn value_builtin(&self, source: &ast::Expr) -> bool {
         matches!(
             self.builtin_name(source),
-            Some("len" | "cap" | "append" | "thisFile" | "thisLine")
+            Some("len" | "cap" | "append" | "here")
         )
     }
 
-    pub(super) fn lower_source_builtin(&mut self, source: &ast::Expr) -> Option<hir::Expr> {
-        let ast::Expr::Call { args, span, .. } = source else {
-            return None;
-        };
-        let name @ ("thisFile" | "thisLine") = self.builtin_name(source)? else {
+    pub(super) fn lower_here_builtin(&mut self, source: &ast::Expr) -> Option<hir::Expr> {
+        let ast::Expr::Call {
+            callee, args, span, ..
+        } = source
+        else {
             return None;
         };
         if !args.is_empty() {
-            return self.fail(*span, format!("{name} expects 0 arguments"));
+            return self.fail(*span, "here expects 0 arguments");
         }
         if self.constant_depth != 0 {
             return self.fail(*span, "constant initializer requires a compile-time value");
         }
         let Some(sources) = self.sources else {
-            return self.fail(
-                *span,
-                format!("{name} is not available in a type declaration"),
-            );
+            return self.fail(*span, "here is not available in a type declaration");
         };
-        if name == "thisLine" {
-            let line = sources.file(span.file).line_col(span.start).0;
-            let line = match u32::try_from(line) {
-                Ok(line) => line,
-                Err(_) => return self.fail(*span, "source line exceeds u32 range"),
-            };
-            let local = self.add_local(
-                format!("\u{1}source.line.{}", self.locals.len()),
-                TypeId::U32,
-                hir::LocalKind::User,
-                *span,
-            )?;
-            self.source_values.push(hir::Stmt::LocalDecl {
-                locals: vec![Some(local)],
-                values: hir::ValueList::Expressions(vec![hir::Expr {
-                    kind: hir::ExprKind::Integer(u64::from(line)),
-                    ty: TypeId::U32,
-                    span: *span,
-                }]),
-                span: *span,
-            });
-            return Some(hir::Expr {
-                kind: hir::ExprKind::Local(local),
-                ty: TypeId::U32,
-                span: *span,
-            });
-        }
-
+        let file = sources.file(span.file);
+        let line = file.line_col(callee.span().start).0;
+        let Ok(line) = u32::try_from(line) else {
+            return self.fail(*span, "source line exceeds u32 range");
+        };
         let package = self
             .universe
             .iter()
             .find(|package| package.id == self.package_id)?;
-        let path = sources.file(span.file).display_path().map_or_else(
-            || {
-                let file_name = sources
-                    .file(span.file)
-                    .path()
-                    .file_name()
-                    .map(|name| name.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_else(|| "<source>".to_string());
-                if package.logical_path == "." {
-                    file_name
-                } else {
-                    format!("{}/{file_name}", package.logical_path)
-                }
-            },
-            str::to_string,
-        );
+        let logical_file = file
+            .display_path()
+            .map(std::path::Path::new)
+            .unwrap_or_else(|| file.path());
+        let Some(basename) = logical_file.file_name() else {
+            return self.fail(*span, "source file has no basename");
+        };
+        let basename = basename.to_string_lossy();
+        let path = if package.method_owner == "." {
+            basename.into_owned()
+        } else {
+            format!("{}/{basename}", package.method_owner)
+        };
         Some(hir::Expr {
-            kind: hir::ExprKind::SourceFile(path.into_bytes()),
+            kind: hir::ExprKind::Here {
+                path: path.into_bytes(),
+                line,
+            },
             ty: TypeId::STRING,
             span: *span,
         })

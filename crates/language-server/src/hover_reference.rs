@@ -1314,8 +1314,7 @@ fn builtin_result_type(name: &ast::Ident) -> Option<ast::Type> {
         })
     };
     match name.name.as_str() {
-        "thisFile" => Some(ast::Type::Pointer(Box::new(primitive("u8")), name.span)),
-        "thisLine" => Some(primitive("u32")),
+        "here" => Some(primitive("string")),
         _ => None,
     }
 }

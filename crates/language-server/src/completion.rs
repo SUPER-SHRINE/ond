@@ -271,14 +271,9 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
         description: "remove an entry from a map",
     },
     BuiltinInfo {
-        name: "thisFile",
-        signature: "thisFile() -> string",
-        description: "get the current logical source path",
-    },
-    BuiltinInfo {
-        name: "thisLine",
-        signature: "thisLine() -> u32",
-        description: "get the current one-based source line",
+        name: "here",
+        signature: "here() -> string",
+        description: "get the logical source path and line of this call",
     },
 ];
 
@@ -2876,19 +2871,14 @@ mod tests {
     }
 
     #[test]
-    fn source_location_builtins_include_signatures_in_completion() {
+    fn here_includes_its_signature_in_completion() {
         let mut items = Vec::new();
         append_builtin_function_completion_items(&mut items);
-        for (name, signature) in [
-            ("thisFile", "thisFile() -> string"),
-            ("thisLine", "thisLine() -> u32"),
-        ] {
-            let item = items
-                .iter()
-                .find(|item| item["label"] == name)
-                .unwrap_or_else(|| panic!("missing {name}: {items:?}"));
-            assert_eq!(item["detail"], signature);
-        }
+        let item = items
+            .iter()
+            .find(|item| item["label"] == "here")
+            .unwrap_or_else(|| panic!("missing here: {items:?}"));
+        assert_eq!(item["detail"], "here() -> string");
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 | Family | 登録case数 | 入力・期待値表 |
 | --- | ---: | --- |
-| boundaries-builtins | 67 | [boundaries-builtins](./boundaries-builtins.md) |
+| boundaries-builtins | 24（表23、Kagura実行1） | [boundaries-builtins](./boundaries-builtins.md) |
 | boundaries-conversions | 866 | [boundaries-conversions](./boundaries-conversions.md) |
 | boundaries-declarations | 60 | [boundaries-declarations](./boundaries-declarations.md) |
 | boundaries-operators | 322 | [boundaries-operators](./boundaries-operators.md) |
@@ -93,6 +93,7 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 ## Kagura backendの実行入力
 <!-- ond-spec-id: conformance/kagura-case-inventory -->
 
+- [hereの論理位置](./boundaries-builtins.md#hereの論理位置)
 - [64 bit数値と固定小数点](./numeric-wide.md)
 - [整数336件](./kagura-integers.md)
 - [数値変換93件](./kagura-casts.md)と[実行時往復変換の全値](./kagura-casts.md#実行時往復変換)

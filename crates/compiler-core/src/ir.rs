@@ -859,7 +859,10 @@ pub mod hir {
         },
         CaptureEnvironment(Box<Expr>),
         StringBytes(Vec<u8>),
-        SourceFile(Vec<u8>),
+        Here {
+            path: Vec<u8>,
+            line: u32,
+        },
         StringConvert(Box<Expr>),
         InterfaceMethod {
             receiver: Box<Expr>,

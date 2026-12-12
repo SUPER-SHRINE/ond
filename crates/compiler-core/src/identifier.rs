@@ -45,15 +45,6 @@ pub(crate) fn reserved_builtin(name: &str) -> bool {
     builtin_type(name)
         || matches!(
             name,
-            "len"
-                | "cap"
-                | "make"
-                | "append"
-                | "delete"
-                | "trap"
-                | "sizeof"
-                | "alignof"
-                | "thisFile"
-                | "thisLine"
+            "len" | "cap" | "make" | "append" | "delete" | "trap" | "sizeof" | "alignof" | "here"
         )
 }

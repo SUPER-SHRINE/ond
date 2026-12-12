@@ -204,6 +204,9 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     ty(*base).is_some_and(is_string) && u32_value(*index)
                         && result == Some(TypeId::U8)
                 }
+                InstructionKind::Here { path, line } => {
+                    ty(*path) == Some(TypeId::STRING) && result == Some(TypeId::STRING) && *line != 0
+                }
                 InstructionKind::StringConcat { lhs, rhs } => {
                     ty(*lhs) == ty(*rhs) && ty(*lhs) == result && result.is_some_and(is_string)
                 }

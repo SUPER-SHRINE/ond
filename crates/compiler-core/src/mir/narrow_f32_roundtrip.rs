@@ -183,7 +183,8 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(base);
             visit(index);
         }
-        InstructionKind::StringConvert { value }
+        InstructionKind::Here { path: value, .. }
+        | InstructionKind::StringConvert { value }
         | InstructionKind::InterfacePack { value, .. }
         | InstructionKind::InterfaceNarrow { value }
         | InstructionKind::InterfaceReceiver { value }

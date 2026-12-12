@@ -748,11 +748,22 @@ impl FunctionBuilder<'_> {
                     index: self.lower_expr(index)?,
                 }
             }
-            hir::ExprKind::StringBytes(bytes) | hir::ExprKind::SourceFile(bytes) => {
+            hir::ExprKind::StringBytes(bytes) => {
                 mir::InstructionKind::Constant(mir::Constant::StringBytes {
                     bytes: bytes.clone(),
                     ty: expr.ty,
                 })
+            }
+            hir::ExprKind::Here { path, line } => {
+                let path = self.emit_value(
+                    mir::TypeId::STRING,
+                    mir::InstructionKind::Constant(mir::Constant::StringBytes {
+                        bytes: path.clone(),
+                        ty: mir::TypeId::STRING,
+                    }),
+                    expr.span,
+                );
+                mir::InstructionKind::Here { path, line: *line }
             }
             hir::ExprKind::StringConvert(value) => mir::InstructionKind::StringConvert {
                 value: self.lower_expr(value)?,

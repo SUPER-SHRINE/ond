@@ -53,8 +53,8 @@ impl BodyLowerer<'_> {
             let value = self.lower_slice_builtin(expr)?;
             return self.constant_use(value, expected, expr.span());
         }
-        if matches!(self.builtin_name(expr), Some("thisFile" | "thisLine")) {
-            let value = self.lower_source_builtin(expr)?;
+        if matches!(self.builtin_name(expr), Some("here")) {
+            let value = self.lower_here_builtin(expr)?;
             return self.constant_use(value, expected, expr.span());
         }
 

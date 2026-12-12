@@ -352,6 +352,7 @@ impl Validator<'_> {
             | InstructionKind::SliceRange { .. }
             | InstructionKind::SliceMeasure { .. }
             | InstructionKind::StringIndex { .. }
+            | InstructionKind::Here { .. }
             | InstructionKind::StringConcat { .. }
             | InstructionKind::StringEqual { .. }
             | InstructionKind::StringConvert { .. }

@@ -228,3 +228,32 @@ func __ond_slice_copy(destination:u32, source:u32, count:u32) {
         }
     }
 }
+
+// Write a source location's suffix into 13 bytes allocated by the caller.
+func __ond_here_suffix(destination:u32, line:u32) -> u32 {
+    unsafe {
+        var dst = destination as raw *u8
+        dst[0] = 32
+        dst[1] = 91
+        // Emit decimal digits from least to most significant, then reverse.
+        var end:u32 = 2
+        for {
+            var quotient,remainder = __ond_udivrem(line,10)
+            dst[end] = (48 + remainder) as u8
+            end = end + 1
+            line = quotient
+            if line == 0 { break }
+        }
+        var lo:u32 = 2
+        var hi = end - 1
+        for lo < hi {
+            var digit = dst[lo]
+            dst[lo] = dst[hi]
+            dst[hi] = digit
+            lo = lo + 1
+            hi = hi - 1
+        }
+        dst[end] = 93
+        return end + 1
+    }
+}

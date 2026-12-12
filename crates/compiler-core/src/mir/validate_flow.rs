@@ -48,6 +48,7 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         InstructionKind::SliceRange { slice, lo, hi } => values.extend([*slice, *lo, *hi]),
         InstructionKind::SliceMeasure { slice, .. } => values.push(*slice),
         InstructionKind::StringIndex { base, index } => values.extend([*base, *index]),
+        InstructionKind::Here { path, .. } => values.push(*path),
         InstructionKind::StringConvert { value }
         | InstructionKind::InterfacePack { value, .. }
         | InstructionKind::InterfaceNarrow { value }

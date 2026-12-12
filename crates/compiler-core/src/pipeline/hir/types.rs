@@ -56,9 +56,9 @@ pub(super) fn collect_type_universe(
     ast: &ast::Project,
     logical_to_package: &BTreeMap<String, PackageId>,
     types: &mut crate::semantic::TypeTable,
+    root_name: Option<&str>,
 ) -> Vec<TypePackage> {
     let sources = std::sync::Arc::new(loaded.sources.clone());
-    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
     ast.packages
         .iter()
         .filter_map(|package| {
@@ -183,9 +183,7 @@ pub(super) fn collect_type_universe(
                 id: source.id,
                 logical_path: package.logical_path.clone(),
                 method_owner: if package.logical_path == "." && source.directory == loaded.root {
-                    root_name
-                        .clone()
-                        .unwrap_or_else(|| package.logical_path.clone())
+                    root_name.unwrap_or(&package.logical_path).to_owned()
                 } else {
                     package.logical_path.clone()
                 },
