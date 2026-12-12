@@ -130,6 +130,7 @@
 | CALL-02 | direct/indirect、forward/import/mutual recursion | [CALL-02の定義元](../language/v1/declarations.md#関数) | [calls_support_imports_forward_references_and_mutual_recursionの入力・期待](./implementation-index.md#既存回帰と要件) |
 | CALL-03 | 可変長signatureの型同一性、末尾のslice受渡しと評価 | [可変長parameter](../language/v1/declarations.md#可変長parameter) | [可変長呼出し](./cases/variadic-and-switch.md#可変長呼出し)、[可変長Signature](./cases/interface-values.md#可変長signature) |
 | CALL-04 | 名前付き戻り値のzero初期化、名前によらない型同一性、無名位置の先行評価とdefer後の読取り | [名前付き戻り値](../language/v1/declarations.md#名前付き戻り値)、[返却順序](../language/v1/statements.md#return) | [名前付き戻り値](./cases/string-lambda-defer.md#名前付き戻り値) |
+| CALL-05 | method値の選択、receiver捕捉と呼出し | [method値](../language/v1/types.md#method値) | [receiverとsignature](./cases/composition.md#method値のreceiverとsignature)、[nil interface](./cases/composition.md#nil-interfaceのmethod値)、[静的成立条件](./cases/composition.md#method値の静的成立条件) |
 | INIT-01 | file辞書順/import DFS/宣言順/各package1回 | [INIT-01の定義元](../language/v1/execution.md#初期化とエントリ) | [serialized_packages_link_identically_to_full_codegen_without_runtime_initializersの入力・期待](./implementation-index.md#既存回帰と要件) |
 | INIT-02 | 全global事前zero、内部init、推論/参照順独立 | [INIT-02の定義元](../language/v1/execution.md#初期化とエントリ) | [globals_are_zeroed_or_initialized_from_compile_time_valuesの入力・期待](./implementation-index.md#既存回帰と要件) |
 | INIT-03 | mainちょうど1つ/引数戻り値なし、initは通常の関数名として許可 | [INIT-03の定義元](../language/v1/execution.md#初期化とエントリ) | [static-scope](./cases/static-scope.md) |

@@ -4588,6 +4588,12 @@ func main() {
     _ = local
     importedVar := numbers.Base + 1
     importedConst := numbers.Offset + 1
+    importedField := numbers.Global.Call
+    importedMethod := numbers.CounterValue.Read
+    var _: func() -> u16 = importedMethod
+    var _: func() -> u8 = importedField
+    methodResult := importedMethod()
+    var _: u16 = methodResult
     importedFieldCall := numbers.Global.Call() + 1
     var _: u8 = importedFieldCall
     _ = importedVar
@@ -4606,6 +4612,9 @@ type S struct { Call: func() -> u8 }
 type P *S
 func (p: P) Call() -> u16 { _ = p; return 2 }
 var Global: P
+type Counter struct { value: u16 }
+func (c: Counter) Read() -> u16 { return c.value }
+var CounterValue: Counter
 ",
         )
         .unwrap();
@@ -4625,9 +4634,10 @@ var Global: P
                 ("importedVar", "u16"),
                 ("importedConst", "u16"),
                 ("importedFieldCall", "u8"),
+                ("importedField", "func"),
                 ("localMethodCall", "u16"),
             ] {
-                if let Some(column) = text.find(name) {
+                if let Some(column) = text.find(&format!("{name} :=")) {
                     let hover = state.hover(&uri, line as u32, column as u32).unwrap();
                     hovers.push((name, ty, hover));
                 }

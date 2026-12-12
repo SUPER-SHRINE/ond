@@ -195,7 +195,7 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 | fetch/indirect jumpのPC alignment違反 | UNALIGNED_PC | 対応rangeがあればそのoperation |
 | fetch/load/storeでbusがaccessを拒否 | BUS_FAULT | load/storeはMemoryRead/MemoryWrite、fetchは対応rangeのoperation |
 
-nil interfaceのtrapは元のcall式のsource spanに対応し、debug messageを`nil interface method call`とする。\
+interfaceがnilである場合のtrapは、直接呼出しではcall式、[method値](../../language/v1/types.md#method値)の呼出しではreceiverを束縛したselector式のsource spanに対応する。debug messageは`nil interface method call`とする。\
 nil関数値のtrapは元のcall式のsource spanに対応し、debug messageを`nil function call`とする。\
 case表の`InvalidInstruction`、`BusFault`はそれぞれINVALID_INSTRUCTION、BUS_FAULTを表す。
 

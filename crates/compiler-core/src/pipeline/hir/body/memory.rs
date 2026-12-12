@@ -1,8 +1,5 @@
 //! Addressability, pointer dereferences, fields and checked indexing.
-use super::{
-    BodyLowerer,
-    composition::{Member, Selection},
-};
+use super::BodyLowerer;
 use crate::{
     ir::{ast, hir},
     semantic::{TypeId, TypeKind},
@@ -159,15 +156,10 @@ impl BodyLowerer<'_> {
 
     pub(super) fn lower_field(
         &mut self,
-        source: &ast::Expr,
+        mut base: hir::Expr,
         name: &str,
         span: Span,
     ) -> Option<hir::Expr> {
-        let mut base = self.lower_expr(source, None)?;
-        let include_pointer = matches!(
-            self.types.underlying_kind(base.ty),
-            Some(TypeKind::Pointer(_))
-        );
         if let Some(TypeKind::Pointer(pointee)) = self.types.underlying_kind(base.ty) {
             base = hir::Expr {
                 ty: *pointee,
@@ -175,15 +167,8 @@ impl BodyLowerer<'_> {
                 kind: hir::ExprKind::Dereference(Box::new(base)),
             };
         }
-        let key = self.selector_key(name);
-        match self.select_member(base.ty, &key, include_pointer, span) {
-            Selection::Found(path, Member::Field) => Some(Self::embedded_path(base, &path, span)),
-            Selection::Ambiguous => self.fail(span, format!("ambiguous promoted member `{name}`")),
-            _ => {
-                let (index, ty) = self.field(base.ty, name, span)?;
-                Some(Self::embedded_path(base, &[(index, ty)], span))
-            }
-        }
+        let (index, ty) = self.field(base.ty, name, span)?;
+        Some(Self::embedded_path(base, &[(index, ty)], span))
     }
 
     pub(super) fn lower_index(
