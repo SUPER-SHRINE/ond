@@ -430,6 +430,7 @@ impl Collected {
                     TypeKind::Array { element, .. } | TypeKind::Slice(element) => {
                         pending.push(*element)
                     }
+                    TypeKind::Map { key, value } => pending.extend([*key, *value]),
                     TypeKind::Function(function) => {
                         pending.extend(function.parameters.iter().chain(&function.returns))
                     }

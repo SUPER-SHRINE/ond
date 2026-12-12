@@ -82,7 +82,8 @@ impl Liveness {
                 // These operations reread their snapshots after their internal allocator call.
                 if matches!(
                     instruction.kind,
-                    I::SliceAppend { .. }
+                    I::MapWrite { value: Some(_), .. }
+                        | I::SliceAppend { .. }
                         | I::StringConvert { .. }
                         | I::StringConcat { .. }
                         | I::InterfacePack {
@@ -106,7 +107,9 @@ impl Liveness {
                     I::Call {
                         callee: Callee::Direct(_) | Callee::Indirect(_),
                         ..
-                    } | I::SliceMake { .. }
+                    } | I::MapMake { .. }
+                        | I::MapWrite { value: Some(_), .. }
+                        | I::SliceMake { .. }
                         | I::SliceAppend { .. }
                         | I::StringConvert { .. }
                         | I::StringConcat { .. }
@@ -357,6 +360,7 @@ fn root_offsets(
             mir::TypeKind::Pointer(_)
             | mir::TypeKind::String
             | mir::TypeKind::Slice(_)
+            | mir::TypeKind::Map { .. }
             | mir::TypeKind::Interface(_),
         ) => offsets.push(base),
         Some(mir::TypeKind::Function(_)) => offsets.push(base + 4),

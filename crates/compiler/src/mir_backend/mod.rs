@@ -33,6 +33,9 @@ pub mod layout;
 mod local_aggregate;
 #[cfg(test)]
 mod local_aggregate_tests;
+mod maps;
+#[cfg(test)]
+mod maps_tests;
 mod memory;
 #[cfg(test)]
 mod memory_tests;

@@ -29,6 +29,13 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         InstructionKind::Binary { lhs, rhs, .. }
         | InstructionKind::StringConcat { lhs, rhs }
         | InstructionKind::StringEqual { lhs, rhs } => values.extend([*lhs, *rhs]),
+        InstructionKind::MapMake { hint } => values.extend(*hint),
+        InstructionKind::MapLen { map } => values.push(*map),
+        InstructionKind::MapLookup { map, key } => values.extend([*map, *key]),
+        InstructionKind::MapWrite { map, key, value } => {
+            values.extend([*map, *key]);
+            values.extend(*value);
+        }
         InstructionKind::SliceMake { length, capacity } => values.extend([*length, *capacity]),
         InstructionKind::SliceAppend {
             slice,

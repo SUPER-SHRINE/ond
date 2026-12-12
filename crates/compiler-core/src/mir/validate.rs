@@ -75,6 +75,17 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
             TypeKind::Array { element, .. } | TypeKind::Slice(element) => {
                 check(types, &mut errors, definition.id, *element, "element")
             }
+            TypeKind::Map { key, value } => {
+                check(types, &mut errors, definition.id, *key, "map key");
+                check(types, &mut errors, definition.id, *value, "map value");
+                if !types.is_map_key(*key) {
+                    errors.push(ValidationError {
+                        function: "<type-table>".to_string(),
+                        block: None,
+                        message: format!("{} has ineligible map key type", definition.id),
+                    });
+                }
+            }
             TypeKind::Struct(structure) => {
                 for field in &structure.fields {
                     check(types, &mut errors, definition.id, field.ty, "field");
@@ -324,6 +335,15 @@ impl Validator<'_> {
                 self.expect_results(block, instruction, 1);
                 self.value_type(block, *value);
                 self.expect_result_type(block, instruction, 0, to);
+            }
+            InstructionKind::MapLookup { .. } => {
+                if !matches!(instruction.results.len(), 1 | 2) {
+                    self.error(Some(block), "map lookup requires one or two results".into());
+                }
+            }
+            InstructionKind::MapWrite { .. } => self.expect_results(block, instruction, 0),
+            InstructionKind::MapMake { .. } | InstructionKind::MapLen { .. } => {
+                self.expect_results(block, instruction, 1);
             }
             InstructionKind::PackClosure { .. }
             | InstructionKind::CaptureEnvironment { .. }

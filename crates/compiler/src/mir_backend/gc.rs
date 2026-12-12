@@ -26,6 +26,7 @@ pub(super) fn contains_references(types: &mir::TypeTable, ty: mir::TypeId) -> bo
                 mir::TypeKind::Pointer(_)
                 | mir::TypeKind::String
                 | mir::TypeKind::Slice(_)
+                | mir::TypeKind::Map { .. }
                 | mir::TypeKind::Interface(_)
                 | mir::TypeKind::Function(_),
             ) => true,
@@ -62,6 +63,7 @@ pub(super) struct Tables {
     sites: Vec<Site>,
     heap_types: BTreeSet<mir::TypeId>,
     backing_elements: BTreeSet<mir::TypeId>,
+    map_entries: BTreeSet<mir::TypeId>,
 }
 
 impl Tables {
@@ -99,6 +101,30 @@ impl Tables {
         let mut written = BTreeSet::new();
         for ty in descriptors {
             writer.descriptor(types, ty, &mut written)?;
+        }
+        for ty in self.map_entries {
+            let span = Span::synthetic();
+            let entry = super::maps::EntryLayout::new(types, ty, span)?;
+            let mut roots = vec![(0, ty)];
+            for (offset, field) in [
+                (entry.key_offset, entry.key),
+                (entry.value_offset, entry.value),
+            ] {
+                if contains_references(types, field) {
+                    roots.push((offset, field));
+                }
+            }
+            for (_, root) in &roots {
+                writer.descriptor(types, *root, &mut written)?;
+            }
+            let start = writer.start()?;
+            writer.word(3);
+            writer.word(count(roots.len())?);
+            for (offset, root) in roots {
+                writer.word(offset);
+                writer.relocate(descriptor_symbol(root))?;
+            }
+            writer.symbol(map_entry_symbol(ty), start, SymbolBinding::Local)?;
         }
         for element in self.backing_elements {
             let start = writer.start()?;
@@ -153,6 +179,10 @@ fn count(n: usize) -> Result<u32, Diagnostic> {
 
 fn descriptor_symbol(ty: mir::TypeId) -> String {
     format!("{TYPE_PREFIX}{}", ty.0)
+}
+
+fn map_entry_symbol(ty: mir::TypeId) -> String {
+    format!("{TYPE_PREFIX}map.entry.{}", ty.0)
 }
 
 fn backing_symbol(element: mir::TypeId) -> String {
@@ -228,6 +258,7 @@ impl TableWriter<'_> {
                 mir::TypeKind::Pointer(_)
                 | mir::TypeKind::String
                 | mir::TypeKind::Slice(_)
+                | mir::TypeKind::Map { .. }
                 | mir::TypeKind::Interface(_),
             ) => {
                 let start = self.start()?;
@@ -344,6 +375,18 @@ impl Context<'_> {
         } else {
             self.e.immediate(2, 0);
         }
+        self.gc_allocate(i)
+    }
+
+    pub(super) fn allocate_map_entry(
+        &mut self,
+        i: &mir::Instruction,
+        ty: mir::TypeId,
+        size: u32,
+    ) -> Result<(), Diagnostic> {
+        self.e.gc.map_entries.insert(ty);
+        self.e.immediate(1, size);
+        self.e.symbol(2, &map_entry_symbol(ty), i.span)?;
         self.gc_allocate(i)
     }
 

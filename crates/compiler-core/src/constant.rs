@@ -176,6 +176,7 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
             Some(
                 TypeKind::Pointer(_)
                 | TypeKind::RawPointer(_)
+                | TypeKind::Map { .. }
                 | TypeKind::Function(_)
                 | TypeKind::Interface(_),
             ) => Value::Nil,

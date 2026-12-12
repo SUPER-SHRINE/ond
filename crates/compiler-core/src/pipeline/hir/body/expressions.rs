@@ -142,16 +142,21 @@ impl BodyLowerer<'_> {
                 let Some(ty) = expected else {
                     return self.fail(
                         expr.span(),
-                        "`nil` requires an explicit pointer or function type context, or an interface type context",
+                        "`nil` requires a managed reference, function, interface, or map type context",
                     );
                 };
                 if !matches!(
                     self.types.underlying_kind(ty),
-                    Some(TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_))
+                    Some(
+                        TypeKind::Pointer(_)
+                            | TypeKind::Function(_)
+                            | TypeKind::Interface(_)
+                            | TypeKind::Map { .. }
+                    )
                 ) {
                     return self.fail(
                         expr.span(),
-                        "nil requires a pointer or function type, or an interface type",
+                        "nil requires a pointer or function type, an interface type, or a map type",
                     );
                 }
                 (hir::ExprKind::Nil, ty)
@@ -498,6 +503,15 @@ impl BodyLowerer<'_> {
                             if !matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne) =>
                         {
                             false
+                        }
+                        Some(TypeKind::Map { .. }) => {
+                            if !nil_comparison
+                                || !matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
+                            {
+                                return self
+                                    .fail(expr.span(), "map values can only be compared to nil");
+                            }
+                            true
                         }
                         Some(TypeKind::Interface(_) | TypeKind::Function(_)) => {
                             if nil_comparison && matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)

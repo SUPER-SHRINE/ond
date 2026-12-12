@@ -104,6 +104,8 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 | I::Unary { .. }
                 | I::Binary { .. }
                 | I::Cast { .. }
+                | I::MapLen { .. }
+                | I::MapLookup { .. }
                 | I::SliceRange { .. }
                 | I::SliceMeasure { .. }
                 | I::StringIndex { .. }
@@ -118,6 +120,8 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 // Calls, assembly and indirect/compound accesses may observe
                 // or modify storage, including frame slots via raw addresses.
                 I::Call { .. }
+                | I::MapMake { .. }
+                | I::MapWrite { .. }
                 | I::SliceMake { .. }
                 | I::SliceAppend { .. }
                 | I::StringConcat { .. }

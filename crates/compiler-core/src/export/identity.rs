@@ -92,6 +92,11 @@ pub(crate) fn type_expr(project: &hir::Project, id: TypeId) -> Result<String, St
         TypeKind::RawPointer(inner) => {
             format!("{{\"RawPointer\":{}}}", type_expr(project, *inner)?)
         }
+        TypeKind::Map { key, value } => format!(
+            r#"{{"Map":{{"key":{},"value":{}}}}}"#,
+            type_expr(project, *key)?,
+            type_expr(project, *value)?
+        ),
         TypeKind::Slice(element) => format!("{{\"Slice\":{}}}", type_expr(project, *element)?),
         TypeKind::Array { length, element } => format!(
             "{{\"Array\":{{\"element\":{},\"length\":{length}}}}}",

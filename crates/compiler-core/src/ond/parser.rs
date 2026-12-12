@@ -8,6 +8,7 @@ struct Parser {
     roles: Option<crate::roles::SourceRoles>,
     all_roles: bool,
     format_marks: Option<Vec<Mark>>,
+    format_mark_undo: Option<Vec<(usize, Mark)>>,
 }
 
 impl Parser {
@@ -22,6 +23,7 @@ impl Parser {
             roles: None,
             all_roles: false,
             format_marks: None,
+            format_mark_undo: None,
         }
     }
 
@@ -296,6 +298,10 @@ impl Parser {
     }
 
     fn parse_type(&mut self) -> Result<ast::Type, Diagnostics> {
+        self.parse_type_before_postfix(false)
+    }
+
+    fn parse_type_before_postfix(&mut self, postfix: bool) -> Result<ast::Type, Diagnostics> {
         match self.current().kind {
             TokenKind::Identifier
                 if self.current().text == "raw" && self.peek_kind(1) == Some(TokenKind::Star) =>
@@ -303,15 +309,23 @@ impl Parser {
                 let start = self.bump().span;
                 self.mark(Mark::TightPrefix);
                 self.bump();
-                let inner = self.parse_type()?;
+                let inner = self.parse_type_before_postfix(postfix)?;
                 let span = join_spans(start, type_span(&inner));
                 Ok(ast::Type::RawPointer(Box::new(inner), span))
+            }
+            TokenKind::Identifier
+                if self.current().text == "map" && self.peek_kind(1) == Some(TokenKind::LBracket) =>
+            {
+                if !postfix {
+                    return self.parse_map_type(false);
+                }
+                self.parse_map_type_or_index()
             }
             TokenKind::Identifier => Ok(ast::Type::Named(self.parse_path()?)),
             TokenKind::Star => {
                 self.mark(Mark::Prefix);
                 let start = self.bump().span;
-                let inner = self.parse_type()?;
+                let inner = self.parse_type_before_postfix(postfix)?;
                 let end = type_span(&inner);
                 Ok(ast::Type::Pointer(Box::new(inner), join_spans(start, end)))
             }
@@ -320,7 +334,7 @@ impl Parser {
                 if self.at(TokenKind::RBracket) {
                     self.mark(Mark::Prefix);
                     self.bump();
-                    let element = self.parse_type()?;
+                    let element = self.parse_type_before_postfix(postfix)?;
                     let span = join_spans(start, type_span(&element));
                     return Ok(ast::Type::Slice(Box::new(element), span));
                 }
@@ -332,7 +346,7 @@ impl Parser {
                 };
                 self.mark(Mark::Prefix);
                 self.expect(TokenKind::RBracket, "`]`")?;
-                let element = self.parse_type()?;
+                let element = self.parse_type_before_postfix(postfix)?;
                 Ok(ast::Type::Array {
                     span: join_spans(start, type_span(&element)),
                     len,
@@ -394,6 +408,41 @@ impl Parser {
             }
             _ => Err(self.error_here("expected type")),
         }
+    }
+
+    fn parse_map_type_or_index(&mut self) -> Result<ast::Type, Diagnostics> {
+        let checkpoint = self.cursor;
+        let owns_undo = self.format_marks.is_some() && self.format_mark_undo.is_none();
+        if owns_undo {
+            self.format_mark_undo = Some(Vec::new());
+        }
+        let undo_start = self.format_mark_undo.as_ref().map_or(0, Vec::len);
+        let parsed = self.parse_map_type(true);
+        if parsed.is_err() {
+            if let (Some(marks), Some(undo)) = (&mut self.format_marks, &mut self.format_mark_undo) {
+                for (index, previous) in undo.drain(undo_start..).rev() {
+                    marks[index] = previous;
+                }
+            }
+            self.cursor = checkpoint;
+        }
+        if owns_undo {
+            self.format_mark_undo = None;
+        }
+        // A conversion can also name a type called map followed by an index.
+        parsed.or_else(|_| Ok(ast::Type::Named(self.parse_path()?)))
+    }
+
+    fn parse_map_type(&mut self, postfix: bool) -> Result<ast::Type, Diagnostics> {
+        let start = self.bump().span;
+        self.mark(Mark::Tight);
+        self.bump();
+        let key = Box::new(self.parse_type()?);
+        self.mark(Mark::Prefix);
+        self.expect(TokenKind::RBracket, "`]`")?;
+        let value = Box::new(self.parse_type_before_postfix(postfix)?);
+        let span = join_spans(start, type_span(&value));
+        Ok(ast::Type::Map { key, value, span })
     }
 
     fn parse_block(&mut self) -> Result<ast::Block, Diagnostics> {
@@ -794,7 +843,7 @@ impl Parser {
                 TokenKind::As => {
                     let start = expr.span();
                     self.bump();
-                    let ty = self.parse_type()?;
+                    let ty = self.parse_type_before_postfix(true)?;
                     expr = ast::Expr::Cast {
                         span: join_spans(start, type_span(&ty)),
                         expr: Box::new(expr),
@@ -1103,6 +1152,9 @@ impl Parser {
 
     fn mark(&mut self, mark: Mark) {
         if let Some(marks) = &mut self.format_marks {
+            if let Some(undo) = &mut self.format_mark_undo {
+                undo.push((self.cursor, marks[self.cursor]));
+            }
             marks[self.cursor] = mark;
         }
     }
@@ -1220,6 +1272,7 @@ fn type_span(ty: &ast::Type) -> Span {
         ast::Type::Named(path) => path.span,
         ast::Type::Pointer(_, span)
         | ast::Type::RawPointer(_, span)
+        | ast::Type::Map { span, .. }
         | ast::Type::Slice(_, span)
         | ast::Type::Array { span, .. }
         | ast::Type::Struct { span, .. }

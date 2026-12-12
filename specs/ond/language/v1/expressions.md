@@ -79,7 +79,7 @@
 
 receiverは同じpackageで宣言した名前付き型またはそのpointerとする。\
 演算構文は、operandの静的型に適合するcustom operatorを先に選び、適合するcustom宣言がない場合にunderlying型が継承するbuiltin演算を適用する。\
-この順序は算術、index読取り、index書込み、lenの各kindに適用する。\
+この順序は算術、index読取り、index書込み、lenの各kindに適用する。[Map操作](./builtins.md#map操作)に示す組み込み操作は同節の規則で解決する。\
 receiverの調整は下記method同等の1段規則、残りのoperandは型の完全一致を成立条件とする。\
 index式を含むoperandの変数、型付き定数、call結果、明示変換、および既に型が確定した値や演算固有条件から定まる通常の演算結果型を、custom候補の選択前に通常の型規則で決める。\
 残る未確定のliteralとliteralからなる式には、custom候補の対応parameter型の文脈で通常の型検査を適用し、整数定数には[値要求境界](#integer-constant-arithmetic)で範囲を検査する。\

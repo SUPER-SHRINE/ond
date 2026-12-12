@@ -1109,6 +1109,9 @@ fn find_in_type<'a>(
         ast::Type::Pointer(inner, _)
         | ast::Type::RawPointer(inner, _)
         | ast::Type::Slice(inner, _) => find_in_type(inner, offset, function),
+        ast::Type::Map { key, value, .. } => {
+            find_in_type(key, offset, function).or_else(|| find_in_type(value, offset, function))
+        }
         ast::Type::Array { len, element, .. } => len
             .as_ref()
             .and_then(|len| find_in_expr(len, offset, function))
@@ -1194,7 +1197,9 @@ fn resolve_expr_type(
         },
         ast::Expr::Index { base, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
-                ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => Some(*element),
+                ast::Type::Array { element, .. }
+                | ast::Type::Slice(element, _)
+                | ast::Type::Map { value: element, .. } => Some(*element),
                 ast::Type::RawPointer(inner, _) => Some(*inner),
                 ast::Type::Pointer(inner, _) => match *inner {
                     ast::Type::Array { element, .. } => Some(*element),
@@ -1349,6 +1354,11 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
         ast::Type::RawPointer(inner, span) => {
             ast::Type::RawPointer(Box::new(qualify_imported_type(*inner, alias)), span)
         }
+        ast::Type::Map { key, value, span } => ast::Type::Map {
+            key: Box::new(qualify_imported_type(*key, alias)),
+            value: Box::new(qualify_imported_type(*value, alias)),
+            span,
+        },
         ast::Type::Slice(element, span) => {
             ast::Type::Slice(Box::new(qualify_imported_type(*element, alias)), span)
         }

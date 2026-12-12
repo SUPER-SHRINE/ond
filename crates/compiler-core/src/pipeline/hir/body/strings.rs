@@ -39,6 +39,13 @@ impl BodyLowerer<'_> {
             return self.fail(*span, "len expects 1 argument");
         }
         let value = self.lower_expr(&args[0], None)?;
+        if self.map_types(value.ty).is_some() {
+            return Some(hir::Expr {
+                kind: hir::ExprKind::MapLen(Box::new(self.finish_value(value)?)),
+                ty: TypeId::U32,
+                span: *span,
+            });
+        }
         if let Some(call) =
             self.matching_operator_call(ast::OperatorName::Len, vec![value.clone()], *span)?
         {

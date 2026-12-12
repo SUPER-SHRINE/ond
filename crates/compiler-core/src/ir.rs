@@ -285,6 +285,11 @@ pub mod ast {
             span: Span,
         },
         Slice(Box<Type>, Span),
+        Map {
+            key: Box<Type>,
+            value: Box<Type>,
+            span: Span,
+        },
         Struct {
             fields: Vec<Field>,
             span: Span,
@@ -694,6 +699,12 @@ pub mod hir {
             span: Span,
         },
         IndexAssign(Box<IndexAssignStmt>),
+        MapWrite {
+            map: Expr,
+            key: Expr,
+            value: Option<Expr>,
+            span: Span,
+        },
         InlineAssembly {
             noreturn: bool,
             inputs: Vec<(crate::inline_asm::Register, Expr)>,
@@ -765,6 +776,7 @@ pub mod hir {
     pub enum ValueList {
         Expressions(Vec<Expr>),
         Call(Call),
+        MapLookup(Expr),
     }
 
     impl ValueList {
@@ -772,6 +784,7 @@ pub mod hir {
             match self {
                 Self::Expressions(values) => values.iter().map(|value| value.ty).collect(),
                 Self::Call(call) => call.signature.returns.clone(),
+                Self::MapLookup(value) => vec![value.ty, TypeId::BOOL],
             }
         }
     }
@@ -815,6 +828,12 @@ pub mod hir {
             index: Box<Expr>,
         },
         Composite(Vec<(u32, Expr)>),
+        MapMake(Option<Box<Expr>>),
+        MapLookup {
+            map: Box<Expr>,
+            key: Box<Expr>,
+        },
+        MapLen(Box<Expr>),
         SliceMake {
             length: Box<Expr>,
             capacity: Option<Box<Expr>>,

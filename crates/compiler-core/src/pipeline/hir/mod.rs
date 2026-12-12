@@ -693,6 +693,17 @@ fn lower_context_with_generation(
         });
     }
 
+    for definition in types.definitions() {
+        if let crate::semantic::TypeKind::Map { key, .. } = definition.kind
+            && types.underlying_kind(key).is_some()
+            && !types.is_map_key(key)
+        {
+            diagnostics.push(Diagnostic::error(
+                definition.span,
+                "map key requires built-in value equality",
+            ));
+        }
+    }
     aggregate_layout::validate(&mut types, &mut diagnostics);
 
     validation::validate_project(loaded, ast, selected, &packages, &symbols, &mut diagnostics);

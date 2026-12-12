@@ -64,10 +64,10 @@ global rootではglobal storage address、frame rootではslot address、heap st
 
 | Tag | 後続word | 起点address `A`での走査 |
 | --- | --- | --- |
-| `1` | 0個 | `A`からmanaged reference、slice、文字列またはinterface値の先頭wordをbase addressとして読む |
+| `1` | 0個 | `A`からmanaged reference、slice、文字列、mapまたはinterface値の先頭wordをbase addressとして読む |
 | `2` | 要素数`N`、stride`D`、要素の型記述子address | `0 <= i < N`の各`A + i × D`を要素の型記述子で走査する |
 | `3` | field数`F`、`F`組のfield offsetと型記述子address | 各fieldについて`A + offset`をその型記述子で走査する |
-| `4` | element stride`D`、要素の型記述子address | heapのslice backing payload `A`からcapacity `N`を読み、`0 <= i < N`の各`A + 4 + i × D`を要素の型記述子で走査する |
+| `4` | element stride`D`、要素の型記述子address | heap payload `A`の先頭wordから要素数 `N`を読み、`0 <= i < N`の各`A + 4 + i × D`を要素の型記述子で走査する |
 
 strideとfield offsetは[Data Layout](./machine.md#5-data-layout)のbyte単位の値とする。\
 fieldの列には、直接または配列・structを介してmanaged referenceを含むfieldを宣言順に置く。\
@@ -88,7 +88,8 @@ package tableと型記述子のsymbol参照は、addend 0のAbs32 relocationで�
 記述子が読むbyte範囲は、tag 1では4 byte、配列では最後の要素が読む範囲の末尾、structでは最後の対象fieldが読む範囲の末尾で定まる。\
 配列の要素数とstructの対象field数は正とする。\
 配列strideとstruct field offsetは4の倍数とし、隣接する走査範囲は互いに分離する。\
-tag 4はheapのslice backing storageにだけ用いる。起点`A`の先頭wordがcapacity、その後にcapacity個の要素cellを置く。strideは`sizeof(T)`であり、各cellは[Data Layout](./machine.md#5-data-layout)のslice backing layoutに従う。strideと子記述子はtag 4の後続wordに格納する。\
+tag 4はheap payloadに用いる。slice backing storageでは`N`をcapacity、strideを`sizeof(T)`とし、各cellは[Data Layout](./machine.md#5-data-layout)のslice backing layoutに従う。\
+受け渡したmap handleから到達可能なentryのkeyとvalueには、生存中の他の値と同じ走査を適用する。\
 走査の範囲端はu32の表現範囲に収める。
 
 global rootのsymbolは`Data`または`Bss`にある4-byte alignedなObjectであり、記述子が読む範囲を含む。\

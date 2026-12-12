@@ -274,6 +274,7 @@ fn public_types(
                 | TypeKind::Slice(inner)
                 | TypeKind::Array { element: inner, .. },
             ) => pending.push(*inner),
+            Some(TypeKind::Map { key, value }) => pending.extend([*key, *value]),
             Some(TypeKind::Struct(value)) => pending.extend(value.fields.iter().map(|f| f.ty)),
             Some(TypeKind::Function(signature)) => {
                 pending.extend(&signature.parameters);

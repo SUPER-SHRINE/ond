@@ -229,8 +229,12 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Assign(assignment) => {
+                        let plain_index = assignment.op.is_none()
+                            && assignment.targets.len() == 1
+                            && assignment.values.len() == 1
+                            && matches!(&assignment.targets[0], ast::Expr::Index { .. });
                         for target in &assignment.targets {
-                            if self.read_only_target(target) {
+                            if !plain_index && self.read_only_target(target) {
                                 return self.fail(target.span(), "cannot assign to a constant");
                             }
                         }
@@ -248,12 +252,25 @@ impl BodyLowerer<'_> {
                             )?);
                             return Some(());
                         }
-                        if assignment.op.is_none()
-                            && assignment.targets.len() == 1
-                            && assignment.values.len() == 1
+                        if plain_index
                             && let ast::Expr::Index { base, index, .. } = &assignment.targets[0]
                         {
                             let base = self.lower_expr(base, None)?;
+                            if self.map_types(base.ty).is_some() {
+                                statements.push(self.lower_map_write(
+                                    base,
+                                    index,
+                                    Some(&assignment.values[0]),
+                                    assignment.span,
+                                )?);
+                                return Some(());
+                            }
+                            if self.read_only_target(&assignment.targets[0]) {
+                                return self.fail(
+                                    assignment.targets[0].span(),
+                                    "cannot assign to a constant",
+                                );
+                            }
                             let known_index = if super::expressions::contextual_literal(index) {
                                 None
                             } else {
@@ -375,6 +392,10 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Expr(statement) => {
+                        if self.builtin_name(&statement.expr) == Some("delete") {
+                            statements.push(self.lower_map_delete(&statement.expr)?);
+                            return Some(());
+                        }
                         if !matches!(&statement.expr, ast::Expr::Call { .. }) {
                             return self.fail(
                                 statement.span,

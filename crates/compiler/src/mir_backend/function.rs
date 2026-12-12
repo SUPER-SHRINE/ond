@@ -531,6 +531,10 @@ impl Context<'_> {
             I::StringConvert { value } => return self.string_convert(i, *value),
             I::StringIndex { base, index } => self.string_index(i, *base, *index)?,
             I::StringEqual { lhs, rhs } => self.string_equal(i, *lhs, *rhs),
+            I::MapMake { .. } => return self.map_make(i),
+            I::MapLen { map } => self.map_len(i, *map),
+            I::MapLookup { map, key } => return self.map_lookup(i, *map, *key),
+            I::MapWrite { map, key, value } => return self.map_write(i, *map, *key, *value),
             I::SliceMake { length, capacity } => return self.slice_make(i, *length, *capacity),
             I::SliceAppend {
                 slice,

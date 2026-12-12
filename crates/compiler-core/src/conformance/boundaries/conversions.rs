@@ -101,7 +101,7 @@ pub(super) fn rows() -> Vec<Row> {
         ("comparison", "func test() -> bool { return nil == nil }"),
     ] {
         let mut row = Row::new(format!("NIL-01.no-context.{id}"), &["NIL-01"], code).reject(
-            "requires an explicit pointer or function type context",
+            "requires a managed reference, function, interface, or map type context",
             "nil",
         );
         row.occurrence = Some(0);

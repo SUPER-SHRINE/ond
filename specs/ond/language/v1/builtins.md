@@ -19,9 +19,11 @@
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| 長さ `len` | `len(value)`（配列、sliceまたは`string`） | 要素数またはbyte数を`u32`で返す |
+| 長さ `len` | `len(value)`（配列、slice、`string`またはmap） | 要素・byte・entryの数を`u32`で返す |
 | 容量 `cap` | `cap(value)`（`value: []T`） | slice capacityを`u32`で返す |
 | slice生成 `make` | `make(T, length[, capacity])` | zero初期化したsliceを生成する |
+| map生成 `make` | `make(M[, hint])` | 空のmapを生成する |
+| map削除 `delete` | `delete(m, k)` | 一致するentryを削除する |
 | slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
 | layout | `sizeof(T)`, `alignof(T)` | 型の size / alignment を `u32` で返す |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
@@ -141,6 +143,27 @@ field名等のmember名には組み込み名の綴りを使える。
 
 引数の個数・型・結果は各組み込みの[len](#4-len)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
 custom lenのsignatureは[operator宣言](./expressions.md#user-defined-operator)、trapのoperandは[trap](#8-trap)を定義元とし、不成立の入力はcompile errorとなる。
+
+## Map操作
+<!-- ond-spec-id: builtins/maps -->
+
+以下では`M`をunderlying型が`map[K]V`の型、`m`を型`M`の式とする。key式`k`は`K`を型文脈とし、確定型が`K`と同一であることを要求する。\
+entryの一致は[Keyの型と照合](./types.md#keyの型と照合)に従う。各操作の式は[式の評価順](./runtime-behavior.md#式の評価)に従い一度ずつ評価する。\
+`m[k]`の読取り・書込みと`len(m)`には以下の組み込み操作を適用する。
+
+| 形式 | 動作 |
+| --- | --- |
+| `make(M)`、`make(M, hint)` | 独立した空の非nil mapを生成し、型`M`の値を返す。`hint`は`u32`の式とし、実装は初期格納領域の決定に使える |
+| `m[k]` | 一致したentryのvalueを型`V`の値としてcopyする。一致しない場合、または`m`がnilの場合は`V`のzero valueを返す |
+| `m[k] = v` | 一致したentryのvalueを評価済みの`v`のcopyに置き換える。一致しない場合は評価済みのkeyとvalueをcopyしてentryを1個追加する |
+| `delete(m, k)` | 一致したentryを削除する。nil mapまたは一致するentryがない場合はmapを変更しない。単独の文として使用する |
+| `len(m)` | 現在のentry数を実行時の`u32`値で返す。nil mapなら`0`を返す |
+
+`m[k] = v`は左辺と右辺がそれぞれ1個の単純代入として成立し、`v`の確定型は型文脈`V`と同一とする。\
+[代入評価](./runtime-behavior.md#代入評価)に従い`m`、`k`、`v`を評価する。書込み時に`m`がnilなら、entryの変更を行わずtrapで停止する。\
+`make`またはentry追加で必要なstorageの確保に失敗した場合、または追加後のentry数が`u32`の範囲を超える場合にはtrapで停止する。\
+`m[k]`の読取り結果は値であり、map内のstorageを参照するaddressableな式として扱わない。\
+ローカルの`var`、`:=`、`=`で左辺が2個、右辺全体がmap index式1個のときは、第1結果を上表の読取り値、第2結果を一致するentryの有無を表す`bool`値とする。型と値の順序は通常の宣言・代入規則を適用する。
 
 ## 11. 関連仕様
 <!-- ond-spec-id: builtins/related-specifications -->

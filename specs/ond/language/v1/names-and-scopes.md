@@ -89,7 +89,7 @@ package-qualified name は `packageName.ExportedName` とする。
   - package/localの両scopeへ同じ検査を適用する
 - struct field名と関数型の説明用parameter名はmemberまたは説明として扱い、組み込み型名の綴りも成立する
   - 型参照・field selector等では組み込み型名の綴りを通常どおり読み取れる
-- 組み込み名`len`, `cap`, `make`, `append`, `trap`, `sizeof`, `alignof`, `thisFile`, `thisLine`をbinding名に使う入力はcompile errorとなる
+- 組み込み名`len`, `cap`, `make`, `append`, `delete`, `trap`, `sizeof`, `alignof`, `thisFile`, `thisLine`をbinding名に使う入力はcompile errorとなる
   - struct field 名など binding を作らない位置では使用できる
   - `str` は通常の識別子である
 
@@ -112,7 +112,7 @@ package-levelの非公開変数、非公開定数、非公開関数、非公開m
 - 公開変数、公開定数、公開型、公開関数および公開method
 - これらの型、signatureまたはreceiverが公開する型をreceiverとするoperator
 
-公開する型は、公開宣言および上記のoperatorからfield型、要素型、参照先、underlying型、parameter型および戻り値型を反復して辿った型の集合とする。\
+公開する型は、公開宣言および上記のoperatorからfield型、要素型、mapのkey型・value型、参照先、underlying型、parameter型および戻り値型を反復して辿った型の集合とする。\
 新たに辿り着いた型をreceiverとするoperatorのsignatureもこの集合を求めるときに辿る。
 - 実行projectのentry `main`
 - package-level宣言で`_`に対応する型注記と初期値

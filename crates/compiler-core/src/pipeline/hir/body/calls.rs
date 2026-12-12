@@ -666,6 +666,26 @@ impl BodyLowerer<'_> {
         span: Span,
         context: &str,
     ) -> Option<hir::ValueList> {
+        if let [index @ ast::Expr::Index { .. }] = source
+            && matches!(expected, [_, _])
+            && matches!(context, "declaration" | "assignment")
+        {
+            let lookup = self.lower_value(index, None)?;
+            if !matches!(lookup.kind, hir::ExprKind::MapLookup { .. }) {
+                return self.fail(
+                    span,
+                    format!("{context} value count mismatch: expected 2, found 1"),
+                );
+            }
+            for (expected, actual) in expected.iter().zip([lookup.ty, TypeId::BOOL]) {
+                if let Some(expected) = expected
+                    && *expected != actual
+                {
+                    return self.type_mismatch(span, *expected, actual);
+                }
+            }
+            return Some(hir::ValueList::MapLookup(lookup));
+        }
         if let [call @ ast::Expr::Call { .. }] = source {
             if !self.value_builtin(call) {
                 let call = self.lower_call(call)?;
