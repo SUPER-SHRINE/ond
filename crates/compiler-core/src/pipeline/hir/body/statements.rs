@@ -91,12 +91,13 @@ impl BodyLowerer<'_> {
                                 if name.name == "_" {
                                     continue;
                                 }
-                                if !self.scope_names.insert(name.name.clone()) {
+                                if self.declaration_conflicts(&name.name) {
                                     return self.fail(
                                         name.span,
                                         format!("duplicate local declaration `{}`", name.name),
                                     );
                                 }
+                                self.scope_names.insert(name.name.clone());
                                 self.names.remove(&name.name);
                                 self.constants.insert(name.name.clone(), (value, name.span));
                                 self.declare_local(&name.name, "local constant", name.span);
@@ -390,6 +391,33 @@ impl BodyLowerer<'_> {
                         }
                     }
                     ast::Stmt::Return(statement) => {
+                        if !self.named_results.is_empty() && statement.values.len() != returns.len()
+                        {
+                            return self.fail(
+                                statement.span,
+                                format!(
+                                    "return value count mismatch: expected {}, found {}",
+                                    returns.len(),
+                                    statement.values.len()
+                                ),
+                            );
+                        }
+                        for (&index, &id) in &self.named_results {
+                            let local = &self.locals[id.0 as usize];
+                            let value = &statement.values[index];
+                            if !matches!(value, ast::Expr::Name(path)
+                                if matches!(path.segments.as_slice(), [ident] if ident.name == local.name))
+                            {
+                                return self.fail(
+                                    value.span(),
+                                    format!(
+                                        "return value {} must directly name result `{}`",
+                                        index + 1,
+                                        local.name
+                                    ),
+                                );
+                            }
+                        }
                         let expected = returns.iter().copied().map(Some).collect::<Vec<_>>();
                         let values = self.lower_values(
                             &statement.values,

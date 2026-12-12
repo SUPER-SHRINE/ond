@@ -12,9 +12,9 @@
 - `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
 - 関数宣言の `Signature` では parameter 名を必須とする
   - 関数型の `TypeSignature` では各 parameter 名を省略しても記載してもよい
-  - 関数型の名前は説明用として解釈し、同一性は[型同一性](./types.md#型同一性)に従う
-- `Result` の括弧内には少なくとも1個の型が必要であり、`-> ()`はcompile errorとなる
-  - 戻り値が0個の場合はarrowを省略する
+  - parameter名の解釈は[関数の宣言と型](./declarations.md#関数)に従う
+  - 戻り値名の解釈は[名前付き戻り値](./declarations.md#名前付き戻り値)に従う
+- 戻り値リストの構文は[宣言構文](./syntax.md#宣言)に従い、戻り値が0個の場合はarrowを省略する
 
 ## 式
 <!-- ond-spec-id: language/v1-expressions-conditions -->
@@ -46,7 +46,7 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 - 文法上 `Expression` は任意の式を許すが、型検査で `if` と条件付き `for` の条件は `bool` に制限する
 - `switch`と`fallthrough`は[switchの成立条件](./statements.md#switch)に従う
 - `break`と`continue`は現在の関数内の`for`に囲まれる位置で成立する
-- multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、`ReturnStmt` で使える
+- multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
 - assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するbuiltin index・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
 - 代入の評価順、書込み時のbounds check、および各段階のfault動作は[実行時動作](./runtime-behavior.md#代入評価)に従う。

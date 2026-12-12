@@ -483,6 +483,9 @@ fn collect_top_level_decl(
                 declarations.insert(param.name.span, SemanticStyle::Parameter);
                 collect_type(&param.ty, declarations);
             }
+            for name in decl.signature.result_names.values() {
+                declarations.insert(name.span, SemanticStyle::Variable);
+            }
             for result in &decl.signature.results {
                 collect_type(result, declarations);
             }
@@ -496,6 +499,9 @@ fn collect_top_level_decl(
             for param in decl.signature.params.iter().skip(1) {
                 declarations.insert(param.name.span, SemanticStyle::Parameter);
                 collect_type(&param.ty, declarations);
+            }
+            for name in decl.signature.result_names.values() {
+                declarations.insert(name.span, SemanticStyle::Variable);
             }
             for result in &decl.signature.results {
                 collect_type(result, declarations);
@@ -554,6 +560,9 @@ fn collect_signature(
             declarations.insert(name.span, SemanticStyle::Parameter);
         }
         collect_type(&param.ty, declarations);
+    }
+    for name in signature.result_names.values() {
+        declarations.insert(name.span, SemanticStyle::Parameter);
     }
     for result in &signature.results {
         collect_type(result, declarations);

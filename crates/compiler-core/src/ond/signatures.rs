@@ -20,6 +20,7 @@ impl Parser {
             params,
             variadic: signature.variadic,
             results: signature.results,
+            result_names: signature.result_names,
             span: signature.span,
         })
     }
@@ -75,6 +76,7 @@ impl Parser {
         }
         let mut end = self.expect(TokenKind::RParen, "`)`")?;
         let mut results = Vec::new();
+        let mut result_names = std::collections::BTreeMap::new();
         if self.at(TokenKind::Arrow) {
             self.bump();
             if self.at(TokenKind::LParen) {
@@ -85,17 +87,29 @@ impl Parser {
                         "empty result list is not allowed; omit `->` for zero return values",
                     ));
                 }
-                if !self.at(TokenKind::RParen) {
-                    loop {
-                        let ty = self.parse_type()?;
-                        results.push(ty);
-                        if !self.at(TokenKind::Comma) {
-                            break;
+                loop {
+                    if self.at(TokenKind::Identifier) && self.peek_kind(1) == Some(TokenKind::Colon)
+                    {
+                        let name = self.expect_ident()?;
+                        if name.name == "_" {
+                            return Err(Diagnostics::from_single(Diagnostic::error(
+                                name.span,
+                                "a result name must be a non-blank identifier",
+                            )));
                         }
-                        self.bump();
-                        if self.at(TokenKind::RParen) {
-                            break;
+                        if require_names {
+                            Self::check_binding_ident(&name)?;
                         }
+                        self.expect(TokenKind::Colon, "`:`")?;
+                        result_names.insert(results.len(), name);
+                    }
+                    results.push(self.parse_type()?);
+                    if !self.at(TokenKind::Comma) {
+                        break;
+                    }
+                    self.bump();
+                    if self.at(TokenKind::RParen) {
+                        break;
                     }
                 }
                 end = self.expect(TokenKind::RParen, "`)`")?;
@@ -109,6 +123,7 @@ impl Parser {
             params,
             variadic,
             results,
+            result_names,
             span: join_spans(start, end),
         })
     }

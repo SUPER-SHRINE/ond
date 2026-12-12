@@ -71,6 +71,7 @@ impl BodyLowerer<'_> {
                 span,
             },
             epilogue: None,
+            named_results: Default::default(),
         };
         self.add_generated_function(
             symbol.clone(),

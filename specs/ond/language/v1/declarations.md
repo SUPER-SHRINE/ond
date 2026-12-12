@@ -85,6 +85,19 @@ var namedCallback: func(value: i32) -> i32 = update
 - 戻り値がない型は arrow を省略し、複数戻り値は `-> (R1, R2)` と書く
 - assignment と引数渡しでは signature が完全に一致しなければならない
 
+### 名前付き戻り値
+<!-- ond-spec-id: functions/named-results -->
+
+括弧付きの戻り値リストでは、各位置を型だけ、または `name: Type` で指定する。\
+例えば、名前付きと無名を混在させる場合は `-> (value: u32, bool)`、名前付きが1個の場合は `-> (value: u32)` と書く。
+
+本体を持つsignatureで指定した戻り値名は、対応する戻り値型の書込み可能な局所変数を導入する。\
+その変数は呼出しごとに、関数本体の実行に先立って宣言型のzero valueで初期化される。\
+名前の成立条件と使用の判定は[scopeとshadowing](./names-and-scopes.md#scopeとshadowing)と[宣言の使用](./names-and-scopes.md#宣言の使用)、返却時の読取りは[return](./statements.md#return)に従う。
+
+関数型とinterfaceのmethod要件に書く戻り値名は説明用とし、本体のbindingを導入しない。\
+戻り値の個数と各位置の型を[関数型の同一性](./types.md#型同一性)と[targetの戻り値ABI](../../targets/kagura-v1/abi.md#5-return-values)に用いる。
+
 ### 可変長parameter
 <!-- ond-spec-id: functions/variadic-parameters -->
 

@@ -301,6 +301,7 @@ const COMPLETION_VALUE_MARKER: &str = "__ond_completion_value";
 pub(crate) enum CompletionScope<'a> {
     Function(&'a ast::FuncDecl),
     Operator(&'a ast::OperatorDecl),
+    Lambda(&'a ast::Signature, &'a ast::Block),
 }
 
 impl<'a> CompletionScope<'a> {
@@ -308,6 +309,7 @@ impl<'a> CompletionScope<'a> {
         match self {
             Self::Function(function) => &function.signature.params,
             Self::Operator(operator) => &operator.signature.params,
+            Self::Lambda(signature, _) => &signature.params,
         }
     }
 
@@ -315,13 +317,27 @@ impl<'a> CompletionScope<'a> {
         match self {
             Self::Function(function) => &function.body,
             Self::Operator(operator) => &operator.body,
+            Self::Lambda(_, body) => body,
         }
+    }
+
+    pub(crate) fn named_results(self) -> impl Iterator<Item = (&'a ast::Ident, &'a ast::Type)> {
+        let signature = match self {
+            Self::Function(function) => &function.signature,
+            Self::Operator(operator) => &operator.signature,
+            Self::Lambda(signature, _) => signature,
+        };
+        signature
+            .result_names
+            .iter()
+            .map(|(&index, name)| (name, &signature.results[index]))
     }
 
     pub(crate) fn receiver(self) -> Option<&'a ast::Field> {
         match self {
             Self::Function(function) => function.receiver.as_deref(),
             Self::Operator(operator) => operator.signature.params.first(),
+            Self::Lambda(_, _) => None,
         }
     }
 }
@@ -1249,6 +1265,7 @@ fn resolve_project_completion_expr_type_with<'a>(
                                 })
                                 .collect(),
                             results: signature.results.clone(),
+                            result_names: signature.result_names.clone(),
                             span: signature.span,
                         },
                         span: signature.span,
@@ -1418,6 +1435,20 @@ fn project_completion_value_lookup<'a>(
                     scope_start,
                     ty: Some(ProjectCompletionType {
                         ty: param.ty.clone(),
+                        package,
+                        file,
+                        external: false,
+                    }),
+                },
+            );
+        }
+        for (name, ty) in function.named_results() {
+            locals.insert(
+                name.name.clone(),
+                ProjectLocalBinding {
+                    scope_start,
+                    ty: Some(ProjectCompletionType {
+                        ty: ty.clone(),
                         package,
                         file,
                         external: false,
@@ -2098,11 +2129,20 @@ pub fn completion_function_signature(function: &ast::FuncDecl) -> String {
     let mut signature = format!("{}({params})", function.name.name);
     match function.signature.results.as_slice() {
         [] => {}
-        [result] => signature.push_str(&format!(" -> {}", completion_type_name(result))),
+        [result] if function.signature.result_names.is_empty() => {
+            signature.push_str(&format!(" -> {}", completion_type_name(result)));
+        }
         results => {
             let results = results
                 .iter()
-                .map(completion_type_name)
+                .enumerate()
+                .map(|(index, ty)| {
+                    let ty = completion_type_name(ty);
+                    match function.signature.result_names.get(&index) {
+                        Some(name) => format!("{}: {ty}", name.name),
+                        None => ty,
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             signature.push_str(&format!(" -> ({results})"));
@@ -2163,6 +2203,9 @@ fn completion_type_for_name(
         }
         for param in function.params() {
             locals.insert(param.name.name.clone(), param.ty.clone());
+        }
+        for (name, ty) in function.named_results() {
+            locals.insert(name.name.clone(), ty.clone());
         }
         collect_completion_local_types(package, &function.body().statements, limit, &mut locals);
         if let Some(ty) = locals.get(name) {
@@ -2539,6 +2582,9 @@ pub fn append_local_completion_items(items: &mut Vec<Value>, file: &ast::File, o
 
         for param in scope.params() {
             items.push(completion_item(&param.name.name, 6, Some("param"), None));
+        }
+        for (name, _) in scope.named_results() {
+            items.push(completion_item(&name.name, 6, Some("named result"), None));
         }
         if let Some(receiver) = scope.receiver() {
             items.push(completion_item(

@@ -5,7 +5,10 @@ use compiler::ir::ast;
 use compiler::source::{SourceDb, Span};
 use serde_json::{Value, json};
 
-use crate::hover_reference::{ResolvedTarget, resolve_reference};
+use crate::hover_reference::{
+    ResolvedTarget, callable_binding_visible_at, callable_declaration_at, is_value_name_reference,
+    resolve_reference,
+};
 use crate::protocol::{Position, lsp_offset};
 use crate::symbols::span_to_range;
 use crate::util::uri_from_path;
@@ -96,6 +99,11 @@ pub fn rename(
 
     reject_direct_conflict(project, sources, symbol.target, new_name)?;
     let occurrences = occurrences(project, sources, symbol.target);
+    if changes_named_result_capture(project, sources, symbol.target, &occurrences, new_name) {
+        return Err(format!(
+            "renaming `{old_name}` to `{new_name}` would change a binding captured by a function literal"
+        ));
+    }
     if !is_exported(new_name) && has_cross_package_reference(project, symbol.target, &occurrences) {
         return Err(format!(
             "`{new_name}` would not be exported, but the symbol is referenced from another package"
@@ -248,6 +256,35 @@ fn reject_direct_conflict(
     target: Span,
     new_name: &str,
 ) -> Result<(), String> {
+    if let Some(file) = project
+        .packages
+        .iter()
+        .flat_map(|package| &package.files)
+        .find(|file| file.file_id == target.file)
+        && let Some((callable, target_is_result)) = callable_declaration_at(file, target.start)
+        && identifier_spans(file).into_iter().any(|span| {
+            span != target
+                && sources.file(span.file).slice(span) == new_name
+                && compiler::roles::overlap(sources, span, target)
+                && callable_declaration_at(file, span.start).is_some_and(
+                    |(other_callable, other_is_result)| {
+                        callable == other_callable
+                            && (target_is_result || other_is_result)
+                            && crate::role_context::resolve_reference(project, sources, file, span.start)
+                                .is_some_and(|resolved| {
+                                    matches!(resolved.target, ResolvedTarget::Declaration(declaration) if declaration == span)
+                                })
+                    },
+                )
+        })
+    {
+        let source = sources.file(target.file);
+        return Err(format!(
+            "renaming `{}` to `{new_name}` would conflict with another declaration in {}",
+            source.slice(target),
+            source.path().display()
+        ));
+    }
     let records = declaration_records(project);
     let Some(target_record) = records.iter().find(|record| record.span == target) else {
         return Ok(());
@@ -267,6 +304,65 @@ fn reject_direct_conflict(
         ));
     }
     Ok(())
+}
+
+fn changes_named_result_capture(
+    project: &ast::Project,
+    sources: &SourceDb,
+    target: Span,
+    occurrences: &[Span],
+    new_name: &str,
+) -> bool {
+    let includes = |body: Span, span: Span| {
+        body.file == span.file && body.start <= span.start && span.end <= body.end
+    };
+    project
+        .packages
+        .iter()
+        .flat_map(|package| &package.files)
+        .filter(|file| occurrences.iter().any(|span| span.file == file.file_id))
+        .any(|file| {
+            let target_body = (file.file_id == target.file)
+                .then(|| callable_declaration_at(file, target.start))
+                .flatten()
+                .and_then(|(body, named)| named.then_some(body));
+            for span in identifier_spans(file) {
+                if sources.file(span.file).slice(span) != new_name {
+                    continue;
+                }
+                // A renamed result can capture an existing use of the new name.
+                if target_body.is_some_and(|body| {
+                    includes(body, span)
+                        && compiler::roles::visible(sources, target, span)
+                        && is_value_name_reference(file, span)
+                        && crate::role_context::resolve_reference(
+                            project, sources, file, span.start,
+                        )
+                        .is_some_and(|resolved| match resolved.target {
+                            ResolvedTarget::Declaration(declaration) => {
+                                !includes(body, declaration)
+                            }
+                            ResolvedTarget::Package(_) => true,
+                        })
+                }) {
+                    return true;
+                }
+                // A binding in the nested callable can capture an edited use.
+                if let Some((body, named)) = callable_declaration_at(file, span.start)
+                    && (named || target_body.is_some())
+                    && !includes(body, target)
+                    && occurrences.iter().any(|&occurrence| {
+                        includes(body, occurrence)
+                            && compiler::roles::visible(sources, span, occurrence)
+                            && is_value_name_reference(file, occurrence)
+                            && callable_binding_visible_at(file, span, occurrence.start)
+                    })
+                {
+                    return true;
+                }
+            }
+            false
+        })
 }
 
 fn short_declaration_introduces(project: &ast::Project, span: Span) -> bool {
@@ -333,6 +429,9 @@ fn collect_top_declarations(
                 push_declaration(&param.name, &local_scope, false, records);
                 collect_type_declarations(&param.ty, records);
             }
+            for name in function.signature.result_names.values() {
+                push_declaration(name, &local_scope, false, records);
+            }
             for result in &function.signature.results {
                 collect_type_declarations(result, records);
             }
@@ -343,6 +442,9 @@ fn collect_top_declarations(
             for parameter in &operator.signature.params {
                 push_declaration(&parameter.name, &local_scope, false, records);
                 collect_type_declarations(&parameter.ty, records);
+            }
+            for name in operator.signature.result_names.values() {
+                push_declaration(name, &local_scope, false, records);
             }
             for result in &operator.signature.results {
                 collect_type_declarations(result, records);
@@ -558,6 +660,13 @@ fn collect_top_identifier_spans(decl: &ast::TopLevelDecl, spans: &mut Vec<Span>)
                 spans.push(param.name.span);
                 collect_type_identifier_spans(&param.ty, spans);
             }
+            spans.extend(
+                function
+                    .signature
+                    .result_names
+                    .values()
+                    .map(|name| name.span),
+            );
             for result in &function.signature.results {
                 collect_type_identifier_spans(result, spans);
             }
@@ -568,6 +677,13 @@ fn collect_top_identifier_spans(decl: &ast::TopLevelDecl, spans: &mut Vec<Span>)
                 spans.push(parameter.name.span);
                 collect_type_identifier_spans(&parameter.ty, spans);
             }
+            spans.extend(
+                operator
+                    .signature
+                    .result_names
+                    .values()
+                    .map(|name| name.span),
+            );
             for result in &operator.signature.results {
                 collect_type_identifier_spans(result, spans);
             }
@@ -742,6 +858,7 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
                 spans.push(parameter.name.span);
                 collect_type_identifier_spans(&parameter.ty, spans);
             }
+            spans.extend(signature.result_names.values().map(|name| name.span));
             for result in &signature.results {
                 collect_type_identifier_spans(result, spans);
             }

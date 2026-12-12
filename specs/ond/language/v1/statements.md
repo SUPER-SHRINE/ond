@@ -37,7 +37,7 @@
 
 - 3 clause形式でpostが省略された場合、body通常完了後と`continue`後はcondition評価へ進む
 - `break` と `continue` は最内の `for` を対象とする
-- `return` は現在の関数を終了する
+- `return` は[返却規則](#return)に従って現在の関数を終了する
 - `trap`の停止とdebug理由の記録は[builtin trap](./builtins.md#8-trap)に従う
 
 ### `switch`
@@ -57,6 +57,18 @@
 `fallthrough`は直後に別の節がある本体の直下の末尾にだけ置くことができ、到達すると直後の節の本体を無条件で実行する。\
 各節の本体には[節のscope](./names-and-scopes.md#scopeとshadowing)を適用し、`break`、`continue`、`return`および`defer`は通常の対象と動作に従う。
 
+### `return`
+<!-- ond-spec-id: statements/return -->
+
+戻り値を持つ関数の正常終了は、戻り値を明示した `return` による。\
+[名前付き戻り値](./declarations.md#名前付き戻り値)を持つsignatureでは、宣言した各位置に1式を記述し、名前付きの位置にはその位置のbindingを指す識別子を記述する。\
+グループ化の括弧は識別子を囲める。位置の個数、bindingまたは結果型が合わないとcompile errorとなる。
+
+`return` では、無名の各位置の式を左から右へ評価して、それぞれの値を確定する。\
+次に[登録済みのcall](#defer)を実行し、すべてのcallが正常完了した時点で名前付きの各bindingの値を読む。\
+確定済みの無名の値と読み取った名前付きの値をsignatureの順序で呼出元へ返す。\
+無名の値の評価または登録済みのcallがfaultで停止した場合、呼出元への値の返却には進まない。
+
 ### `defer`
 <!-- ond-spec-id: statements/defer -->
 
@@ -64,6 +76,6 @@
 
 - 文へ到達するたび、通常の[callの評価と引数の準備](./runtime-behavior.md#関数呼出し)を行い、calleeまたは調整後のreceiverと受渡しに使うargumentsを保持する。登録する外側のcallはこの段階では起動しない。operand評価が途中で停止した場合は、登録を完了しない。
 - 同じ文への到達ごとに個別に登録する。loop bodyを反復する場合もこの規則を適用する。
-- その関数本体の末尾への到達または`return`による正常終了時に、各登録を逆順で一度ずつ実行する。`return`では戻り値の評価とその副作用を先に完了し、確定した戻り値を全登録の正常完了後に呼出元へ返す。
+- その関数本体の末尾への到達または[`return`](#return)による正常終了時に、各登録を逆順で一度ずつ実行する。
 - 保存したcalleeまたはreceiverとargumentsで呼び出し、callの戻り値を破棄する。nil検査などcallの起動に伴う検査は実行時に行う。保持中の値と確定済みの戻り値には[メモリ生存規則](./execution.md#メモリ管理)を適用する。
 - faultで停止する経路および`asm noreturn`による外部移行では、残りの登録を起動しない。

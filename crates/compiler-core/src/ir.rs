@@ -2,6 +2,7 @@ use crate::source::{FileId, Span};
 
 pub mod ast {
     use super::{FileId, Span};
+    use std::collections::BTreeMap;
 
     #[derive(Debug, Clone)]
     pub struct Project {
@@ -120,6 +121,8 @@ pub mod ast {
         pub params: Vec<Field>,
         pub variadic: bool,
         pub results: Vec<Type>,
+        /// Names keyed by their position in `results`.
+        pub result_names: BTreeMap<usize, Ident>,
         pub span: Span,
     }
 
@@ -129,6 +132,8 @@ pub mod ast {
         pub params: Vec<TypeParameter>,
         pub variadic: bool,
         pub results: Vec<Type>,
+        /// Documentation names keyed by their position in `results`.
+        pub result_names: BTreeMap<usize, Ident>,
         pub span: Span,
     }
 
@@ -646,6 +651,8 @@ pub mod hir {
         pub locals: Vec<Local>,
         pub block: Block,
         pub epilogue: Option<Block>,
+        /// Result positions that read local storage after the epilogue.
+        pub named_results: BTreeMap<usize, LocalId>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

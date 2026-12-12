@@ -10,7 +10,7 @@ use crate::{
     mir,
     source::Span,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn lower_to_mir(
     hir: &hir::Project,
@@ -192,15 +192,19 @@ fn lower_function(
         next_instruction: 0,
         loops: Vec::new(),
         return_block: None,
-        return_values: Vec::new(),
+        named_results: &body.named_results,
         direct_float_casts: elide_narrow_roundtrips.then(BTreeSet::new),
     };
     let entry = builder.new_block(function.span);
     builder.current = Some(entry);
-    if body.epilogue.is_some() {
+    let mut return_values = Vec::new();
+    if body.epilogue.is_some() || !body.named_results.is_empty() {
         let return_block = builder.new_block(function.span);
         builder.return_block = Some(return_block);
-        for ty in &function.signature.returns {
+        for (index, ty) in function.signature.returns.iter().enumerate() {
+            if body.named_results.contains_key(&index) {
+                continue;
+            }
             let value = mir::ValueId(builder.values.len() as u32);
             builder.values.push(mir::Value {
                 id: value,
@@ -210,7 +214,7 @@ fn lower_function(
             builder.blocks[return_block.0 as usize]
                 .parameters
                 .push(value);
-            builder.return_values.push(value);
+            return_values.push(value);
         }
     }
     {
@@ -224,18 +228,29 @@ fn lower_function(
             builder.route_return(Vec::new(), function.span);
         }
     }
-    if let (Some(return_block), Some(epilogue)) = (builder.return_block, &body.epilogue) {
+    if let Some(return_block) = builder.return_block {
         builder.current = Some(return_block);
-        builder.lower_block(epilogue).ok_or_else(|| {
-            FrontendError::new(vec![crate::Diagnostic::error(
-                epilogue.span,
-                "internal MIR lowering failure for deferred calls",
-            )])
-        })?;
-        builder.terminate(
-            mir::TerminatorKind::Return(builder.return_values.clone()),
-            function.span,
-        );
+        if let Some(epilogue) = &body.epilogue {
+            builder.lower_block(epilogue).ok_or_else(|| {
+                FrontendError::new(vec![crate::Diagnostic::error(
+                    epilogue.span,
+                    "internal MIR lowering failure for deferred calls",
+                )])
+            })?;
+        }
+        for (&index, id) in &body.named_results {
+            let local = &builder.locals[id.0 as usize];
+            let value = builder.load_place_value(
+                mir::Place {
+                    base: mir::PlaceBase::Local(mir::LocalId(id.0)),
+                    projections: Vec::new(),
+                    ty: local.ty,
+                },
+                local.span,
+            );
+            return_values.insert(index, value);
+        }
+        builder.terminate(mir::TerminatorKind::Return(return_values), function.span);
     }
     let mut lowered = mir::Function {
         name: function.canonical_name.clone(),
@@ -342,7 +357,7 @@ struct FunctionBuilder<'a> {
     next_instruction: u32,
     loops: Vec<(mir::BlockId, mir::BlockId)>,
     return_block: Option<mir::BlockId>,
-    return_values: Vec<mir::ValueId>,
+    named_results: &'a BTreeMap<usize, hir::LocalId>,
     direct_float_casts: Option<BTreeSet<mir::ValueId>>,
 }
 
@@ -381,10 +396,15 @@ impl FunctionBuilder<'_> {
                             projections: Vec::new(),
                             ty,
                         };
-                        self.emit_effect(
-                            mir::InstructionKind::LocalStorageLive(mir::LocalId(local.0)),
-                            *span,
-                        );
+                        // A short declaration can reuse an existing result binding.
+                        if !self.named_results.values().any(|id| id == local)
+                            || self.locals[local.0 as usize].span == *span
+                        {
+                            self.emit_effect(
+                                mir::InstructionKind::LocalStorageLive(mir::LocalId(local.0)),
+                                *span,
+                            );
+                        }
                         self.store_value(place, value, *span);
                     }
                 }
@@ -584,7 +604,17 @@ impl FunctionBuilder<'_> {
                     );
                 }
                 hir::Stmt::Return { values, span } => {
-                    let values = self.lower_values(values)?;
+                    let values = match values {
+                        hir::ValueList::Expressions(exprs) if !self.named_results.is_empty() => {
+                            exprs
+                                .iter()
+                                .enumerate()
+                                .filter(|(index, _)| !self.named_results.contains_key(index))
+                                .map(|(_, expr)| self.lower_expr(expr))
+                                .collect::<Option<Vec<_>>>()?
+                        }
+                        _ => self.lower_values(values)?,
+                    };
                     self.route_return(values, *span);
                 }
                 hir::Stmt::Block(block) => {

@@ -176,6 +176,50 @@ func main() {
 }
 ```
 
+## 名前付き戻り値
+<!-- ond-spec-id: conformance/string-lambda-defer/named-results -->
+
+`CALL-04.results`は[名前付き戻り値](../../language/v1/declarations.md#名前付き戻り値)と[返却順序](../../language/v1/statements.md#return)を確認する。\
+OUTPUT先頭7 wordは`[1234, 1, 0, 12, 5, 6, 6]`、次のwordはSENTINEL、終了通知は0となる。\
+`work`では無名位置の評価で`value`が1、12と変化し、逆順で登録を実行すると123、1234に変わる。\
+無名位置には評価済みの1と12を返し、`zero`にはzero valueを返す。\
+関数値とinterfaceを通じた呼出しには宣言順と型が同じsignatureを使い、`direct`は登録のない呼出しでも無名位置の評価後に名前付きの値を読むことを確認する。
+
+```ond
+package main
+type T struct { n: u32 }
+type Reader interface { Read() -> (described: u32) }
+func (t: T) Read() -> (value: u32) { value = t.n; return (value) }
+func alter(p: *u32, digit: u32) -> u32 { *p = *p * 10 + digit; return *p }
+func work() -> (value: u32, u32, zero: u32, u32) {
+    var p = &value
+    defer alter(p, 4)
+    defer func() { alter(p, 3) }()
+    value, initial := 0 as u32, 1 as u32
+    return value, alter(p, initial), zero, alter(p, 2)
+}
+func direct() -> (value: u32, u32) {
+    return value, alter(&value, 6)
+}
+func main() {
+    var callback: func() -> (u32, before: u32, u32, after: u32) = work
+    var value, first, zero, second = callback()
+    var reader = T{n: 5} as Reader
+    var literal = func() -> (n: u32) { n = reader.Read(); return n }
+    var directNamed, directUnnamed = direct()
+    unsafe {
+        var out = 536871168 as raw *u32
+        out[0] = value
+        out[1] = first
+        out[2] = zero
+        out[3] = second
+        out[4] = literal()
+        out[5] = directNamed
+        out[6] = directUnnamed
+    }
+}
+```
+
 ## 不成立入力
 <!-- ond-spec-id: conformance/string-lambda-defer/rejections -->
 

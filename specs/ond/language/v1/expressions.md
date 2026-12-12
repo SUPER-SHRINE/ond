@@ -56,7 +56,7 @@
 `func`に通常の[関数signature](./declarations.md#関数)とblockを続ける関数literalは、そのsignatureの関数値を生成する。例えば`func(x: u32) -> u32 { return x + 1 }(2)`と`(func(x: u32) -> u32 { return x + 1 })(2)`はいずれも関数literalをcalleeとするcallである。
 
 - parameterは関数literal本体のblock scopeに束縛し、通常の関数parameterと同様に再代入可能とする。
-- 本体の識別子は[字句scope](./names-and-scopes.md#scopeとshadowing)で解決する。外側の関数の局所変数、parameterまたはreceiverを参照すると、そのbindingの値をcaptureする。局所定数とpackage宣言の参照には通常の名前解決と評価を適用する。
+- 本体の識別子は[字句scope](./names-and-scopes.md#scopeとshadowing)で解決する。外側の関数の局所変数、parameter、receiverまたは名前付き戻り値を参照すると、そのbindingの値をcaptureする。局所定数とpackage宣言の参照には通常の名前解決と評価を適用する。
 - 関数literalを評価するたびに、その時点の各capture値を通常の値copyで保持する。入れ子の関数literalがさらに外側のbindingを参照する場合、内側の生成に必要な値は中間の関数literalを通して同じ規則で保持する。
 - captureしたbindingを根とする書込みとaddress取得はcompile errorとする。captureしたmanaged referenceの参照外しやsliceの要素操作には各型の規則を適用する。例えば外側で`p := &x`とし、関数literal内で`*p`を操作すれば、元の`x`のstorageを共有できる。
 - `return`は関数literal自身を終了し、`break`と`continue`の対象はその本体の内側で探索する。`unsafe`の適用範囲も関数literalの本体で開始し直す。

@@ -7,6 +7,14 @@ fn check(input: &str, expected: &str) {
 }
 
 #[test]
+fn formats_named_result_types_with_the_binding_colon() {
+    check(
+        "package main\nfunc plain()->(value:u32){return value}\n",
+        "package main\nfunc plain() -> (value: u32) {\n    return value\n}\n",
+    );
+}
+
+#[test]
 fn groups_and_aligns_declarations_in_syntax_only_source() {
     check(
         r#"package sample

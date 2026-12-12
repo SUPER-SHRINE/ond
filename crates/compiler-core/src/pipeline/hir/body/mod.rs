@@ -30,6 +30,7 @@ mod values;
 pub(super) fn lower_typed_body(
     package_id: PackageId,
     signature: &hir::Signature,
+    result_names: &BTreeMap<usize, ast::Ident>,
     source: &ast::Block,
     has_receiver: bool,
     universe: &[TypePackage],
@@ -53,6 +54,9 @@ pub(super) fn lower_typed_body(
         if index != 0 || !has_receiver {
             lowerer.declare_local(&parameter.name, "parameter", parameter.span);
         }
+    }
+    if lowerer.failure.is_none() {
+        lowerer.declare_results(result_names, &signature.returns);
     }
     let block = lowerer
         .failure
@@ -87,6 +91,7 @@ pub(super) struct BodyLowerer<'a> {
     types: &'a mut crate::semantic::TypeTable,
     locals: Vec<hir::Local>,
     names: BTreeMap<String, hir::LocalId>,
+    named_results: BTreeMap<usize, hir::LocalId>,
     outer_names: BTreeMap<String, (crate::semantic::TypeId, Span)>,
     captures: BTreeMap<String, hir::LocalId>,
     scope_names: BTreeSet<String>,
@@ -177,6 +182,7 @@ impl<'a> BodyLowerer<'a> {
             types,
             locals: Vec::new(),
             names: BTreeMap::new(),
+            named_results: BTreeMap::new(),
             outer_names: BTreeMap::new(),
             captures: BTreeMap::new(),
             scope_names: BTreeSet::new(),
@@ -223,6 +229,7 @@ impl<'a> BodyLowerer<'a> {
             locals: self.locals,
             block,
             epilogue: self.defer_state.map(|state| state.epilogue),
+            named_results: self.named_results,
         }
     }
     fn fail<T>(&mut self, span: Span, message: impl Into<String>) -> Option<T> {
@@ -297,7 +304,7 @@ impl<'a> BodyLowerer<'a> {
         kind: hir::LocalKind,
         span: Span,
     ) -> Option<hir::LocalId> {
-        if name != "_" && self.scope_names.contains(&name) {
+        if self.declaration_conflicts(&name) {
             return self.fail(span, format!("duplicate local declaration `{name}`"));
         }
         let id = hir::LocalId(self.locals.len() as u32);
@@ -314,5 +321,37 @@ impl<'a> BodyLowerer<'a> {
             self.names.insert(name, id);
         }
         Some(id)
+    }
+
+    fn declaration_conflicts(&self, name: &str) -> bool {
+        name != "_"
+            && (self.scope_names.contains(name)
+                || self
+                    .names
+                    .get(name)
+                    .is_some_and(|id| self.named_results.values().any(|result| result == id)))
+    }
+
+    fn declare_results(
+        &mut self,
+        names: &BTreeMap<usize, ast::Ident>,
+        types: &[crate::semantic::TypeId],
+    ) -> Option<()> {
+        for (&index, name) in names {
+            let ty = types[index];
+            let id = self.add_local(name.name.clone(), ty, hir::LocalKind::User, name.span)?;
+            self.named_results.insert(index, id);
+            self.declare_local(&name.name, "named result", name.span);
+            self.source_values.push(closures::declare(
+                id,
+                hir::Expr {
+                    kind: hir::ExprKind::Zero,
+                    ty,
+                    span: name.span,
+                },
+                name.span,
+            ));
+        }
+        Some(())
     }
 }

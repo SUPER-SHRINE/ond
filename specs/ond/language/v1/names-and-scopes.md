@@ -68,9 +68,11 @@ package-qualified name は `packageName.ExportedName` とする。
 - 同一 import path は file ごとに異なる alias で宣言できる
 - 異なる import path が同じ参照名になる場合は compile error とし、少なくとも一方へ明示 alias を指定して区別する
 - import 名と package-level declaration が衝突した場合は compile error とする
-- 関数 parameter、method receiver、関数本体直下の local declaration は、その関数本体の block scope に属する
+- 関数 parameter、method receiver、[名前付き戻り値](./declarations.md#名前付き戻り値)、関数本体直下の local declaration は、その関数本体の block scope に属する
+- 戻り値名には `_` 以外のidentifierを用い、同じ関数のparameter名、receiver名、他の戻り値名および関数内に宣言するlocal名と区別する
+  - 衝突はcompile errorとなり、内側のblockでの宣言にも同じ条件を適用する
 - `switch`の各節の本体は独立したblock scopeを持ち、検査式と`case`定数は`switch`が置かれたscopeで解決する
-- 内側の block で宣言した名前は、外側の block、import 名、package-level declaration を shadow できる
+- 内側の block で宣言した名前は、名前付き戻り値に関する条件を満たすとき、外側の block、import 名、package-level declaration を shadow できる
 - 同一 block 内の同名の `var`、`const`、parameterと、同一 package scope 内の同名の top-level declarationには[role対象集合を含む重複規則](./roles.md#名前解決とscope)を適用する
 - method名はreceiverのbase named typeごとのnamespaceに属する
   - 同じbase typeではvalue/pointer receiverを通して[role対象集合を含む重複規則](./roles.md#名前解決とscope)を適用し、top-level関数名のnamespaceから独立する
@@ -83,7 +85,7 @@ package-qualified name は `packageName.ExportedName` とする。
 - `if` の init で宣言した名前は condition、両 branch から見える
   - `for` の init で宣言した名前は condition、post、loop body から見える
 - [組み込み型名](./types.md#型)をbinding名に使う入力はcompile errorとなる
-  - `type`・`var`・`const`・`:=`・関数宣言・関数宣言のparameterでbindingを導入する名前として使用するとcompile errorとする
+  - `type`・`var`・`const`・`:=`・関数宣言・関数宣言のparameterおよび名前付き戻り値でbindingを導入する名前として使用するとcompile errorとする
   - package/localの両scopeへ同じ検査を適用する
 - struct field名と関数型の説明用parameter名はmemberまたは説明として扱い、組み込み型名の綴りも成立する
   - 型参照・field selector等では組み込み型名の綴りを通常どおり読み取れる
@@ -98,9 +100,10 @@ package-qualified name は `packageName.ExportedName` とする。
 使用の判定には、型式、定数式、関数値の参照、埋め込み経路を経て選択したmethodなど、名前解決と型検査で確定する参照を用いる。\
 関数literalのsignatureと本体の参照もその記述位置に含め、実行時の分岐や定数評価の結果にかかわらず判定する。
 
-local変数、local定数、および関数・method・operator・関数literalのparameterは、それぞれのbindingを読む参照を1個以上必要とする。\
+local変数、local定数、および関数・method・operator・関数literalのparameterと名前付き戻り値は、それぞれのbindingを読む参照を1個以上必要とする。\
 methodとoperatorのreceiverはこの条件から除き、`_`はbindingを作らない。\
 変数を値として評価する参照と、そのstorageのアドレスを取得する参照を使用に数える。\
+名前付き戻り値では、`return`に明示した対応bindingも読取り参照となる。\
 単純代入の変数そのものを指す代入先は書込みであり、複合代入、更新文、`_ = x`の右辺の`x`は読取りとなる。\
 fieldや添字の代入先を求めるためにbaseや添字を評価する参照にも、この読取りの規則を適用する。
 
