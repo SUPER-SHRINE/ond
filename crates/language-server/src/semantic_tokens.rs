@@ -930,16 +930,15 @@ mod tests {
     }
 
     #[test]
-    fn leaves_source_location_builtins_to_textmate_highlighting() {
-        let source = "package main\nfunc main(){var file=thisFile();var line=thisLine()}\n";
+    fn leaves_here_to_textmate_highlighting() {
+        let source = "package main\nfunc main(){var location=here()}\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,
             &project_semantic_tokens(source, &project, &package, &file),
         );
 
-        assert!(!decoded.iter().any(|(name, _, _)| name == &"thisFile"));
-        assert!(!decoded.iter().any(|(name, _, _)| name == &"thisLine"));
+        assert!(!decoded.iter().any(|(name, _, _)| name == &"here"));
     }
 
     #[test]

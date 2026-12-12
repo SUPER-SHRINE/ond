@@ -39,7 +39,7 @@ class OndLexer(RegexLexer):
             (r"(?:as|role|operator|asm|noreturn)\b", Keyword),
             (r"(?:bool|u8|i8|u16|i16|u32|i32|f32)\b", Keyword.Type),
             (r"(?:true|false|nil)\b", Name.Constant),
-            (r"(?:alignof|alloc|free|len|new|sizeof|thisFile|thisLine)\b", Name.Builtin),
+            (r"(?:alignof|alloc|free|len|new|sizeof|here)\b", Name.Builtin),
             (r"[^\W\d][\w]*", Name),
             (r"<->|<<=|>>=|&\^=|\[\]=|\[\]|:=|\+=|-=|\*=|/=|%=|&=|\|=|\^=|\+\+|--|==|!=|<=|>=|<<|>>|&&|\|\||&\^|->|<-|\.\.\.|[+*/%&|^=!<>~-]", Operator),
             (r"[()\[\]{}.,:;]", Punctuation),

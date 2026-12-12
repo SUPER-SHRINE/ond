@@ -113,6 +113,7 @@ impl Plan {
                 match &i.kind {
                     I::SliceMake { .. }
                     | I::SliceAppend { .. }
+                    | I::Here { .. }
                     | I::StringConcat { .. }
                     | I::StringConvert { .. } => {
                         let result = result.expect("validated view allocation");

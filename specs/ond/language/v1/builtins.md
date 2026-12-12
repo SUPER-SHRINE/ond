@@ -11,8 +11,7 @@
 
 | Name | Signature                                                         | Summary |
 | --- |-------------------------------------------------------------------| --- |
-| `thisFile` | `thisFile() -> string` | 現在の論理source pathを返す |
-| `thisLine` | `thisLine() -> u32` | 現在のsource行番号を返す |
+| `here` | `here() -> string` | 呼出しを書いたsource位置を返す |
 
 ### 組み込み構文
 <!-- ond-spec-id: builtins/syntax -->
@@ -92,30 +91,22 @@ capacityが0なら結果はzero slice値であり、capacityが正で`T`のsize�
 - 追加sourceがdestinationのbacking storageと重なる場合も、追加前に観測したsource要素列を追加結果へ順序どおりcopyする
 - allocation失敗はtrapで停止する
 
-## 6. `thisFile`
-<!-- ond-spec-id: builtins/this-file -->
+## 6. `here`
+<!-- ond-spec-id: builtins/here -->
 
 ```ond
-report(thisFile(), thisLine())
+report(here())
 ```
 
-- 引数は0個
-- `thisFile()`自身を含むsource fileの論理pathをUTF-8へencodeした`string`値を返す
-- project所有のfileはproject rootからの相対pathを使う
-root直下のfileはfile名だけとなり、subpackageでもproject名を含めない
-- 依存projectから渡されるfileは、そのpackageのlogical import pathとfile名を`/`で連結する
-- path separatorはhost OSによらず`/`とする
-- 同じ論理pathのstorageは同一Object内で共有してよい
+`here()`は引数を0個取り、評価時に呼出し位置の論理source pathと行番号を含む不変のUTF-8 `string`を返す。\
+論理source pathは、呼出しを含むfileの[論理package path](./names-and-scopes.md#packageとimport)とfile名を`/`で連結したものとする。project自身と依存projectに同じ規則を適用し、物理pathは結果に含めない。\
+compilerへの入力で論理package pathが空のrootを表す場合は、file名を論理source pathとする。
 
-例えばproject rootの`main.ond`では`"main.ond"`、project `game`内の`draw/render.ond`では`"draw/render.ond"`を返す。依存project `graphics`のpackage `graphics/draw`の`render.ond`では`"graphics/draw/render.ond"`を返す。
+行番号は`here`のidentifier tokenが始まる[物理source行](./lexical.md#source形式)を1から数えた値とする。関数内の`here()`は、その関数本体内の位置を返す。\
+結果中の行番号は、他の数字と接しない10進のASCII数字列で表す。論理source pathと行番号の配置や区切りは実装裁量とする。
 
-## 7. `thisLine`
-<!-- ond-spec-id: builtins/this-line -->
-
-- 引数は0個
-- `thisLine()` 自身の先頭tokenが置かれた、1始まりのsource行番号を`u32`で返す
-- 行番号はこのsource tokenの位置で決まる
-- 結果は実行時の`u32`値として演算・変換へ渡す。定数式の成立条件は[宣言の定数規則](./declarations.md#宣言)に従う
+引数のある呼出し、`u32`の範囲を超える行番号、[定数式](./declarations.md#宣言)を要する文脈での使用はcompile errorとなる。\
+結果に必要なstorageの確保に失敗した場合は、[heapの規則](./execution.md#メモリ管理)に従いtrapで停止する。
 
 ## 8. `trap`
 <!-- ond-spec-id: builtins/trap -->
@@ -141,7 +132,7 @@ field名等のmember名には組み込み名の綴りを使える。
 ## 10. 入力の成立条件
 <!-- ond-spec-id: builtins/compile-errors -->
 
-引数の個数・型・結果は各組み込みの[len](#4-len)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
+引数の個数・型・結果は各組み込みの[len](#4-len)、[here](#6-here)の定義を適用する。\
 custom lenのsignatureは[operator宣言](./expressions.md#user-defined-operator)、trapのoperandは[trap](#8-trap)を定義元とし、不成立の入力はcompile errorとなる。
 
 ## Map操作

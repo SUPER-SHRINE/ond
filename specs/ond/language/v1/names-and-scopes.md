@@ -89,7 +89,7 @@ package-qualified name は `packageName.ExportedName` とする。
   - package/localの両scopeへ同じ検査を適用する
 - struct field名と関数型の説明用parameter名はmemberまたは説明として扱い、組み込み型名の綴りも成立する
   - 型参照・field selector等では組み込み型名の綴りを通常どおり読み取れる
-- 組み込み名`len`, `cap`, `make`, `append`, `delete`, `trap`, `sizeof`, `alignof`, `thisFile`, `thisLine`をbinding名に使う入力はcompile errorとなる
+- 組み込み名`len`, `cap`, `make`, `append`, `delete`, `trap`, `sizeof`, `alignof`, `here`をbinding名に使う入力はcompile errorとなる
   - struct field 名など binding を作らない位置では使用できる
   - `str` は通常の識別子である
 

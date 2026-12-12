@@ -4,18 +4,7 @@ pub(super) fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
     for (name, arity, spec, message) in [
         ("len", 1, &["BI-02"][..], "len expects 1 argument"),
-        (
-            "thisFile",
-            0,
-            &["BI-03"][..],
-            "thisFile expects 0 arguments",
-        ),
-        (
-            "thisLine",
-            0,
-            &["BI-03"][..],
-            "thisLine expects 0 arguments",
-        ),
+        ("here", 0, &["BI-05"][..], "here expects 0 arguments"),
     ] {
         for count in 0..=3 {
             if count == arity {
@@ -53,17 +42,10 @@ pub(super) fn rows() -> Vec<Row> {
     ] {
         rows.push(Row::new(format!("BI-02.{id}"), &["BI-02"], code));
     }
-    for (id, code) in [
-        (
-            "this-file-result",
-            "func test() -> string { return thisFile() }",
-        ),
-        (
-            "this-line-result",
-            "func test() -> u32 { return thisLine() }",
-        ),
-    ] {
-        rows.push(Row::new(format!("BI-03.{id}"), &["BI-03"], code));
-    }
+    rows.push(Row::new(
+        "BI-05.here-result",
+        &["BI-05"],
+        "func test() -> string { return here() }",
+    ));
     rows
 }

@@ -527,6 +527,7 @@ impl Context<'_> {
                 self.load(*base, 1);
                 self.e.immediate(2, 0);
             }
+            I::Here { path, line } => return self.here(i, *path, *line),
             I::StringConcat { lhs, rhs } => return self.string_concat(i, *lhs, *rhs),
             I::StringConvert { value } => return self.string_convert(i, *value),
             I::StringIndex { base, index } => self.string_index(i, *base, *index)?,

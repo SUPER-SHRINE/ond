@@ -122,22 +122,16 @@ fn builtin_unary_results_match_requested_type() {
 }
 
 #[test]
-fn source_information_calls_keep_runtime_value_boundaries() {
-    for expression in ["thisLine()", "thisLine()+1", "[1]u32{thisLine()}"] {
+fn here_is_runtime_and_old_source_location_names_are_available() {
+    for expression in ["here()", "here()+\"!\"", "[1]string{here()}"] {
+        let source = format!("package main\nconst X={expression}\nfunc main(){{}}\n");
         assert!(
-            test_support::compile(
-                &format!("package main\nconst X={expression}\nfunc main(){{}}\n"),
-                None
-            )
-            .is_err(),
+            test_support::compile(&source, None).is_err(),
             "{expression}"
         );
     }
-    let source = format!(
-        "package main\n{}func observe()->(u8,u32){{return thisLine() as u8,thisLine()+4294967295}}\nfunc main(){{_ = observe}}\n",
-        "\n".repeat(260)
-    );
-    test_support::compile(&source, None).expect("source builtin operations are runtime operations");
+    let source = "package main\nfunc thisFile()->string{return here()}\nfunc main(){var thisLine=1;_=thisLine;_=thisFile()}\n";
+    test_support::compile(source, None).expect("old builtin names can be used in declarations");
 }
 
 #[test]

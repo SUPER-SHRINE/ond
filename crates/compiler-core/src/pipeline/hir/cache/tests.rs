@@ -38,6 +38,27 @@ fn changed(cache: &SemanticCache) -> Vec<&str> {
 }
 
 #[test]
+fn here_in_a_synthetic_root_uses_only_the_filename() {
+    use crate::mir::{Constant, InstructionKind};
+
+    let mut cache = SemanticCache::default();
+    cache
+        .validate(&project(&[(
+            "main.ond",
+            "package main\nfunc main() { _ = here() }\n",
+        )]))
+        .unwrap();
+    let mut path_found = false;
+    cache.for_each_validated_mir(|_, mir, _| {
+        path_found |= mir.packages.iter().flat_map(|p| &p.functions)
+            .flat_map(|f| &f.blocks)
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(&i.kind, InstructionKind::Constant(Constant::StringBytes { bytes, .. }) if bytes == b"main.ond"));
+    });
+    assert!(path_found);
+}
+
+#[test]
 fn warm_edits_recompute_only_the_affected_package() {
     let files = [
         ("main.ond", "package main\nfunc main() {}\n"),

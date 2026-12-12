@@ -104,8 +104,8 @@
 | STR-02 | `string`値、byte操作、zero、連結、slice変換、範囲と不変性 | [文字列型](../language/v1/types.md#文字列型) | [文字列の演算と変換](./cases/string-lambda-defer.md#文字列の演算と変換)、[不成立入力](./cases/string-lambda-defer.md#不成立入力) |
 | LEN-01 | builtin配列lenは定数u32を返しoperandを1回評価 | [LEN-01の定義元](../language/v1/builtins.md#41-配列に対する-len) | [array_len_preserves_one_operand_side_effect_and_runtime_faultsの入力・期待](./implementation-index.md#既存回帰と要件) |
 | BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
-| BI-03 | thisFile/thisLineの型・arity・論理位置 | [BI-03の定義元](../language/v1/builtins.md#6-thisfile) | [boundaries-builtins](./cases/boundaries-builtins.md)、[thisFileの先頭byte](./cases/managed-reference.md#論理source-pathの先頭byte) |
 | BI-04 | sizeof/alignofの型operandとlayout値 | [BI-04の定義元](../language/v1/builtins.md#組み込み構文) | [layout-operators](./cases/layout-operators.md) |
+| BI-05 | hereの型・arity・論理位置 | [BI-05の定義元](../language/v1/builtins.md#6-here) | [boundaries-builtins](./cases/boundaries-builtins.md)、[hereの論理位置](./cases/boundaries-builtins.md#hereの論理位置) |
 | MEM-03 | bounds check失敗のnon-return/fault契約 | [MEM-03の定義元](../language/v1/execution.md#メモリ管理) | [bounds_fault_precedes_destination_writeの入力・期待](./implementation-index.md#既存回帰と要件) |
 | MEM-04 | raw pointerの有効領域と寿命を利用側が管理 | [MEM-04の定義元](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw pointer](./cases/raw-pointer.md) |
 | MEM-05 | 関数を越えて到達可能なmanaged storageの参照先と値を保持 | [メモリ管理](../language/v1/execution.md#メモリ管理) | [Managed storageの生存期間](./cases/memory-placement.md) |

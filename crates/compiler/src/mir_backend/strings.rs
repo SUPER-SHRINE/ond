@@ -140,6 +140,39 @@ impl Context<'_> {
         Ok(())
     }
 
+    pub(super) fn here(
+        &mut self,
+        i: &Instruction,
+        path: ValueId,
+        line: u32,
+    ) -> Result<(), Diagnostic> {
+        // A space, brackets, and at most ten decimal digits.
+        const SUFFIX_MAX: i16 = 13;
+        let result = self.frame.value(i.results[0]);
+        let done = self.e.label();
+        self.load_word(path, 2, 2);
+        self.e.emit(0, 1, 2, 0, SUFFIX_MAX);
+        self.e.emit(13, 4, 1, 2, 2);
+        self.slice_trap(
+            i,
+            4,
+            DebugOperation::ExplicitTrap,
+            Some("string length overflow"),
+        )?;
+        self.init_bytes(i, result, 0, done)?;
+        self.copy_bytes(i, path, 0)?;
+        self.e.load(1, result + BASE);
+        self.load_word(path, 2, 2);
+        self.e.emit(0, 1, 1, 2, 0);
+        self.e.immediate(2, line);
+        self.e.call(&runtime::Helper::HereSuffix.symbol(), i.span)?;
+        self.load_word(path, 2, 2);
+        self.e.emit(0, 1, 1, 2, 0);
+        self.e.store(1, result + LENGTH);
+        self.e.bind(done);
+        Ok(())
+    }
+
     pub(super) fn string_convert(
         &mut self,
         i: &Instruction,

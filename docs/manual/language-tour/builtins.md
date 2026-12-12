@@ -2,7 +2,7 @@
 
 `len` は値を受け取り、長さを `u32` で返します。\
 `sizeof` と `alignof` は値ではなく型を受け取り、layout 値を `u32` で返します。\
-`thisFile()` と `thisLine()` は引数を取らず、呼出し位置に対応する情報を返します。
+`here()` は引数を取らず、書かれた位置を示す診断用の文字列を返します。
 
 引数と定数性の条件は[組み込み仕様](../../../specs/ond/language/v1/builtins.md)を参照してください。
 
@@ -69,37 +69,18 @@ func main() {
 
 builtinは[組み込み仕様](../../../specs/ond/language/v1/builtins.md#組み込み構文)を参照してください。
 
-## thisFile
+## here
 
-`thisFile()` は、呼出しを書いた source file の論理 path を `string` で返します。
-
-```ond
-func main() {
-    var sourcePath: string = thisFile()
-    var firstByte:  u8     = sourcePath[0]
-}
-```
-
-subpackage の path には区切りとして `/` を使います。
-
-pathの決定規則は[組み込み仕様](../../../specs/ond/language/v1/builtins.md#6-thisfile)を参照してください。
-
-## thisLine
-
-`thisLine()` は現在の source 行番号を `u32` で返します。
+`here()` は、エラー報告やログにsource位置を添えるときに使えます。
 
 ```ond title="main.ond"
 package main
 
 func main() {
-    var line: u32 = thisLine()
-    _ = line
+    var location: string = here()
+    _ = location
 }
 ```
 
-### source上の位置
-
-この builtin は現在の source 位置を表します。\
-実行時に別の source file の位置を問い合わせる関数ではありません。
-
-builtin の契約は[組み込み仕様](../../../specs/ond/language/v1/builtins.md#組み込み関数)を参照してください。
+project名が `game` の場合、表示例は `game/main.ond [4]` です。診断文などにそのまま添えて使います。\
+位置と定数式に関する契約は[組み込み仕様](../../../specs/ond/language/v1/builtins.md#6-here)を参照してください。

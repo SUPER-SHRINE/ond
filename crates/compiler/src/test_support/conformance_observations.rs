@@ -59,22 +59,38 @@ fn run_observation(source: &str, main_body: &str, expected: &[u8]) {
 }
 
 #[test]
-fn source_line_information_uses_runtime_wrapping_and_narrowing() {
+fn here_uses_all_digits_of_its_source_line() {
     let source = format!(
-        "package main\n{}func observe()->(u8,u32){{return thisLine() as u8,thisLine()+4294967295}}\nfunc main(){{}}\n",
+        "package main\n{}func observe()->string{{return here()}}\nfunc main(){{}}\n",
         "\n".repeat(260)
     );
-    let line = source[..source.find("thisLine()").unwrap()]
-        .bytes()
-        .filter(|byte| *byte == b'\n')
-        .count() as u32
-        + 1;
-    let mut expected = vec![line as u8];
-    expected.extend(line.wrapping_sub(1).to_le_bytes());
     run_observation(
         &source,
-        "a,b:=observe();writeByte(a);writeWord(b)",
-        &expected,
+        "if observe()==\"test/main.ond [262]\"{writeByte(1)}",
+        &[1],
+    );
+}
+
+#[test]
+fn here_uses_its_formatted_source_position() {
+    use ond_compiler_core::{ond::format_source, source::FileId};
+
+    let source = "package main\nfunc locate()->string{return here()}\nfunc main(){}\n";
+    run_observation(
+        source,
+        "if locate()==\"test/main.ond [2]\"{writeByte(1)}",
+        &[1],
+    );
+
+    let formatted = format_source(FileId(0), source).unwrap();
+    let line = formatted[..formatted.find("here()").unwrap()]
+        .lines()
+        .count();
+    assert!(line > 2, "{formatted}");
+    run_observation(
+        &formatted,
+        &format!("if locate()==\"test/main.ond [{line}]\"{{writeByte(1)}}"),
+        &[1],
     );
 }
 
@@ -88,15 +104,12 @@ fn num02_u8_runtime_add_reduced_kagura_observation() {
 }
 
 #[test]
-fn source_line_information_is_stable_in_functions_defer_and_short_circuit() {
-    let source = "package main\nfunc readLine(x:u8)->u32{_=x;return thisLine()}\nfunc delayed(){defer writeWord(thisLine())}\nfunc main(){}\n";
-    let mut expected = Vec::new();
-    expected.extend(2u32.to_le_bytes());
-    expected.extend(3u32.to_le_bytes());
+fn here_reports_the_lexical_line_in_functions_defer_and_short_circuit() {
+    let source = "package main\nfunc locate(x:u8)->string{_=x;return here()}\nfunc delayed(){defer check(here())}\nfunc check(location:string){if location==\"test/main.ond [3]\"{writeByte(2)}}\nfunc main(){}\n";
     run_observation(
         source,
-        "writeWord(readLine(1));delayed();_=false&&(thisLine()==0)",
-        &expected,
+        "if locate(1)==\"test/main.ond [2]\"{writeByte(1)};delayed();_=false&&(here()==\"\")",
+        &[1, 2],
     );
 }
 

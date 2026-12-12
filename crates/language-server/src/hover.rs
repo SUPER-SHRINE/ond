@@ -1765,27 +1765,19 @@ mod tests {
     }
 
     #[test]
-    fn source_location_builtins_have_hover_and_respect_source_context() {
-        let text = "package main\nfunc main(){var file=thisFile();var line=thisLine()}\n";
-        let file = hover_at(text, "thisFile", 0).expect("thisFile hover");
-        let line = hover_at(text, "thisLine", 0).expect("thisLine hover");
+    fn here_has_hover_and_respects_source_context() {
+        let text = "package main\nfunc main(){var location=here()}\n";
+        let hover = hover_at(text, "here", 0).expect("here hover");
         assert!(
-            file["contents"]["value"]
+            hover["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("thisFile() -> string")
+                .contains("here() -> string")
         );
-        assert!(
-            line["contents"]["value"]
-                .as_str()
-                .unwrap()
-                .contains("thisLine() -> u32")
-        );
-
         assert!(
             hover_at(
-                "package main\nfunc main(){var text=\"thisLine()\"}\n",
-                "thisLine",
+                "package main\nfunc main(){var text=\"here()\"}\n",
+                "here",
                 0
             )
             .is_none()

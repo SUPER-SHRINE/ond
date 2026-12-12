@@ -85,6 +85,7 @@ impl Liveness {
                     I::MapWrite { value: Some(_), .. }
                         | I::SliceAppend { .. }
                         | I::StringConvert { .. }
+                        | I::Here { .. }
                         | I::StringConcat { .. }
                         | I::InterfacePack {
                             by_reference: false,
@@ -112,6 +113,7 @@ impl Liveness {
                         | I::SliceMake { .. }
                         | I::SliceAppend { .. }
                         | I::StringConvert { .. }
+                        | I::Here { .. }
                         | I::StringConcat { .. }
                         | I::InterfacePack {
                             by_reference: false,
