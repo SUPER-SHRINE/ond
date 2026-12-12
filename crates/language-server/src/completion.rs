@@ -2035,7 +2035,7 @@ fn completion_type_spec<'a>(
     })
 }
 
-fn completion_type_declaration<'a>(
+pub(crate) fn completion_type_declaration<'a>(
     package: &'a ast::Package,
     name: &str,
 ) -> Option<(&'a ast::Type, &'a ast::File)> {

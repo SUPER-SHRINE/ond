@@ -20,6 +20,19 @@ registerに保持するrootも、そのcall前に対応するstack slotへ格納
 中断中のcallerのframeは、保存したreturn addressとframe sizeで順に辿る。\
 間接returnのcopyのsafepoint制約は[ABIの戻り値](./abi.md#5-return-values)に従う。
 
+## 関数の一時領域
+<!-- ond-spec-id: targets/kagura-v1/gc-function-temporary-storage -->
+
+`make`、要素を持つslice literal、容量を超える`append`が確保するslice backing storageのうち、要素がmanaged referenceを含まないものと、連結で生成する文字列のbacking storageを一時領域の候補とする。\
+実装は確保箇所が同じ関数呼出し中に高々一度実行され、storageとその参照がその呼出しの存続中だけ使われると証明できる候補を一時領域にできる。\
+候補の選択は実装の裁量とし、[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)の保証を保つ。
+
+一時領域は通常のmanaged allocationと同じheap容量を使う。\
+選んだ領域は所有する呼出しが存続する間、同じアドレスで保持する。\
+一時領域の内容にはmanaged referenceが含まれないため、collectionでは領域の内容を走査せずに保持する。\
+所有する呼出しが正常に戻るときは、登録した`defer`の実行とnamed resultの最終値の読出しを終えてから、callerに制御を渡すまでにその呼出しの一時領域を再利用可能にする。\
+他の呼出しが所有する一時領域には、その所有する呼出しの生存条件を適用する。
+
 ## ディレクトリとpackage table
 <!-- ond-spec-id: targets/kagura-v1/gc-tables -->
 

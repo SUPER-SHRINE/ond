@@ -156,6 +156,7 @@ source読込、構文解析、依存graph収集はcompileごとに行う。\
 [登録依存graphの成立条件](./roles.md#登録依存graphの成立条件)はcacheの一致によらず検証する。\
 全package artifactの一致を検証できた場合は型付きfrontendとObject生成を省略できる。\
 一つでも不一致ならproject全体に型付きfrontendを実行し、Object生成は再計算したpackage build_idの変化に応じて行う。\
+`PackageArtifact`を再利用する依存packageの引数借用情報は[Escape summary](../artifacts.md#escape-summary)に従って取得する。\
 `frontend_ran`は型付きfrontendを実行したことを示す。
 
 検査はcold/warm、diamond依存、実装だけの変更、sourceの追加・削除・rename、manifest/compiler変更、仮想sourceとの衝突を入力として再利用範囲を照合する。\

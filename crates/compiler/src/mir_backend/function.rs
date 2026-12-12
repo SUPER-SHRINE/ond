@@ -214,6 +214,9 @@ fn lower_body_using(
     for offset in &gc_roots.local_slots {
         e.store(0, *offset);
     }
+    if let Some(head) = frame.temporary_head {
+        e.store(0, head);
+    }
     let capture = |e: &mut Emitter, arg: layout::Argument| match arg {
         layout::Argument::Register(r) => r,
         layout::Argument::Stack(o) => {
@@ -719,6 +722,7 @@ impl Context<'_> {
             }
             mir::TerminatorKind::Return(values) => {
                 self.return_values(values, t.span)?;
+                self.release_temporary_backing(t.span);
                 self.e.load(15, self.frame.ra);
                 self.unwind.push(PendingUnwindRow {
                     offset: self.e.offset(t.span)? - self.function_start,

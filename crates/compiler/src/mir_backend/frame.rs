@@ -9,6 +9,8 @@ pub(super) struct Frame {
     pub size: u32,
     locals: Vec<Option<u32>>,
     pub promoted: std::collections::BTreeSet<mir::LocalId>,
+    pub backing: gc::backing::Plan,
+    pub temporary_head: Option<u32>,
     pub values: Vec<u32>,
     pub edges: Vec<u32>,
     pub ra: u32,
@@ -31,6 +33,7 @@ impl Frame {
         noescape: &gc::escape::NoEscape,
     ) -> Result<Self, Diagnostic> {
         let promoted = gc::promoted(types, f, noescape);
+        let backing = gc::backing::Plan::new(types, f, noescape);
         let mut cursor = 0;
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
             if matches!(i.kind, mir::InstructionKind::InlineAssembly { .. }) {
@@ -119,6 +122,9 @@ impl Frame {
                 calls.insert(i.id, CallFrame { arguments, returns });
             }
         }
+        let temporary_head = (!backing.temporary.is_empty())
+            .then(|| reserve(&mut cursor, 4, f.span))
+            .transpose()?;
         let size = layout::align(cursor, 4, f.span)?;
         if size.checked_add(abi.stack_bytes).is_none() {
             return Err(error(
@@ -130,6 +136,8 @@ impl Frame {
             size,
             locals,
             promoted,
+            backing,
+            temporary_head,
             values,
             edges,
             ra,

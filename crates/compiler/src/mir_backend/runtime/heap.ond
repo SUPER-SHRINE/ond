@@ -1,5 +1,7 @@
 // Compiler-owned exact non-moving collector. A block starts with size and flags,
-// followed by its descriptor address, then its payload. Free blocks only use size.
+// followed by its descriptor address, then its payload. For temporary blocks the
+// second word instead holds the next block address with its low bit set.
+// Free blocks only use size.
 func __gc_try(need:u32, descriptor:u32, state:u32) -> u32 {
     unsafe {
         var storage = state as raw *u32
@@ -36,9 +38,9 @@ func __gc_mark(base:u32, state:u32) -> bool {
     unsafe {
         var storage = state as raw *u32
         if base < storage[1] || base >= storage[0] || base - storage[1] < 8 { return false }
-        var flags = (base - 8) as raw *u32
-        if (*flags & 3) != 1 { return false }
-        *flags = *flags | 2
+        var block = (base - 8) as raw *u32
+        if (block[0] & 3) != 1 || (block[1] & 1) != 0 { return false }
+        block[0] = block[0] | 2
         return true
     }
 }
@@ -164,7 +166,7 @@ func __gc_collect(directory:u32, state:u32, sp:u32, pc:u32) {
             var block = at as raw *u32
             var header = block[0]
             var size = header & 4294967292
-            if (header & 3) == 3 {
+            if (header & 3) == 3 || ((header & 1) != 0 && (block[1] & 1) != 0) {
                 if freeStart != 0 {
                     *(freeStart as raw *u32) = at - freeStart
                     freeStart = 0
@@ -190,6 +192,13 @@ func __ond_gc_alloc(size:u32, descriptor:u32, sp:u32, pc:u32, directory:u32, sta
         if result == 0 { trap "managed allocation failed" }
     }
     unsafe {
+        if (descriptor & 1) != 0 {
+            // A tagged descriptor argument supplies the address of the owning frame's head.
+            var head = (descriptor - 1) as raw *u32
+            var block = (result - 8) as raw *u32
+            block[1] = *head | 1
+            *head = result - 8
+        }
         var at = result
         var end = result + need - 8
         for at < end {

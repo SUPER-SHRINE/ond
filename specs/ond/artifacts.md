@@ -153,8 +153,8 @@ fieldの名前と意味を次の表で定義する。
 | PackageArtifact | `dependencies: map<string,string>` | 直接依存package pathからbuild_idへの対応 |
 | PackageArtifact | `imports: string[]`, `initializer: string or null` | source順のimport path、global初期化関数symbol |
 | PackageArtifact | `interface: Interface`, `object: Object`, `debug: DebugObject` | 公開interface、Object、link前debug情報 |
-| PackageArtifact | `escape_summary: EscapeSummary or null`（省略可） | managed reference引数のescape情報 |
-| EscapeSummary（version 1） | `version: u32`、`noescape: map<string,u32[]>` | 独立したsummary版と関数symbolから引数index列への対応 |
+| PackageArtifact | `escape_summary: EscapeSummary or null`（省略可） | managed storageの借用情報 |
+| EscapeSummary（version 1、2） | `version: u32`、`noescape: map<string,u32[]>` | 独立したsummary版と関数symbolから引数index列への対応 |
 | CompilationManifest | `contract: Contract`, `compiler_id: string` | 外層契約と生成元 |
 | CompilationManifest | `packages: ArtifactRef[]`, `program: ProgramMetadata` | 決定的なObject入力順のartifact列、実行計画 |
 | ArtifactRef | `package: string`, `build_id: string`, `path: string`, `content_hash: string` | package path、内容識別、artifact file path、file bytesのSHA-256 |
@@ -168,14 +168,22 @@ build_idとcache keyの生成は[cache契約](./build/cache.md)、debug schema�
 <!-- ond-spec-id: artifacts/escape-summary -->
 
 `escape_summary`は[成果物の外層契約](#版識別と互換条件)を満たすPackageArtifactに記録し、summary自身の`version`を判定する。\
-version `1`のobjectは`version`と`noescape`の両fieldを必須とする。\
-`noescape`の各keyはそのpackageが定義する関数の空でないObject symbol名とし、値は呼出し中だけ借用できるmanaged reference型parameterのindexを重複なく昇順に並べた列とする。\
-indexは宣言された引数列の先頭から0で数え、methodやoperatorのreceiverがある場合はreceiverをindex 0に置く。\
-列にあるparameterから到達するstorageへの参照は、その呼出しの完了後までcalleeに保持されない。
+version `1`と`2`のobjectは`version`と`noescape`の両fieldを必須とし、この2 fieldで構成する。\
+`noescape`の各keyはそのpackageが定義する関数の空でないObject symbol名とし、値は呼出し中だけ借用できるparameterのindexを重複なく昇順に並べた列とする。\
+indexは宣言された引数列の先頭から0で数え、methodやoperatorのreceiverがある場合はreceiverをindex 0に置く。
+
+| Version | 借用情報を適用できるparameter型 |
+| --- | --- |
+| `1` | managed reference |
+| `2` | managed reference、managed referenceを含まない要素型のslice、文字列 |
+
+借用の対象は、適用できる型のparameterが指すstorageとする。\
+同じstorageを指す参照、内側を指す参照、sliceや文字列のviewは、呼出しの存続中だけ利用できる。\
+calleeの戻り値や副作用を通じて、呼出しの後からもこれらの参照へ到達できる場合は、このparameterを列に記録できない。
 
 未対応版のsummaryは`version`に`u32`を持つJSON objectとして受理し、そのほかのfieldを読み飛ばす。\
-compilerは対応版のsummaryからborrow情報を得る。\
-summaryが省略・null・未対応版である場合と、対応するsymbolまたはparameter indexが記録されていない場合には、その引数がescapeし得るものとしてplacementを決める。\
+compilerは対応版のsummaryから、その版に対応する型のborrow情報を得る。\
+summaryの省略・null・未対応版、symbolまたはindexの欠落、または版の適用型との不一致は、その引数がescapeし得る場合として扱う。\
 保存したsummaryのbytesには[PackageArtifact全体のcontent_hash](./build/cache.md#公開識別子)を適用する。
 
 ## Manifest読出しと参照整合

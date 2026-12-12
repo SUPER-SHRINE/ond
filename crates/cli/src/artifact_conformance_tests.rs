@@ -396,6 +396,43 @@ fn art01_base64_reject() {
     }
 }
 #[test]
+fn art01_escape_summary_versions_and_shape() {
+    let package = |version, facts: serde_json::Value| {
+        let mut input: serde_json::Value = serde_json::from_str(ARTIFACT_A).unwrap();
+        let mut summary = facts;
+        summary["version"] = serde_json::json!(version);
+        input["escape_summary"] = summary;
+        serde_json::from_value::<PackageArtifact>(input)
+    };
+    for version in [1, 2] {
+        let valid = package(
+            version,
+            serde_json::json!({"noescape":{"sample.Borrow":[0,2]}}),
+        )
+        .unwrap()
+        .escape_summary
+        .unwrap();
+        assert_eq!(valid.version, version);
+        assert_eq!(valid.noescape["sample.Borrow"], [0, 2]);
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({"noescape":{},"extra":0}),
+            serde_json::json!({"noescape":{"sample.Borrow":[2,2]}}),
+            serde_json::json!({"noescape":{"sample.Borrow":[2,0]}}),
+            serde_json::json!({"noescape":{"":[]}}),
+        ] {
+            assert!(package(version, invalid).is_err());
+        }
+    }
+    let unknown = package(3, serde_json::json!({"noescape":["future"],"extra":0}))
+        .unwrap()
+        .escape_summary
+        .unwrap();
+    assert_eq!(unknown.version, 3);
+    assert!(unknown.noescape.is_empty());
+}
+
+#[test]
 fn contract_revision_fourteen() {
     let expected = Contract {
         revision: 14,
