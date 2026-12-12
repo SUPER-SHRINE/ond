@@ -1,4 +1,5 @@
 //! Type descriptors and stack maps for the Kagura collector.
+pub(super) mod backing;
 pub(super) mod escape;
 mod liveness;
 pub(super) use liveness::{Liveness, promoted};
@@ -330,13 +331,41 @@ impl Context<'_> {
         i: &mir::Instruction,
         element: mir::TypeId,
     ) -> Result<(), Diagnostic> {
-        if contains_references(&self.p.types, element) {
+        if self.frame.backing.temporary.contains(&i.id) {
+            debug_assert!(!contains_references(&self.p.types, element));
+            self.e
+                .stack_address(2, self.frame.temporary_head.expect("temporary owner slot"));
+            // The descriptor argument is normally word-aligned. Its low bit tags
+            // a frame-head address instead of a collector descriptor address.
+            self.e.emit(0, 2, 2, 0, 1);
+        } else if contains_references(&self.p.types, element) {
             self.e.gc.backing_elements.insert(element);
             self.e.symbol(2, &backing_symbol(element), i.span)?;
         } else {
             self.e.immediate(2, 0);
         }
         self.gc_allocate(i)
+    }
+
+    pub(super) fn release_temporary_backing(&mut self, span: Span) {
+        let Some(head) = self.frame.temporary_head else {
+            return;
+        };
+        // Return values are already in r1..r4 or the caller's return area.
+        // This loop neither calls nor collects. The collector coalesces free
+        // blocks on demand, and the allocator can reuse each block immediately.
+        self.e.load(5, head);
+        let next = self.e.label();
+        let done = self.e.label();
+        self.e.bind(next);
+        self.e.near_branch(5, done, span);
+        self.e.emit(7, 6, 5, 0, 0);
+        self.e.emit(0, 6, 6, 0, -1); // Clear the allocated flag.
+        self.e.emit(11, 6, 5, 0, 0);
+        self.e.emit(7, 5, 5, 0, 4);
+        self.e.emit(0, 5, 5, 0, -1); // Recover the next block address.
+        self.e.near_branch(0, next, span);
+        self.e.bind(done);
     }
 
     fn gc_allocate(&mut self, i: &mir::Instruction) -> Result<(), Diagnostic> {

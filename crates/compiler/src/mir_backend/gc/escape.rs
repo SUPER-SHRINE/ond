@@ -1,7 +1,8 @@
 //! A conservative interprocedural proof for borrowed managed parameters.
+use super::backing;
 use crate::mir_backend::mir;
 use mir::{Callee, InstructionKind as I, Place, PlaceBase, TerminatorKind as T, TypeKind, ValueId};
-use ond_protocol::{ESCAPE_SUMMARY_VERSION, EscapeSummary};
+use ond_protocol::{ESCAPE_SUMMARY_POINTER_VERSION, ESCAPE_SUMMARY_VERSION, EscapeSummary};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::mir_backend) type NoEscape = BTreeMap<String, Vec<u32>>;
@@ -21,11 +22,29 @@ pub(in crate::mir_backend) fn summarize_with_external(
     let mut known = external.clone();
     for package in &project.packages {
         if let Some(Some(summary)) = cached.get(&package.logical_path)
-            && summary.version == ESCAPE_SUMMARY_VERSION
+            && matches!(
+                summary.version,
+                ESCAPE_SUMMARY_POINTER_VERSION | ESCAPE_SUMMARY_VERSION
+            )
         {
             for f in &package.functions {
                 if let Some(indices) = summary.noescape.get(&f.name) {
-                    known.insert(f.name.clone(), indices.clone());
+                    let indices = indices
+                        .iter()
+                        .copied()
+                        .filter(|index| {
+                            let Some(id) = f.parameters.get(*index as usize) else {
+                                return false;
+                            };
+                            let ty = f.locals[id.0 as usize].ty;
+                            matches!(
+                                project.types.underlying_kind(ty),
+                                Some(TypeKind::Pointer(_))
+                            ) || (summary.version == ESCAPE_SUMMARY_VERSION
+                                && backing::pointer_free(&project.types, ty))
+                        })
+                        .collect();
+                    known.insert(f.name.clone(), indices);
                 }
             }
         }
@@ -48,7 +67,7 @@ pub(in crate::mir_backend) fn summarize_with_external(
                     operands.chain(escaping_terminator(&block.terminator.kind))
                 })
                 .collect::<BTreeSet<_>>();
-            let indices = f.parameters.iter().enumerate().filter_map(|(n, local)| {
+            let mut indices = f.parameters.iter().enumerate().filter_map(|(n, local)| {
                 let parameter = f.locals.get(local.0 as usize)?;
                 if parameter.address_taken || !matches!(project.types.underlying_kind(parameter.ty), Some(TypeKind::Pointer(_))) {
                     return None;
@@ -60,6 +79,8 @@ pub(in crate::mir_backend) fn summarize_with_external(
                 });
                 (!escapes).then_some(n as u32)
             }).collect::<Vec<_>>();
+            indices.extend(backing::Plan::new(&project.types, f, &known).borrowed);
+            indices.sort_unstable();
             if !indices.is_empty() && known.get(&f.name) != Some(&indices) {
                 changed = true;
                 known.insert(f.name.clone(), indices);

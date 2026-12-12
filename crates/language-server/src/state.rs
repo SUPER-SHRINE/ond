@@ -7,7 +7,7 @@ use compiler::ir::ast;
 use compiler::source::{SourceDb, Span};
 use serde_json::Value;
 
-type LocalPlacementMap = BTreeMap<(PathBuf, usize), ond_cli::LocalPlacement>;
+type LocalPlacementMap = BTreeMap<(PathBuf, usize), ond_cli::LocalStoragePlacement>;
 
 use crate::completion::{
     CompletionScope, append_builtin_function_completion_items,
@@ -164,7 +164,7 @@ impl ServerState {
                     {
                         None
                     } else {
-                        Some((revision, ond_cli::local_placements(cache)))
+                        Some((revision, ond_cli::local_storage_placements(cache)))
                     }
                 })
                 .flatten();
@@ -4515,6 +4515,82 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
         state.validate_uri(&uri, &mut output).unwrap();
         assert!(hover_for(&mut state, "heap", 0).contains("エスケープ解析: stack"));
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn backing_hover_uses_validated_placement_and_refreshes_after_dependency_change() {
+        let root = test_project_root("temporary-backing-hover");
+        let main = root.join("main.ond");
+        let dependency = root.join("lib/lib.ond");
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname = \"app\"\n").unwrap();
+        let source = r#"package main
+import "app/lib"
+type Words []u32
+type Message string
+func main() {
+    var borrowed:[]u32 = []u32{42}
+    _ = lib.View(borrowed)
+    var retained:[]u32 = []u32{42}
+    _ = lib.Keep(retained)
+    var temporary:string = lib.Word() + "!"
+    _ = temporary
+    var unknown:string = lib.Word()
+    _ = unknown
+    var namedSlice:Words
+    _ = namedSlice
+    var namedString:Message
+    _ = namedString
+}
+"#;
+        let library = r#"package lib
+func View(s:[]u32) -> []u32 { _ = s[0]; return []u32{} }
+func Keep(s:[]u32) -> []u32 { return s }
+func Word() -> string { return "a" }
+"#;
+        std::fs::write(&main, source).unwrap();
+        std::fs::write(&dependency, library).unwrap();
+        let uri = uri_from_path(&main).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_owned(), &mut output)
+            .unwrap();
+        let hover = |state: &mut ServerState, name: &str, occurrence: usize| {
+            let (offset, _) = source.match_indices(name).nth(occurrence).unwrap();
+            let before = &source[..offset];
+            let line = before.bytes().filter(|byte| *byte == b'\n').count() as u32;
+            let character = before.rsplit('\n').next().unwrap().len() as u32;
+            state.hover(&uri, line, character).unwrap()["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        for (name, label) in [
+            ("borrowed", "一時領域（関数終了時に解放）"),
+            ("retained", "GC heap"),
+            ("temporary", "一時領域（関数終了時に解放）"),
+            ("unknown", "ー"),
+        ] {
+            for occurrence in 0..=1 {
+                let value = hover(&mut state, name, occurrence);
+                assert!(value.contains("エスケープ解析: stack"), "{value}");
+                assert!(value.contains(&format!("参照先の領域: {label}")), "{value}");
+            }
+        }
+        std::fs::write(
+            &dependency,
+            library.replace("_ = s[0]; return []u32{}", "return s"),
+        )
+        .unwrap();
+        for name in ["borrowed", "namedSlice", "namedString"] {
+            let stale = hover(&mut state, name, 0);
+            assert!(stale.contains("参照先の領域: ー"), "{stale}");
+        }
+        state.validate_uri(&uri, &mut output).unwrap();
+        let refreshed = hover(&mut state, "borrowed", 0);
+        assert!(refreshed.contains("参照先の領域: GC heap"), "{refreshed}");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
