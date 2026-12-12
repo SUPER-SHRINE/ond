@@ -46,6 +46,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - `func(T1, T2) -> R`
 - `[N]T`
 - `[]T`
+- `map[K]V`
 - `struct`
 - `interface`
 
@@ -58,7 +59,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 演算は[custom優先・builtin継承の解決規則](./expressions.md#user-defined-operator)に従う
 - assignment、argument、returnは要求型との同一性を成立条件とする
   - defined typeとunderlying typeの値を渡す場合もこの条件で検査する
-- direct recursive type は compile error とし、pointerまたはsliceを介した recursive type は許可する
+- direct recursive type は compile error とし、pointer、slice、またはmapを介した recursive type は許可する
 - struct field の先頭が ASCII 大文字なら他 package から参照でき、それ以外は宣言 package 内だけから参照できる
 
 ### 型同一性
@@ -73,7 +74,8 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 推論長配列も長さ確定後は同じ規則を使う
 - 関数型はparameter型の列、戻り値型の列、[可変長parameter](./declarations.md#可変長parameter)の有無がすべて一致するときに同一となる
 - 無名のinterface型の同一性は[interfaceのmethod集合](#interface)のkeyと対応するsignatureで定まる
-- 要素型・field型・参照先型・parameter型・戻り値型の比較では、defined typeの区別を維持する
+- map型はkey型とvalue型がそれぞれ同一のときに同一となる
+- 構成型の比較ではdefined typeの区別を維持する
   - 比較する各構成型に宣言固有identityを適用する
 
 [字句章](./lexical.md#source形式)の整数リテラルの既定型は `i32`、浮動小数点リテラルの既定型は `f32` とする。\
@@ -166,7 +168,7 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 managed referenceが関わる明示変換は、両型のunderlying typeが同じ`*T`である場合に成立する。\
 raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)に従う。
 
-`nil`はmanaged reference型、関数型、interface型のzero valueを表す。\
+`nil`はmanaged reference型、関数型、interface型、map型のzero valueを表す。\
 代入、引数、return、比較などで対応する型文脈を必要とし、型文脈を得ない入力はcompile errorとなる。
 
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
@@ -192,6 +194,23 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 - `&s[i]`はその時点のbacking storage中の要素を指し、appendがslice値を別のstorageへ移った後も保持される
 - sliceを介したindexとsliceの範囲検査は静的に決まる不成立をcompile errorとし、実行時に決まる不成立を回復不能なtrapとする
 - builtin slice indexまたはslicingをsliceへのmanaged referenceに適用する場合は、`(*p)[i]`または`(*p)[lo:hi]`のように明示的に参照外しする。named slice型のcustom operatorにはoperator解決規則を適用する
+
+## Map
+<!-- ond-spec-id: type-system/maps -->
+
+`map[K]V`は型`K`のkeyと型`V`のvalueを対応づける。\
+mapの値copyは同じ対応関係を参照する。copyのいずれかを使った登録・更新・削除は、残りのcopyからも観測できる。\
+map型が持つ比較は、同じ型を文脈とする`nil` literalとの`==`、`!=`およびそれらの逆順である。`==`はmap値が`nil`の場合にtrueを返し、`!=`はその否定を返す。\
+mapの生成、読取り、更新、削除、要素数は[Map操作](./builtins.md#map操作)に従う。
+
+### Keyの型と照合
+<!-- ond-spec-id: type-system/map-key-matching -->
+
+key型`K`は、同じ型の任意の二値に適用できる組み込み等値演算`==`を持つ型とする。\
+この条件を満たす型は`bool`、整数型、浮動小数点型、固定小数点型、`string`、managed reference型、およびこれらをunderlying型とするdefined typeである。value型`V`には任意の成立する型を指定できる。
+
+keyを照合するときは`K`の組み込み`==`を使う。浮動小数点の`+0`と`-0`は同じkeyとして扱い、NaNは自分自身を含むどの値とも一致しない。\
+hashを使う実装は、組み込み`==`で等しい値に同じhashを割り当て、同じhashを持つ値を組み込み`==`で照合する。hash値と探索・格納方式は実装裁量とする。
 
 ## 配列とstruct
 <!-- ond-spec-id: type-system/arrays-and-structs -->

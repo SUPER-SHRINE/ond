@@ -178,6 +178,17 @@ impl BodyLowerer<'_> {
         span: Span,
     ) -> Option<hir::Expr> {
         let base = self.lower_expr(source, None)?;
+        if let Some((key, value)) = self.map_types(base.ty) {
+            let key = self.lower_value(index, Some(key))?;
+            return Some(hir::Expr {
+                kind: hir::ExprKind::MapLookup {
+                    map: Box::new(self.finish_value(base)?),
+                    key: Box::new(key),
+                },
+                ty: value,
+                span,
+            });
+        }
         if self.types.is_raw_pointer(base.ty) {
             let index = self.lower_value(index, Some(TypeId::U32))?;
             return self.builtin_index(base, index, span);

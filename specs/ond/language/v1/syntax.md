@@ -54,7 +54,8 @@ ArgumentList  = Argument { "," Argument } [ "," ] .
 Argument      = Expression | Spread .
 Spread        = Expression "..." .
 Conversion    = "as" Type .
-Operand       = Literal | FuncLit | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
+Operand       = Literal | FuncLit | LayoutExpr | MakeExpr | identifier | QualifiedIdent | "(" Expression ")" .
+MakeExpr      = "make" "(" Type { "," Expression } [ "," ] ")" .
 FuncLit       = "func" Signature Block .
 LayoutExpr    = ( "sizeof" | "alignof" ) "(" Type ")" .
 Literal       = BasicLit | CompositeLit .
@@ -120,7 +121,8 @@ SwitchClause  = ( "case" ExpressionList | "default" ) ":" { Statement ";" } .
 <!-- ond-spec-id: language/v1-types-grammar -->
 
 ```ebnf
-Type          = NamedType | PointerType | ArrayType | SliceType | StructType | InterfaceType | FuncType .
+Type          = NamedType | PointerType | ArrayType | SliceType | MapType | StructType | InterfaceType | FuncType .
+MapType       = "map" "[" Type "]" Type .
 SliceType     = "[" "]" Type .
 NamedType     = identifier | QualifiedIdent .
 PointerType   = [ "raw" ] "*" Type .

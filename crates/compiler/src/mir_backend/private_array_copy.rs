@@ -108,6 +108,8 @@ pub(super) fn private_places(
             I::AddressOf(_)
             | I::Call { .. }
             | I::InlineAssembly { .. }
+            | I::MapMake { .. }
+            | I::MapWrite { .. }
             | I::SliceMake { .. }
             | I::SliceAppend { .. } => false,
             _ => true,

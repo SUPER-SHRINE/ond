@@ -314,6 +314,10 @@ fn collect_indexed_type(ty: &ast::Type, styles: &mut HashMap<String, Option<Sema
         ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
             collect_indexed_type(element, styles)
         }
+        ast::Type::Map { key, value, .. } => {
+            collect_indexed_type(key, styles);
+            collect_indexed_type(value, styles);
+        }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
                 if !field.embedded {
@@ -530,6 +534,10 @@ fn collect_type(ty: &ast::Type, declarations: &mut HashMap<Span, SemanticStyle>)
         }
         ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
             collect_type(element, declarations)
+        }
+        ast::Type::Map { key, value, .. } => {
+            collect_type(key, declarations);
+            collect_type(value, declarations);
         }
         ast::Type::Struct { fields, .. } => {
             for field in fields {

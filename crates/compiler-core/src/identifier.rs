@@ -49,6 +49,7 @@ pub(crate) fn reserved_builtin(name: &str) -> bool {
                 | "cap"
                 | "make"
                 | "append"
+                | "delete"
                 | "trap"
                 | "sizeof"
                 | "alignof"

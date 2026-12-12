@@ -100,6 +100,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | 関数値 | 8 | 4 |
 | `string` | 12 | 4 |
 | slice `[]T` | 16 | 4 |
+| map `map[K]V` | 4 | 4 |
 | interface | 12 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
@@ -115,6 +116,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - backing blockのoffset 0にはcapacityをlittle-endian `u32`で置き、要素cellはoffset 4から`sizeof(T)` strideで並べる
   - `s[i]`の実効addressは`base + 4 + (start + i) * sizeof(T)`とする
   - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
+- map値は1個のlittle-endian `u32`で格納する。nilは`0`、非nilは当該mapのmanaged heap storageのpayload先頭addressとする
 - 関数値はcode addressとenvironment baseをこの順のlittle-endian `u32`で格納する。nil値は両wordを`0`とする。[関数値のABI](./abi.md#9-function-value)を適用する
 - `string`はbacking storageのbase address、start byte index、lengthをこの順のlittle-endian `u32`で格納する。zero valueは3 wordすべてを`0`とする。backing storageは先頭からbyte列を保持し、byte読み取りの実効addressは`base + start + i`とする
 - interface値はreceiverのmanaged storageのbase address、storage先頭からreceiverまでのbyte offset、[interface table](./abi.md#interface-dispatch)の絶対addressをこの順に`u32`で格納する
@@ -189,6 +191,7 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 | runtimeの固定小数点算術の範囲外 | INVALID_INSTRUCTION | FixedPointOverflow |
 | [stack確保時の容量不足/underflow](./abi.md#7-stack-overflow) | INVALID_INSTRUCTION | StackOverflow |
 | explicit trap | INVALID_INSTRUCTION | ExplicitTrap |
+| [nil mapへの代入とentry数の範囲超過](../../language/v1/builtins.md#map操作) | INVALID_INSTRUCTION | ExplicitTrap |
 | [nilの関数値の呼出し](../../language/v1/runtime-behavior.md#関数呼出し) | INVALID_INSTRUCTION | ExplicitTrap |
 | [nil interfaceのmethod呼出し](../../language/v1/types.md#interface) | INVALID_INSTRUCTION | ExplicitTrap |
 | raw load/storeのalignment違反 | UNALIGNED_ACCESS | MemoryRead/MemoryWrite |

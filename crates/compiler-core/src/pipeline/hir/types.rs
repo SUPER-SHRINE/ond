@@ -498,6 +498,36 @@ pub(super) fn resolve_type_in_scope(
             };
             Some(types.intern(kind, *span))
         }
+        ast::Type::Map { key, value, span } => {
+            let key = resolve_type_in_scope(
+                package_id,
+                key,
+                universe,
+                types,
+                true,
+                visiting,
+                diagnostics,
+                scope,
+            )?;
+            let value = resolve_type_in_scope(
+                package_id,
+                value,
+                universe,
+                types,
+                true,
+                visiting,
+                diagnostics,
+                scope,
+            )?;
+            if types.underlying_kind(key).is_some() && !types.is_map_key(key) {
+                diagnostics.push(Diagnostic::error(
+                    *span,
+                    "map key requires built-in value equality",
+                ));
+                return None;
+            }
+            Some(types.intern(TypeKind::Map { key, value }, *span))
+        }
         ast::Type::Slice(element, span) => {
             let element = resolve_type_in_scope(
                 package_id,

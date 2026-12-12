@@ -188,7 +188,7 @@ type Diamond struct { B; C }
             "main.ond",
             "package main\n\nfunc main() {\n    value := nil\n}\n",
         )]);
-        assert!(error.contains("`nil` requires an explicit pointer or function type context"));
+        assert!(error.contains("`nil` requires a managed reference, function, interface, or map type context"));
     }
 
     #[test]

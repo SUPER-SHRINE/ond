@@ -579,6 +579,10 @@ fn collect_type_declarations(ty: &ast::Type, records: &mut Vec<DeclarationRecord
         ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
             collect_type_declarations(element, records)
         }
+        ast::Type::Map { key, value, .. } => {
+            collect_type_declarations(key, records);
+            collect_type_declarations(value, records);
+        }
         ast::Type::Struct { fields, span } => {
             let scope = DeclarationScope::Fields(*span);
             for field in fields {
@@ -806,6 +810,10 @@ fn collect_type_identifier_spans(ty: &ast::Type, spans: &mut Vec<Span>) {
         ast::Type::Pointer(inner, _)
         | ast::Type::RawPointer(inner, _)
         | ast::Type::Slice(inner, _) => collect_type_identifier_spans(inner, spans),
+        ast::Type::Map { key, value, .. } => {
+            collect_type_identifier_spans(key, spans);
+            collect_type_identifier_spans(value, spans);
+        }
         ast::Type::Array { len, element, .. } => {
             if let Some(len) = len {
                 collect_expr_identifier_spans(len, spans);

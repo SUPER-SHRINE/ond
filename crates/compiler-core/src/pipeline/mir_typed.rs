@@ -518,6 +518,20 @@ impl FunctionBuilder<'_> {
                         }
                     }
                 }
+                hir::Stmt::MapWrite {
+                    map,
+                    key,
+                    value,
+                    span,
+                } => {
+                    let map = self.lower_expr(map)?;
+                    let key = self.lower_expr(key)?;
+                    let value = match value {
+                        Some(value) => Some(self.lower_expr(value)?),
+                        None => None,
+                    };
+                    self.emit_effect(mir::InstructionKind::MapWrite { map, key, value }, *span);
+                }
                 hir::Stmt::IndexAssign(statement) => {
                     let hir::IndexAssignStmt {
                         base,
@@ -752,6 +766,20 @@ impl FunctionBuilder<'_> {
             hir::ExprKind::Call(call) => {
                 return self.lower_call(call)?.into_iter().next();
             }
+            hir::ExprKind::MapMake(hint) => {
+                let hint = match hint {
+                    Some(hint) => Some(self.lower_expr(hint)?),
+                    None => None,
+                };
+                mir::InstructionKind::MapMake { hint }
+            }
+            hir::ExprKind::MapLookup { map, key } => mir::InstructionKind::MapLookup {
+                map: self.lower_expr(map)?,
+                key: self.lower_expr(key)?,
+            },
+            hir::ExprKind::MapLen(map) => mir::InstructionKind::MapLen {
+                map: self.lower_expr(map)?,
+            },
             hir::ExprKind::SliceMake { length, capacity } => {
                 let length = self.lower_expr(length)?;
                 let capacity = match capacity {
@@ -1029,6 +1057,31 @@ impl FunctionBuilder<'_> {
                 values.iter().map(|value| self.lower_expr(value)).collect()
             }
             hir::ValueList::Call(call) => self.lower_call(call),
+            hir::ValueList::MapLookup(expr) => {
+                let hir::ExprKind::MapLookup { map, key } = &expr.kind else {
+                    unreachable!("map lookup value list");
+                };
+                let map = self.lower_expr(map)?;
+                let key = self.lower_expr(key)?;
+                let results: Vec<_> = [expr.ty, mir::TypeId::BOOL]
+                    .into_iter()
+                    .map(|ty| {
+                        let id = mir::ValueId(self.values.len() as u32);
+                        self.values.push(mir::Value {
+                            id,
+                            ty,
+                            span: expr.span,
+                        });
+                        id
+                    })
+                    .collect();
+                self.emit(
+                    results.clone(),
+                    mir::InstructionKind::MapLookup { map, key },
+                    expr.span,
+                );
+                Some(results)
+            }
         }
     }
 

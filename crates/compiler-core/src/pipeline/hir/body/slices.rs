@@ -69,6 +69,10 @@ impl BodyLowerer<'_> {
         args: &[ast::Expr],
         span: Span,
     ) -> Option<hir::Expr> {
+        let ty = self.resolve_type(source)?;
+        if self.map_types(ty).is_some() {
+            return self.lower_map_make(ty, args, span);
+        }
         let [length, remaining @ ..] = args else {
             return self.fail(
                 span,
@@ -81,7 +85,6 @@ impl BodyLowerer<'_> {
                 "make expects a slice type, length, and optional capacity",
             );
         }
-        let ty = self.resolve_type(source)?;
         let element = self.slice_element(ty, span)?;
         let length = self.lower_value(length, Some(TypeId::U32))?;
         let capacity = match remaining {

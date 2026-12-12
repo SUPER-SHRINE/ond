@@ -158,6 +158,21 @@ pub enum InstructionKind {
         to: TypeId,
         behavior: CastBehavior,
     },
+    MapMake {
+        hint: Option<ValueId>,
+    },
+    MapLookup {
+        map: ValueId,
+        key: ValueId,
+    },
+    MapLen {
+        map: ValueId,
+    },
+    MapWrite {
+        map: ValueId,
+        key: ValueId,
+        value: Option<ValueId>,
+    },
     SliceMake {
         length: ValueId,
         capacity: ValueId,
@@ -275,7 +290,9 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::SliceMake { .. }
+            Self::MapMake { .. }
+            | Self::MapWrite { value: Some(_), .. }
+            | Self::SliceMake { .. }
             | Self::SliceAppend { .. }
             | Self::StringConvert { .. }
             | Self::StringConcat { .. } => Effects {
@@ -283,7 +300,12 @@ impl InstructionKind {
                 may_trap: true,
                 calls: true,
             },
-            Self::StringEqual { .. } => Effects {
+            Self::MapWrite { value: None, .. } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: false,
+                calls: false,
+            },
+            Self::MapLookup { .. } | Self::MapLen { .. } | Self::StringEqual { .. } => Effects {
                 memory: MemoryEffect::Read,
                 may_trap: false,
                 calls: false,

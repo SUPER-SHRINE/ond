@@ -247,8 +247,8 @@ pub(crate) struct BuiltinInfo {
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
         name: "len",
-        signature: "len(value: [N]T, []T, or string) -> u32",
-        description: "get the length of an array, slice, or string",
+        signature: "len(value: [N]T, []T, string, or map[K]V) -> u32",
+        description: "get the length of an array, slice, string, or map",
     },
     BuiltinInfo {
         name: "cap",
@@ -257,13 +257,18 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     },
     BuiltinInfo {
         name: "make",
-        signature: "make([]T, length[, capacity]) -> []T",
-        description: "allocate a zero-initialized slice",
+        signature: "make([]T, length[, capacity]) -> []T or make(map[K]V[, hint]) -> map[K]V",
+        description: "allocate a zero-initialized slice or an empty map",
     },
     BuiltinInfo {
         name: "append",
         signature: "append(slice, values) or append(slice, other...) -> []T",
         description: "extend a slice with elements or a spread slice",
+    },
+    BuiltinInfo {
+        name: "delete",
+        signature: "delete(map[K]V, key: K)",
+        description: "remove an entry from a map",
     },
     BuiltinInfo {
         name: "thisFile",
@@ -1185,6 +1190,11 @@ fn qualify_project_value_type(
             Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
             span,
         ),
+        ast::Type::Map { key, value, span } => ast::Type::Map {
+            key: Box::new(qualify_project_value_type(*key, alias, declaring_package)),
+            value: Box::new(qualify_project_value_type(*value, alias, declaring_package)),
+            span,
+        },
         ast::Type::Slice(element, span) => ast::Type::Slice(
             Box::new(qualify_project_value_type(
                 *element,
@@ -1379,11 +1389,22 @@ fn resolve_project_completion_expr_type_with<'a>(
             resolved.ty = match resolved.ty {
                 ast::Type::Array { element, .. }
                 | ast::Type::Slice(element, _)
-                | ast::Type::RawPointer(element, _) => *element,
+                | ast::Type::RawPointer(element, _)
+                | ast::Type::Map { value: element, .. } => *element,
                 ast::Type::Pointer(inner, _) => match *inner {
                     ast::Type::Array { element, .. } => *element,
                     _ => return None,
                 },
+                ast::Type::Named(_) => {
+                    for _ in 0..16 {
+                        resolved = project_completion_named_underlying(project, &resolved)?;
+                        if let ast::Type::Map { value, .. } = resolved.ty {
+                            resolved.ty = *value;
+                            return Some(resolved);
+                        }
+                    }
+                    return None;
+                }
                 _ => return None,
             };
             Some(resolved)
@@ -1960,6 +1981,31 @@ fn project_completion_method_result_for_receiver<'a>(
     }
 }
 
+fn project_completion_named_underlying<'a>(
+    project: &'a ast::Project,
+    resolved: &ProjectCompletionType<'a>,
+) -> Option<ProjectCompletionType<'a>> {
+    let ast::Type::Named(path) = &resolved.ty else {
+        return None;
+    };
+    let (name, package, external) = match path.segments.as_slice() {
+        [name] => (name, resolved.package, resolved.external),
+        [alias, name] => (
+            name,
+            completion_imported_package(project, resolved.file, &alias.name)?,
+            true,
+        ),
+        _ => return None,
+    };
+    let (ty, file) = completion_type_declaration(package, &name.name)?;
+    Some(ProjectCompletionType {
+        ty: ty.clone(),
+        package,
+        file,
+        external,
+    })
+}
+
 fn resolve_project_completion_struct_type<'a>(
     project: &'a ast::Project,
     resolved: ProjectCompletionType<'a>,
@@ -1982,38 +2028,12 @@ fn resolve_project_completion_struct_type<'a>(
         ast::Type::Struct { fields, .. } => {
             Some((fields, resolved.package, resolved.file, resolved.external))
         }
-        ast::Type::Named(path) => match path.segments.as_slice() {
-            [name] => {
-                let (ty, declaring_file) =
-                    completion_type_declaration(resolved.package, &name.name)?;
-                resolve_project_completion_struct_type(
-                    project,
-                    ProjectCompletionType {
-                        ty: ty.clone(),
-                        file: declaring_file,
-                        ..resolved
-                    },
-                    depth + 1,
-                    pointer_depth,
-                )
-            }
-            [alias, name] => {
-                let imported = completion_imported_package(project, resolved.file, &alias.name)?;
-                let (ty, declaring_file) = completion_type_declaration(imported, &name.name)?;
-                resolve_project_completion_struct_type(
-                    project,
-                    ProjectCompletionType {
-                        ty: ty.clone(),
-                        package: imported,
-                        file: declaring_file,
-                        external: true,
-                    },
-                    depth + 1,
-                    pointer_depth,
-                )
-            }
-            _ => None,
-        },
+        ast::Type::Named(_) => resolve_project_completion_struct_type(
+            project,
+            project_completion_named_underlying(project, &resolved)?,
+            depth + 1,
+            pointer_depth,
+        ),
         _ => None,
     }
 }
@@ -2454,6 +2474,11 @@ pub(crate) fn completion_type_name(ty: &ast::Type) -> String {
         ast::Type::Pointer(inner, _) => format!("*{}", completion_type_name(inner)),
         ast::Type::RawPointer(inner, _) => format!("raw *{}", completion_type_name(inner)),
         ast::Type::Slice(element, _) => format!("[]{}", completion_type_name(element)),
+        ast::Type::Map { key, value, .. } => format!(
+            "map[{}]{}",
+            completion_type_name(key),
+            completion_type_name(value)
+        ),
         ast::Type::Array { element, .. } => format!("[...]{}", completion_type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
         ast::Type::Interface { .. } => "interface".to_string(),
@@ -2767,6 +2792,34 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Field"]
         );
+    }
+
+    #[test]
+    fn map_index_completion_uses_the_value_fields() {
+        let marker = "__ond_completion_member";
+        for ty in ["map[u32]struct{Field:u32}", "Table"] {
+            let text = format!(
+                "package main\ntype Entries map[u32]struct{{Field:u32}}\ntype Table Entries\nfunc main(){{var m:{ty};_=m[0].{marker}}}\n"
+            );
+            let file = compiler::parse_source_file(compiler::source::FileId(0), &text).unwrap();
+            let (base, scope) = super::find_completion_selector(&file, marker).unwrap();
+            let package = compiler::ir::ast::Package {
+                logical_path: ".".into(),
+                files: vec![file.clone()],
+            };
+            let project = compiler::ir::ast::Project {
+                packages: vec![package],
+            };
+            let fields = super::resolve_project_completion_struct_fields(
+                &project,
+                &project.packages[0],
+                &file,
+                scope,
+                &base,
+            )
+            .unwrap();
+            assert_eq!(fields[0].name.name, "Field");
+        }
     }
 
     #[test]

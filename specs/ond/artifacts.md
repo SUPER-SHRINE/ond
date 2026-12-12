@@ -40,7 +40,7 @@ variant名は大文字・小文字を含め以下の綴りと完全一致し、�
 | SymbolKind | `"Function"`, `"Object"`, `"Section"`, `"Runtime"` |
 | RelocationKind | `"Abs32"`, `"Call16"`, `"Jump16"`, `"CallSlot"`, `"JumpSlot"` |
 | Kind unit | `"Bool"`, `"U8"`, `"I8"`, `"U16"`, `"I16"`, `"U32"`, `"I32"`, `"U64"`, `"I64"`, `"F32"`, `"F64"`, `"Q16"`, `"Q32"` |
-| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Interface":InterfaceMethod[]}`, `{"Defined":TypeRef}` |
+| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Map":{"key":TypeRef,"value":TypeRef}}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Interface":InterfaceMethod[]}`, `{"Defined":TypeRef}` |
 | Export | `{"Type":TypeRef}`, `{"Constant":Value}`, `{"Global":TypeRef}`, `{"Function":Signature}` |
 | ValueKind unit | `"Zero"`, `"Nil"` |
 | ValueKind payload | `{"Integer":u64}`, `{"Float32":u32}`, `{"Float64":u64}`, `{"Fixed16":u32}`, `{"Fixed32":u64}`, `{"Bool":bool}`, `{"Composite":[[u32,Value],...]}` |
@@ -67,7 +67,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | Interface | `package: string`, `types: Type[]`, `exports: map<string,Export>` | 論理package path、型配列、ASCII大文字で始まる公開名からExportへのmap |
 | Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、宣言されたconcrete method |
 | Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32`, `String` | primitive型 |
-| Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)` | 参照先型、raw address参照先型、配列長と要素型、slice要素型 |
+| Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)`, `Map {key: TypeRef, value: TypeRef}` | 参照先型、raw address参照先型、配列長と要素型、slice要素型、mapのkey型とvalue型 |
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]`, `variadic: bool` | receiverを除くparameter型列、戻り値型列、[可変長parameter](./language/v1/declarations.md#可変長parameter)の有無 |
 | Field | `name: string`, `ty: TypeRef`, `private_owner: string or null`, `embedded: bool` | field名と型、非公開fieldの所有package path、埋め込みfieldかどうか |
@@ -78,9 +78,10 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `String(u8[])`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、文字列のbyte列、疎なindex/field値列 |
 
 TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
+`Map`の`key`が参照する型は[Keyの型と照合](./language/v1/types.md#keyの型と照合)の型条件を満たす。\
 `Signature.variadic`が`true`なら`parameters`は1個以上とし、末尾のTypeRefは`Slice` kindを直接参照する。\
 公開宣言から到達する型を再帰的に保存し、公開戻り値などから到達する非公開のnamed typeもtypesへ含める。\
-pointerによる循環型参照も成立する。\
+[型の再帰規則](./language/v1/types.md#型)を満たす循環型参照も成立する。\
 `Interface`のmethod要件は1件以上で、method名順、同名なら`private_owner`順に並べ、keyは一意とする。\
 method名は空文字や`_`以外とし、type参照にはこの成果物の有効なTypeRefを使う。\
 成果物のmethod keyは`(name, private_owner)`とする。\
@@ -233,7 +234,8 @@ patchの成立条件、symbol解決とbranch slot形式は[linking](./linking.md
 通常のfunction/globalのlink名は`namespace.source_name`とし、namespaceは論理package path、実行projectのroot packageに限り`main`とする。\
 実行rootの論理package名とsymbol namespaceは別の識別であり、sourceの公開範囲は[名前規則](./language/v1/names-and-scopes.md)を適用する。\
 Type/Constantの公開binding自体に独立したlink storageを要求しない。\
-concrete methodとinitializerのlink名はConcreteMethod.symbol、PackageArtifact.initializerの明示fieldを正とする。
+concrete methodとinitializerのlink名はConcreteMethod.symbol、PackageArtifact.initializerの明示fieldを正とする。\
+operatorのlink名で型を識別する際は[型同一性](./language/v1/types.md#型同一性)の区別を保つ。構造的なmap型の場合はmapの型構成子、key型、value型の順に区別する。
 
 通常entry `main.main`とstartupが呼ぶinitializerは、対応ObjectのExported Functionとして参照可能であることを要求する。\
 CLIが生成するstartupのentryは`__ond.entry`、heap境界は`__ond_heap_base`、stack下端は`__ond_stack_bottom`を使う。\

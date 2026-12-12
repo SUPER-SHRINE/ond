@@ -19,6 +19,7 @@ mod generation;
 mod globals;
 mod inline_asm;
 mod integer_literal;
+mod maps;
 mod memory;
 mod method_values;
 mod slices;

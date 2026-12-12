@@ -47,6 +47,7 @@ pub enum Kind {
     Interface(Vec<InterfaceMethod>),
     Defined(TypeRef),
     RawPointer(TypeRef),
+    Map { key: TypeRef, value: TypeRef },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -181,6 +182,30 @@ impl Interface {
             match &ty.kind {
                 Kind::Pointer(id) | Kind::RawPointer(id) | Kind::Defined(id) => check(*id)?,
                 Kind::Array { element, .. } | Kind::Slice(element) => check(*element)?,
+                Kind::Map { key, value } => {
+                    check(*key)?;
+                    check(*value)?;
+                    if !matches!(
+                        self.value_kind(*key)?,
+                        Kind::Bool
+                            | Kind::U8
+                            | Kind::I8
+                            | Kind::U16
+                            | Kind::I16
+                            | Kind::U32
+                            | Kind::I32
+                            | Kind::U64
+                            | Kind::I64
+                            | Kind::F32
+                            | Kind::F64
+                            | Kind::Q16
+                            | Kind::Q32
+                            | Kind::String
+                            | Kind::Pointer(_)
+                    ) {
+                        return Err("map key requires built-in value equality".into());
+                    }
+                }
                 Kind::Function(s) => signature(s)?,
                 Kind::Struct(fields) => {
                     for field in fields {
@@ -343,6 +368,9 @@ impl Interface {
             (Kind::Pointer(a), Kind::Pointer(b))
             | (Kind::RawPointer(a), Kind::RawPointer(b))
             | (Kind::Slice(a), Kind::Slice(b)) => same(*a, *b),
+            (Kind::Map { key: ak, value: av }, Kind::Map { key: bk, value: bv }) => {
+                same(*ak, *bk) && same(*av, *bv)
+            }
             (
                 Kind::Array {
                     length: a,
@@ -392,7 +420,10 @@ impl Interface {
             | (ValueKind::Fixed32(_), Kind::Q32)
             | (ValueKind::String(_), Kind::String)
             | (ValueKind::Bool(_), Kind::Bool)
-            | (ValueKind::Nil, Kind::Pointer(_) | Kind::Function(_) | Kind::Interface(_)) => true,
+            | (
+                ValueKind::Nil,
+                Kind::Pointer(_) | Kind::Function(_) | Kind::Interface(_) | Kind::Map { .. },
+            ) => true,
             (ValueKind::Composite(elements), Kind::Array { .. } | Kind::Struct(_)) => {
                 let mut seen = std::collections::BTreeSet::new();
                 for (index, child) in elements {

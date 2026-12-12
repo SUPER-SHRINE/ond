@@ -152,7 +152,7 @@ fn invalid_blank_uses_and_short_declarations_are_rejected() {
         ),
         (
             "_ = nil",
-            "requires an explicit pointer or function type context",
+            "requires a managed reference, function, interface, or map type context",
             "nil",
         ),
         ("_, _ = 1", "assignment value count mismatch", "_, _ = 1"),
@@ -205,6 +205,64 @@ fn invalid_blank_uses_and_short_declarations_are_rejected() {
         None,
         "blank identifier `_` cannot be used as a value",
         "_",
+    );
+}
+
+#[test]
+fn map_type_in_casts_preserves_postfix_indexing_of_named_map() {
+    assert_eq!(
+        result(
+            r#"
+package main
+type map [2]u32
+func result() -> (u32, u32) {
+    var data = map{41, 42}
+    var index:u32 = 1
+    var factor:u32 = 2
+    return data as map[0], (data as map)[index] * factor
+}
+func main() { _ = result }
+"#
+        ),
+        [41, 84],
+    );
+}
+
+#[test]
+fn map_type_with_pointer_value_takes_precedence_in_cast() {
+    compile(
+        r#"
+package main
+type Key u32
+type Value struct { Count:u32 }
+type Table map[Key]*Value
+func main() {
+    var m:Table
+    _ = m as map[Key]*Value
+}
+"#,
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn map_type_formats_in_declarations_and_casts() {
+    let file = crate::source::FileId(0);
+    let source = "package main\ntype Table map [u32] map [string] u32\ntype map [1]u32\nfunc f(table:Table,m:map,i:u32) { _ = table as map [u32] map [string] u32; _ = m as map[i]*2 }\n";
+    let formatted = crate::ond::format_source(file, source).unwrap();
+    assert!(
+        formatted.contains("type Table map[u32]map[string]u32"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains("table as map[u32]map[string]u32"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("m as map[i] * 2"), "{formatted}");
+    assert_eq!(
+        crate::ond::format_source(file, &formatted).unwrap(),
+        formatted
     );
 }
 

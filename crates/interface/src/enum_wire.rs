@@ -15,6 +15,7 @@ impl<'de> Deserialize<'de> for Kind {
             Interface(Vec<InterfaceMethod>),
             Defined(TypeRef),
             RawPointer(TypeRef),
+            Map { key: TypeRef, value: TypeRef },
         }
         #[derive(Deserialize)]
         #[serde(untagged)]
@@ -43,6 +44,7 @@ impl<'de> Deserialize<'de> for Kind {
             Wire::Payload(payload) => match payload {
                 Payload::Pointer(value) => Kind::Pointer(value),
                 Payload::RawPointer(value) => Kind::RawPointer(value),
+                Payload::Map { key, value } => Kind::Map { key, value },
                 Payload::Slice(element) => Kind::Slice(element),
                 Payload::Array { length, element } => Kind::Array { length, element },
                 Payload::Function(value) => Kind::Function(value),

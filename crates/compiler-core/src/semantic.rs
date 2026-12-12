@@ -264,6 +264,14 @@ impl TypeTable {
         }
     }
 
+    pub fn is_map_key(&self, ty: TypeId) -> bool {
+        self.is_numeric(ty)
+            || matches!(
+                self.underlying_kind(ty),
+                Some(TypeKind::Bool | TypeKind::String | TypeKind::Pointer(_))
+            )
+    }
+
     pub fn is_numeric(&self, id: TypeId) -> bool {
         self.is_integer(id) || self.is_float(id) || self.fixed_fraction(id).is_some()
     }
@@ -315,6 +323,7 @@ impl TypeTable {
                     | TypeKind::Function(_),
                 ) => Ok((8, 4)),
                 Some(TypeKind::Slice(_)) => Ok((16, 4)),
+                Some(TypeKind::Map { .. }) => Ok((4, 4)),
                 Some(TypeKind::String) => Ok((12, 4)),
                 Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
@@ -392,6 +401,7 @@ pub enum TypeKind {
     Defined { underlying: TypeId },
     RawPointer(TypeId),
     Slice(TypeId),
+    Map { key: TypeId, value: TypeId },
     String,
 }
 
@@ -522,6 +532,12 @@ impl fmt::Display for TypeDisplay<'_> {
                     .join(", ");
                 write!(f, "func({parameters}) -> ({returns})")
             }
+            TypeKind::Map { key, value } => write!(
+                f,
+                "map[{}]{}",
+                self.table.display(*key),
+                self.table.display(*value)
+            ),
             TypeKind::Slice(element) => write!(f, "[]{}", self.table.display(*element)),
             TypeKind::Interface(_) => f.write_str("interface"),
             TypeKind::Array { length, element } => {

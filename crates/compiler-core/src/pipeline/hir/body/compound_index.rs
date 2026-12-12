@@ -73,6 +73,9 @@ impl BodyLowerer<'_> {
             return self.fail(source_base.span(), "cannot assign to a constant");
         }
         let original_base = self.lower_expr(source_base, None)?;
+        if self.map_types(original_base.ty).is_some() {
+            return self.fail(span, "map index requires plain assignment");
+        }
         let slice = matches!(
             self.types.underlying_kind(original_base.ty),
             Some(TypeKind::Slice(_))

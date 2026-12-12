@@ -55,7 +55,7 @@ call/returnを生成する命令列は本章のABIを満たす。
 
 | Class | Values | ABI words |
 | --- | --- | ---: |
-| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T` | 1 |
+| Direct-1 | 32 bit以下の整数、`f32`、`q16`、`bool`、`raw *T`、map `map[K]V` | 1 |
 | Direct-2 | `u64`、`i64`、`f64`、`q32` | 2 |
 | Direct-2 | managed reference `*T` | 2 |
 | Direct-2 | 関数値 | 2 |
@@ -68,6 +68,7 @@ Direct-1 のうち integer、`bool`、pointer は値を下位 bit に置き、�
 浮動小数点型と固定小数点型はそれぞれの格納bitsをそのまま渡す。\
 64-bit数値は低位32 bit、高位32 bitの順にword列へ置く。\
 managed referenceは[参照の格納順](./machine.md#5-data-layout)に従い、base address、offsetの順にword列へ置く。\
+mapは[Data Layout](./machine.md#5-data-layout)に従う1 wordのhandleを渡す。\
 関数値は[Data Layout](./machine.md#5-data-layout)に従うcode address、environment baseの順に2 wordを置く。\
 `string`は同節が定めるbacking base、start byte index、lengthの順に3 wordを置く。\
 interfaceは[Data Layout](./machine.md#5-data-layout)に従うbase、offset、table addressの順に3 wordを置く。\

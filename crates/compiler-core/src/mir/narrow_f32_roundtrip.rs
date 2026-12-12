@@ -148,6 +148,23 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(lhs);
             visit(rhs);
         }
+        InstructionKind::MapMake { hint } => {
+            if let Some(hint) = hint {
+                visit(hint);
+            }
+        }
+        InstructionKind::MapLen { map } => visit(map),
+        InstructionKind::MapLookup { map, key } => {
+            visit(map);
+            visit(key);
+        }
+        InstructionKind::MapWrite { map, key, value } => {
+            visit(map);
+            visit(key);
+            if let Some(value) = value {
+                visit(value);
+            }
+        }
         InstructionKind::SliceMake { length, capacity } => {
             visit(length);
             visit(capacity);

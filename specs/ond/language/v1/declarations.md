@@ -36,7 +36,7 @@ const Width: u32 = 320
   - 型付き aggregate 内の `nil` は field・要素型を型文脈として使用できる
 - 定数の field・index 参照も compile-time に評価できる
   - 定数値をoperandとする演算・変換・field/index参照、型layout query、および定数配列または定数文字列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
-  - 通常call、allocation、外部memory read、非`nil`のpointer、functionおよびinterface値を含むconst initializerはcompile errorとなる
+  - 通常call、allocation、外部memory read、非`nil`のpointer、function、interfaceおよびmap値を含むconst initializerはcompile errorとなる
 - 定数の文字列operand 2個による組み込み`+`は、[連結規則](./types.md#文字列型)で得た`string`値を定数として生成する。package-level `var`の初期化にも使用できる
 - `:=` は関数内でのみ使える `var` 宣言の短縮形とする
 - `:=` の左辺には未宣言の名前が少なくとも 1 個必要である

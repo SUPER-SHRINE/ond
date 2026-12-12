@@ -48,6 +48,7 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 - `break`と`continue`は現在の関数内の`for`に囲まれる位置で成立する
 - multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
+- map indexの読取り、2結果形式、代入の静的条件は[Map操作](./builtins.md#map操作)に従う
 - assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するbuiltin index・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
 - 代入の評価順、書込み時のbounds check、および各段階のfault動作は[実行時動作](./runtime-behavior.md#代入評価)に従う。
 - custom setterのreceiver、index、valueの型は選択済み`[]=`宣言へ完全一致することを成立条件とする
@@ -80,6 +81,7 @@ RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従�
 ## 型
 <!-- ond-spec-id: language/v1-types-conditions -->
 
+- `map`は`map[K]V`の型構文でmap型を導入するcontextual keywordとし、他の位置では通常のidentifierとする。変換`as`で型に続く角括弧がindexにもなり得る場合、成立する`MapType`を先に構文解析する
 - `raw`は`raw *T`の型構文でraw pointer型を導入するcontextual keywordとし、他の位置では通常のidentifierとする
 - raw pointerを含む明示変換、参照外し、builtin index load/storeは`unsafe` block内に限る。raw pointer値の宣言、copy、引数渡し、返却、保存はblock外でも許可する。raw pointerの比較演算は定義しない
 - builtin slice indexとslicing境界は型`u32`を要求する
@@ -120,6 +122,7 @@ v1 は次の式を持つ。
 - [文字列](./types.md#文字列型)の `+`, `==`, `!=`、index、slicing
 - 関数型の式と`nil`に対する[比較](./types.md#関数型)
 - interface型の式と`nil`に対する[比較](./types.md#interface)
+- mapのindexと[比較](./types.md#map)
 - 同じ浮動小数点型または同じ固定小数点型に対する `==`, `!=`, `<`, `<=`, `>`, `>=`
 - integer に対する `<`, `<=`, `>`, `>=`
 - `bool` に対する `!`, `&&`, `||`
