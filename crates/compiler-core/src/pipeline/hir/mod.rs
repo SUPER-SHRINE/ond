@@ -420,6 +420,15 @@ fn lower_context_with_generation(
                             ));
                             continue;
                         }
+                        if !decl.signature.result_names.is_empty()
+                            && block_can_complete_normally(&decl.body)
+                        {
+                            diagnostics.push(Diagnostic::error(
+                                decl.body.span,
+                                "missing return in operator",
+                            ));
+                            continue;
+                        }
                         let parameter_types = signature
                             .parameters
                             .iter()
@@ -428,6 +437,7 @@ fn lower_context_with_generation(
                         let Some((body, function_statics)) = lower_typed_body(
                             source_package.id,
                             &signature,
+                            &decl.signature.result_names,
                             &decl.body,
                             true,
                             &type_universe,
@@ -546,6 +556,7 @@ fn lower_context_with_generation(
                             let Some((body, function_statics)) = lower_typed_body(
                                 source_package.id,
                                 &signature,
+                                &decl.signature.result_names,
                                 &decl.body,
                                 true,
                                 &type_universe,
@@ -611,6 +622,7 @@ fn lower_context_with_generation(
                             let Some((body, function_statics)) = lower_typed_body(
                                 source_package.id,
                                 &signature,
+                                &decl.signature.result_names,
                                 &decl.body,
                                 false,
                                 &type_universe,

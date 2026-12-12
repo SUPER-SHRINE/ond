@@ -161,6 +161,7 @@ fn adapter(
         body: hir::Body::Typed(hir::TypedBody {
             locals,
             epilogue: None,
+            named_results: Default::default(),
             block: hir::Block {
                 statements: vec![statement],
                 span,

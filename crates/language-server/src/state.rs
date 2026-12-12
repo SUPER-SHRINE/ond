@@ -4667,6 +4667,230 @@ var Global: P
     }
 
     #[test]
+    fn named_result_hover_and_definition_use_its_signature_binding() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-test.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main\nfunc run() -> (value: u32) {\n    return value\n}\n";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        let hover = state.hover(&uri, 2, 12).unwrap();
+        assert!(
+            hover["contents"]["value"].as_str().unwrap().contains("u32"),
+            "{hover}"
+        );
+        let definition = state.definition(&uri, 2, 12).unwrap();
+        assert_eq!(
+            definition[0]["targetSelectionRange"],
+            serde_json::json!({"start":{"line":1,"character":15},"end":{"line":1,"character":20}})
+        );
+    }
+
+    #[test]
+    fn named_result_in_literal_has_independent_hover_definition_and_rename() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-literal.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> (value: u32) {
+    var nested = func() -> (value: bool) {
+        return value
+    }
+    _ = nested()
+    return value
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        for (use_line, decl_line, expected_type, new_name) in
+            [(3, 2, "bool", "inner"), (6, 1, "u32", "outer")]
+        {
+            let character = text
+                .lines()
+                .nth(use_line as usize)
+                .unwrap()
+                .find("value")
+                .unwrap() as u32;
+            let hover = state.hover(&uri, use_line, character).unwrap();
+            assert!(
+                hover["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains(expected_type),
+                "{hover}"
+            );
+            let definition = state.definition(&uri, use_line, character).unwrap();
+            assert_eq!(
+                definition[0]["targetSelectionRange"]["start"]["line"],
+                decl_line
+            );
+            let edit = state.rename(&uri, use_line, character, new_name).unwrap();
+            let lines = edit["changes"][&uri]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|change| change["range"]["start"]["line"].as_u64().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(lines, [decl_line, u64::from(use_line)]);
+        }
+    }
+
+    #[test]
+    fn named_result_capture_preserves_selector_definition_in_literal() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-capture.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+type Record struct { item: u32 }
+func run() -> (records: [1]Record) {
+    var nested = func() -> u32 { return records[0].item }
+    _ = nested()
+    return records
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        let character = text.lines().nth(3).unwrap().find("item").unwrap() as u32;
+        let definition = state.definition(&uri, 3, character).unwrap();
+        assert_eq!(definition[0]["targetSelectionRange"]["start"]["line"], 1);
+    }
+
+    #[test]
+    fn named_result_rename_rejects_changed_capture_in_both_directions() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-rename-capture.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> u32 {
+    var outer = 7 as u32
+    var nested = func() -> (result: u32) {
+        result = outer
+        return result
+    }
+    return nested()
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        for (line, old, new) in [(2, "outer", "result"), (3, "result", "outer")] {
+            let character = text.lines().nth(line as usize).unwrap().find(old).unwrap() as u32;
+            let error = state.rename(&uri, line, character, new).unwrap_err();
+            assert!(error.contains("would change a binding captured"), "{error}");
+        }
+        state.rename(&uri, 2, 8, "number").unwrap();
+        state.rename(&uri, 3, 28, "answer").unwrap();
+    }
+
+    #[test]
+    fn named_result_rename_checks_inner_bindings_at_each_edited_use() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-rename-visible.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> (result: u32) {
+    var nested = func(local: u32) -> u32 {
+        _ = local
+        { var candidate: u32; _ = candidate }
+        return result
+    }
+    result = nested(7)
+    return result
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        let error = state.rename(&uri, 1, 15, "local").unwrap_err();
+        assert!(error.contains("would change a binding captured"), "{error}");
+        state.rename(&uri, 1, 15, "candidate").unwrap();
+    }
+
+    #[test]
+    fn named_result_rename_rejects_nested_blocks_but_allows_other_callables() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-conflict.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> (n: u32) {
+    { var x: u32; _ = x }
+    var other = func() -> (valid: u32) {
+        { var y: u32; _ = y }
+        return valid
+    }
+    _ = other()
+    return n
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        for (line, old, new) in [
+            (1, "n:", "x"),
+            (2, "x:", "n"),
+            (3, "valid:", "y"),
+            (4, "y:", "valid"),
+        ] {
+            let character = text.lines().nth(line as usize).unwrap().find(old).unwrap() as u32;
+            let error = state.rename(&uri, line, character, new).unwrap_err();
+            assert!(error.contains("would conflict"), "{error}");
+        }
+        state.rename(&uri, 1, 15, "y").unwrap();
+        state.rename(&uri, 3, 27, "x").unwrap();
+    }
+
+    #[test]
     fn definition_uses_the_open_single_file_buffer() {
         let path = normalize_path(
             std::env::current_dir()

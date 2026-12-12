@@ -92,6 +92,13 @@ impl BodyLowerer<'_> {
             }
             child.declare_local(&parameter.name, "parameter", parameter.span);
         }
+        if child
+            .declare_results(&signature.result_names, &returns)
+            .is_none()
+        {
+            self.failure = child.failure.take();
+            return None;
+        }
         let mut block = child.lower_block(source, &returns)?;
         if let Some(diagnostic) = child.failure.take() {
             child.recovered_diagnostics.push(diagnostic);

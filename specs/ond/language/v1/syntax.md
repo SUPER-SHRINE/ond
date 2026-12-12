@@ -21,7 +21,8 @@ Receiver      = "(" identifier ":" ReceiverType ")" .
 ReceiverType  = [ "*" ] NamedType .
 Signature     = "(" [ ParameterList ] ")" [ Result ] .
 FixedSignature= "(" [ FixedParameterList [ "," ] ] ")" [ Result ] .
-Result        = "->" Type | "->" "(" TypeList [ "," ] ")" .
+Result        = "->" Type | "->" "(" ResultSlot { "," ResultSlot } [ "," ] ")" .
+ResultSlot    = [ identifier ":" ] Type .
 ParameterList = ( FixedParameterList [ "," VariadicParameterDecl ] | VariadicParameterDecl ) [ "," ] .
 FixedParameterList = ParameterDecl { "," ParameterDecl } .
 ParameterDecl = identifier ":" Type .
@@ -134,7 +135,6 @@ FuncTypeParameterList = ( FixedFuncTypeParameterList [ "," VariadicFuncTypeParam
 FixedFuncTypeParameterList = FuncTypeParameter { "," FuncTypeParameter } .
 FuncTypeParameter = [ identifier ":" ] Type .
 VariadicFuncTypeParameter = [ identifier ":" ] "..." Type .
-TypeList      = Type { "," Type } .
 ```
 
 

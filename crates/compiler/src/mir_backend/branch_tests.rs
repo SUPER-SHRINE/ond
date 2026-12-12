@@ -140,6 +140,13 @@ func hold()->*Node {
     defer func() { churn(); Trace=p.n }()
     return item(23)
 }
+func holdNamed()->(result:*Node) {
+    var p=item(19)
+    var resultRef=&result
+    defer func() { churn(); Trace=p.n; (*resultRef).n += 1 }()
+    result=item(22)
+    return result
+}
 func main(){
     prepare()
     churn()
@@ -147,7 +154,9 @@ func main(){
     Global=nil
     if calc(25) != 42 { return }
     var p=hold()
-    unsafe { *(4294934608 as raw *u32) = Trace+p.n }
+    if Trace+p.n != 42 { return }
+    var q=holdNamed()
+    unsafe { *(4294934608 as raw *u32) = Trace+q.n }
 }
 "#,
     );
