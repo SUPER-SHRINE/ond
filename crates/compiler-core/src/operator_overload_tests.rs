@@ -372,3 +372,78 @@ fn index_and_len_operator_declarations_are_rejected() {
         test_support::reject(&source, None, "expected overloadable operator", cause);
     }
 }
+
+#[test]
+fn result_context_alone_cannot_introduce_an_operator_receiver() {
+    let compilation = test_support::compile(
+        r#"package main
+type N u32
+operator (self:N) +(_:N)->N{return 99 as N}
+func builtin()->N{return 1+2}
+func custom(n:N)->N{return 1+n}
+func observe()->(N,N){return builtin(),custom(2 as N)}
+func main(){_=observe}
+"#,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
+        [3, 99]
+    );
+}
+
+#[test]
+fn nil_selects_a_pointer_overload_with_a_slice_overload_present() {
+    let compilation = test_support::compile(
+        r#"package main
+type N struct{}
+operator (self:N) +(_:*u8)->u32{return 10}
+operator (self:N) +(_:[]u8)->u32{return 20}
+func observe()->u32{return N{}+nil}
+func main(){_=observe}
+"#,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
+        [10]
+    );
+}
+
+#[test]
+fn right_operand_context_in_compound_and_update_statements_can_be_ambiguous() {
+    for statement in ["n += (1+2)", "n++"] {
+        let source = format!(
+            r#"package main
+type N u32
+type B u32
+operator (self:N) +(_:u32)->N{{return 10 as N}}
+operator (self:*N) +(_:B)->bool{{return true}}
+func main(){{n:=2 as N;{statement}}}
+"#
+        );
+        let error = test_support::compile(&source, None).unwrap_err();
+        assert!(
+            error.to_string().contains("ambiguous binary operator"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn compound_overload_result_type_is_checked_after_exact_rhs_selection() {
+    test_support::reject(
+        r#"package main
+type N u32
+type B u32
+operator (self:N) +(_:N)->N{return 10 as N}
+operator (self:N) +(_:B)->bool{return true}
+func main(){n:=2 as N;b:=1 as B;n+=b}
+"#,
+        None,
+        "type mismatch",
+        "n+=b",
+    );
+}

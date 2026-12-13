@@ -66,16 +66,22 @@ impl BodyLowerer<'_> {
             target.ty
         };
         let name = binary_operator_name(op);
-        let custom_rhs = name
-            .and_then(|name| {
-                self.unique_operator_parameter_types(
-                    name,
-                    target,
-                    &[Some(target.ty), None],
-                    assignment.span,
-                )
-            })
-            .map(|parameters| parameters[1]);
+        let literal = assignment
+            .values
+            .first()
+            .filter(|value| contextual_literal(value));
+        let custom_rhs = if let Some(name) = name
+            && (assignment.implicit_one || literal.is_some())
+        {
+            self.contextual_operator_rhs(
+                name,
+                target,
+                literal,
+                literal.map_or(assignment.span, ast::Expr::span),
+            )?
+        } else {
+            None
+        };
         let values = if assignment.implicit_one {
             hir::ValueList::Expressions(vec![self.implicit_one(
                 target.ty,
@@ -83,11 +89,7 @@ impl BodyLowerer<'_> {
                 assignment.span,
             )?])
         } else {
-            let expected = assignment
-                .values
-                .first()
-                .filter(|value| contextual_literal(value))
-                .map(|_| custom_rhs.unwrap_or(builtin_rhs));
+            let expected = literal.map(|_| custom_rhs.unwrap_or(builtin_rhs));
             self.lower_values(
                 &assignment.values,
                 &[expected],

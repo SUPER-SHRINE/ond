@@ -3,14 +3,23 @@ use crate::diagnostic::{Diagnostic, Diagnostics};
 use crate::ir::{ast, hir};
 use crate::project::{LoadedProject, PackageId};
 use crate::source::{FileId, Span};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-pub(super) fn duplicate_declarations(project: &ast::Project) -> Diagnostics {
+pub(super) fn duplicate_declarations(
+    project: &ast::Project,
+    universe: &[super::types::TypePackage],
+    types: &mut crate::semantic::TypeTable,
+) -> (Diagnostics, HashSet<Span>) {
     let mut diagnostics = Diagnostics::new();
+    let mut duplicate_operators = HashSet::new();
     for package in &project.packages {
         let mut names = BTreeMap::new();
         let mut methods = BTreeSet::new();
         let mut operators = BTreeSet::new();
+        let source = universe
+            .iter()
+            .find(|source| source.logical_path == package.logical_path)
+            .expect("source package");
         for declaration in package.files.iter().flat_map(|file| &file.decls) {
             let identifiers: Vec<&ast::Ident> = match declaration {
                 ast::TopLevelDecl::Const(decl) => {
@@ -38,15 +47,25 @@ pub(super) fn duplicate_declarations(project: &ast::Project) -> Diagnostics {
                 ast::TopLevelDecl::Operator(decl) => {
                     if let Some(receiver) = decl.signature.params.first()
                         && let Some((receiver, _)) = super::types::method_receiver_name(receiver)
-                        && !operators.insert((
-                            receiver.to_string(),
-                            decl.name,
-                            decl.signature.params.len(),
+                        && source.declarations.contains_key(receiver)
+                        && super::operators::valid_arity(decl.name, decl.signature.params.len())
+                        && let Some(signature) = types.without_struct_layout_sites(|types| {
+                            super::types::resolve_signature(
+                                source.id,
+                                &decl.signature,
+                                universe,
+                                types,
+                                &mut Diagnostics::new(),
+                            )
+                        })
+                        && !operators.insert(super::operators::declaration_key(
+                            receiver, decl.name, &signature,
                         ))
                     {
+                        duplicate_operators.insert(decl.span);
                         diagnostics.push(Diagnostic::error(
                             decl.span,
-                            "duplicate operator declaration for the same receiver and arity",
+                            super::operators::DUPLICATE_DECLARATION,
                         ));
                     }
                     Vec::new()
@@ -57,7 +76,7 @@ pub(super) fn duplicate_declarations(project: &ast::Project) -> Diagnostics {
             }
         }
     }
-    diagnostics
+    (diagnostics, duplicate_operators)
 }
 
 pub(super) fn collect_symbols(

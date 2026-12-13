@@ -333,25 +333,29 @@ fn imported_methods_close_types_and_adjusted_receiver_types() {
 fn constant_owners_and_methods_use_declaration_identity() {
     let generations = generations(
         "generation-declaration-owners",
-        "package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b.Get();_=b+1}\n",
+        "package main\nimport \"main/lib\"\nfunc main(){var b:lib.Box;_=b.Get();_=b+(1 as u8);_=b+(1 as lib.Rhs)}\n",
         Some(
-            "package lib\ntype Box struct{Value:u8}\nfunc (b:Box) Get()->u8{_=7;return b.Value}\noperator (b:Box) +(rhs:u8)->u8{_=8;return b.Value+rhs}\n",
+            "package lib\ntype Box struct{Value:u8}\ntype Rhs u8\nfunc (b:Box) Get()->u8{_=7;return b.Value}\noperator (b:Box) +(rhs:u8)->u8{_=8;return b.Value+rhs}\noperator (b:Box) +(_:Rhs)->u8{_=8;return b.Value}\n",
         ),
     );
     let g = &generations["main/lib"];
     let method = json!({"Method":{"package":"main/lib","receiver":"Box","name":"Get","pointer_receiver":false}});
-    let operator = json!({"Operator":{"package":"main/lib","receiver":"Box","token":"+","operand_count":2,"pointer_receiver":false}});
+    let operator = json!({"Operator":{"package":"main/lib","receiver":"Box","token":"+","operand_count":2,"pointer_receiver":false,"right_operand_type":"U8"}});
+    let mut overloaded = operator.clone();
+    let rhs = json!({"Defined":{"package":"main/lib","name":"Rhs"}});
+    overloaded["Operator"]["right_operand_type"] = rhs.clone();
     assert!(g.get("instances").is_none());
     let mut constants = vec![
         json!({"owner":method,"value":integer(json!("I32"),7)}),
         json!({"owner":operator,"value":integer(json!("I32"),8)}),
+        json!({"owner":overloaded,"value":integer(json!("I32"),8)}),
     ];
     constants.sort_by_key(Value::to_string);
     assert_eq!(g["constants"], json!(constants));
     let identity = json!({"package":"main/lib","name":"Box"});
     assert_eq!(
         g["interface"]["exports"],
-        json!({"Box":{"Type":{"Defined":identity}}})
+        json!({"Box":{"Type":{"Defined":identity}},"Rhs":{"Type":rhs}})
     );
     let boxed = g["nominals"]
         .as_array()

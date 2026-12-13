@@ -82,9 +82,14 @@ fn lower_context_with_generation(
         diagnostics.extend(early_return_diagnostics);
         return Err(FrontendError::new(diagnostics.into_vec()));
     }
-    if selected.is_some() {
-        diagnostics.extend(validation::duplicate_declarations(ast));
-    }
+    let duplicate_operators = if selected.is_some() {
+        let (duplicates, duplicate_operators) =
+            validation::duplicate_declarations(ast, &type_universe, &mut types);
+        diagnostics.extend(duplicates);
+        duplicate_operators
+    } else {
+        Default::default()
+    };
 
     let mut packages = Vec::new();
     for package in &ast.packages {
@@ -344,6 +349,9 @@ fn lower_context_with_generation(
                         }
                     }
                     ast::TopLevelDecl::Operator(decl) => {
+                        if duplicate_operators.contains(&decl.span) {
+                            continue;
+                        }
                         let receiver = &decl.signature.params[0];
                         let Some((receiver_name, _)) = method_receiver_name(receiver) else {
                             diagnostics.push(Diagnostic::error(
@@ -365,18 +373,6 @@ fn lower_context_with_generation(
                             ));
                             continue;
                         }
-                        let key = (
-                            receiver_name.to_string(),
-                            decl.name,
-                            decl.signature.params.len(),
-                        );
-                        if !seen_operators.insert(key) {
-                            diagnostics.push(Diagnostic::error(
-                                decl.span,
-                                "duplicate operator declaration for the same receiver and arity",
-                            ));
-                            continue;
-                        }
                         let Some(signature) = resolve_signature(
                             source_package.id,
                             &decl.signature,
@@ -386,19 +382,18 @@ fn lower_context_with_generation(
                         ) else {
                             continue;
                         };
-                        let parameter_count = signature.parameters.len();
-                        let valid_arity = match decl.name {
-                            ast::OperatorName::Add | ast::OperatorName::Sub => {
-                                matches!(parameter_count, 1 | 2)
-                            }
-                            ast::OperatorName::Mul
-                            | ast::OperatorName::Div
-                            | ast::OperatorName::Rem => parameter_count == 2,
-                        };
-                        if !valid_arity {
+                        if !operators::valid_arity(decl.name, signature.parameters.len()) {
                             diagnostics.push(Diagnostic::error(
                                 decl.signature.span,
                                 "operator has an invalid parameter count",
+                            ));
+                            continue;
+                        }
+                        let key = operators::declaration_key(receiver_name, decl.name, &signature);
+                        if selected.is_none() && !seen_operators.insert(key) {
+                            diagnostics.push(Diagnostic::error(
+                                decl.span,
+                                operators::DUPLICATE_DECLARATION,
                             ));
                             continue;
                         }

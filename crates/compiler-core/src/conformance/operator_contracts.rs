@@ -211,3 +211,56 @@ func main(){_ = observe }
 "###,
     );
 }
+
+#[test]
+fn op_01_rhs_overloads() {
+    let source = r#"package main
+type N u32
+type B u32
+operator (self:N) +(_:u8)->N{return (10 as N)}
+operator (self:*N) +(_:B)->N{return (20 as N)}
+func observe()->(N,N,N){n:=2 as N;a:=n+(3 as u8);n+=(3 as B);return a,n,n+(1 as N)}
+func main(){_=observe}
+"#;
+    let compilation = compile(source, None).unwrap_or_else(|e| panic!("OP-01.rhs-overloads: {e}"));
+    assert_eq!(
+        crate::memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
+        [10, 20, 21]
+    );
+}
+
+#[test]
+fn op_01_rhs_overload_literal_selection() {
+    let template = r#"package main
+type N u32
+type B u32
+type C struct{}
+operator (self:N) +(_:u8)->N{return 10 as N}
+operator (self:N) +(_:OTHER)->bool{return true}
+func observe()->N{n:=2 as N;return n+(EXPR)}
+func main(){_=observe}
+"#;
+    let source = template.replace("OTHER", "C").replace("EXPR", "1+2");
+    let compilation =
+        compile(&source, None).unwrap_or_else(|e| panic!("OP-01.rhs-overload-literal-kind: {e}"));
+    assert_eq!(
+        crate::memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
+        [10]
+    );
+
+    for (id, parameter, expression) in [
+        ("OP-01.rhs-overload-literal-ambiguous", "B", "1+2"),
+        ("OP-01.rhs-overload-range-ambiguous", "B", "256"),
+    ] {
+        let source = template
+            .replace("OTHER", parameter)
+            .replace("EXPR", expression);
+        let cause = format!("n+({expression})");
+        reject_operand(id, &source, &cause, expression);
+        let error = compile(&source, None).unwrap_err();
+        assert!(
+            error.to_string().contains("ambiguous binary operator"),
+            "{id}: {error}"
+        );
+    }
+}
