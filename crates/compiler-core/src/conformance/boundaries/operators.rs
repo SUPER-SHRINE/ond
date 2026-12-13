@@ -17,7 +17,7 @@ pub(super) fn rows() -> Vec<Row> {
             } else {
                 integer
                     || (*ty == "f32" && (comparison || matches!(op, "+" | "-" | "*" | "/")))
-                    || (matches!(*ty, "bool" | "*u8" | "*i32") && equality)
+                    || (matches!(*ty, "bool" | "*u8" | "*i32" | "[2]i32" | "S") && equality)
             };
             let rhs = if shift { "u32" } else { ty };
             let result = if comparison || logical { "bool" } else { ty };

@@ -185,26 +185,6 @@ impl Interface {
                 Kind::Map { key, value } => {
                     check(*key)?;
                     check(*value)?;
-                    if !matches!(
-                        self.value_kind(*key)?,
-                        Kind::Bool
-                            | Kind::U8
-                            | Kind::I8
-                            | Kind::U16
-                            | Kind::I16
-                            | Kind::U32
-                            | Kind::I32
-                            | Kind::U64
-                            | Kind::I64
-                            | Kind::F32
-                            | Kind::F64
-                            | Kind::Q16
-                            | Kind::Q32
-                            | Kind::String
-                            | Kind::Pointer(_)
-                    ) {
-                        return Err("map key requires built-in value equality".into());
-                    }
                 }
                 Kind::Function(s) => signature(s)?,
                 Kind::Struct(fields) => {
@@ -287,17 +267,40 @@ impl Interface {
         for id in 0..self.types.len() {
             self.value_kind(id as TypeRef)?;
         }
-        let mut complete = std::collections::BTreeSet::new();
+        let mut comparable = vec![None; self.types.len()];
         for root in 0..self.types.len() {
             let mut active = std::collections::BTreeSet::new();
             let mut pending = vec![(root as TypeRef, false)];
             while let Some((id, leaving)) = pending.pop() {
                 if leaving {
                     active.remove(&id);
-                    complete.insert(id);
+                    comparable[id as usize] = Some(match &self.types[id as usize].kind {
+                        Kind::Defined(child) | Kind::Array { element: child, .. } => {
+                            comparable[*child as usize] == Some(true)
+                        }
+                        Kind::Struct(fields) => fields
+                            .iter()
+                            .all(|field| comparable[field.ty as usize] == Some(true)),
+                        Kind::Bool
+                        | Kind::U8
+                        | Kind::I8
+                        | Kind::U16
+                        | Kind::I16
+                        | Kind::U32
+                        | Kind::I32
+                        | Kind::U64
+                        | Kind::I64
+                        | Kind::F32
+                        | Kind::F64
+                        | Kind::Q16
+                        | Kind::Q32
+                        | Kind::String
+                        | Kind::Pointer(_) => true,
+                        _ => false,
+                    });
                     continue;
                 }
-                if complete.contains(&id) {
+                if comparable[id as usize].is_some() {
                     continue;
                 }
                 if !active.insert(id) {
@@ -313,6 +316,13 @@ impl Interface {
                     }
                     _ => {}
                 }
+            }
+        }
+        for ty in &self.types {
+            if let Kind::Map { key, .. } = ty.kind
+                && comparable[key as usize] != Some(true)
+            {
+                return Err("map key requires built-in value equality".into());
             }
         }
         for (name, export) in &self.exports {

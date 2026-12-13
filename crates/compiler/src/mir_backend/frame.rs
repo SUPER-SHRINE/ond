@@ -93,6 +93,23 @@ impl Frame {
             {
                 scratch_size = scratch_size.max(layout::data(types, source.ty, i.span)?.size);
             }
+            let operand = match i.kind {
+                mir::InstructionKind::Binary {
+                    op: mir::BinaryOp::Equal | mir::BinaryOp::NotEqual,
+                    lhs,
+                    ..
+                } => Some(lhs),
+                mir::InstructionKind::MapWrite { key, .. }
+                | mir::InstructionKind::MapLookup { key, .. } => Some(key),
+                _ => None,
+            };
+            if let Some(operand) = operand {
+                let ty = f.values[operand.0 as usize].ty;
+                if layout::aggregate(types, ty) {
+                    scratch_size =
+                        scratch_size.max(aggregate_values::scratch_bytes(types, ty, i.span)?);
+                }
+            }
         }
         let scratch = reserve(&mut cursor, scratch_size, f.span)?;
         let ra = reserve(&mut cursor, 4, f.span)?;

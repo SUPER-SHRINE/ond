@@ -128,6 +128,8 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                                 types.underlying_kind(ty),
                                 Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Interface(_))
                             )
+                            || (matches!(types.underlying_kind(ty), Some(TypeKind::Array { .. } | TypeKind::Struct(_)))
+                                && types.supports_value_equality(ty))
                             || (matches!(types.underlying_kind(ty), Some(TypeKind::Function(_) | TypeKind::Map { .. }))
                                 && (nil_values.contains(lhs) || nil_values.contains(rhs)))
                     }

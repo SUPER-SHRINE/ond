@@ -1,4 +1,7 @@
 //! O0 MIR-only Kagura backend, with demand-driven MIR runtime helpers. No AST fallback.
+mod aggregate_values;
+#[cfg(test)]
+mod aggregate_values_tests;
 mod bounds;
 #[cfg(test)]
 mod bounds_tests;

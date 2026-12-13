@@ -206,11 +206,14 @@ mapの生成、読取り、更新、削除、要素数は[Map操作](./builtins.
 ### Keyの型と照合
 <!-- ond-spec-id: type-system/map-key-matching -->
 
-key型`K`は、同じ型の任意の二値に適用できる組み込み等値演算`==`を持つ型とする。\
-この条件を満たす型は`bool`、整数型、浮動小数点型、固定小数点型、`string`、managed reference型、およびこれらをunderlying型とするdefined typeである。value型`V`には任意の成立する型を指定できる。
+key型`K`には[比較可能型](./expressions.md#組み込み等値比較)を指定する。\
+value型`V`には任意の成立する型を指定できる。
 
 keyを照合するときは`K`の組み込み`==`を使う。浮動小数点の`+0`と`-0`は同じkeyとして扱い、NaNは自分自身を含むどの値とも一致しない。\
-hashを使う実装は、組み込み`==`で等しい値に同じhashを割り当て、同じhashを持つ値を組み込み`==`で照合する。hash値と探索・格納方式は実装裁量とする。
+hashを使う実装は、組み込み`==`で等しい値に同じhashを割り当て、同じhashを持つ値を組み込み`==`で照合する。\
+集約値のhashの入力は、配列ならindex、structなら宣言順のfieldを再帰的にたどった末端の値とする。\
+末端にある文字列はbyte列、managed referenceはbaseとoffset、浮動小数点の`+0`と`-0`は同じzero valueを使う。\
+hash値と探索・格納方式は実装裁量とする。
 
 ## 配列とstruct
 <!-- ond-spec-id: type-system/arrays-and-structs -->
