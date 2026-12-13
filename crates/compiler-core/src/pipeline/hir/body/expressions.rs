@@ -349,32 +349,30 @@ impl BodyLowerer<'_> {
                 let nil_comparison =
                     matches!(lhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
                         ^ matches!(rhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)));
-                let (lhs, rhs) = if matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
-                    && matches!(lhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
-                    && !matches!(rhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
-                {
-                    // A nil literal has no default type. Borrow the typed operand's
-                    // context in either order; keep HIR operands in source order.
-                    let rhs = self.lower_expr(rhs, None)?;
-                    (self.lower_expr(lhs, Some(rhs.ty))?, rhs)
-                } else {
-                    let overloadable = matches!(
-                        op,
-                        ast::BinaryOp::Add
-                            | ast::BinaryOp::Sub
-                            | ast::BinaryOp::Mul
-                            | ast::BinaryOp::Div
-                            | ast::BinaryOp::Rem
-                    );
-                    let shift = matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight);
-                    let contextual_left = contextual_literal(lhs);
-                    let typed_right = !contextual_literal(rhs);
-                    let lhs_expected = (!comparison && contextual_left)
-                        .then_some(expected)
-                        .flatten();
-                    let mut known_rhs = None;
-                    let lhs_expected =
-                        if contextual_left && typed_right && !shift && lhs_expected.is_none() {
+                let (lhs, rhs, custom_receiver) =
+                    if matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
+                        && matches!(lhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
+                        && !matches!(rhs.as_ref(), ast::Expr::Literal(ast::Literal::Nil(_)))
+                    {
+                        // A nil literal has no default type. Borrow the typed operand's
+                        // context in either order; keep HIR operands in source order.
+                        let rhs = self.lower_expr(rhs, None)?;
+                        (self.lower_expr(lhs, Some(rhs.ty))?, rhs, false)
+                    } else {
+                        let operator = binary_operator_name(*op);
+                        let shift =
+                            matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight);
+                        let contextual_left = contextual_literal(lhs);
+                        let typed_right = !contextual_literal(rhs);
+                        let lhs_expected = (!comparison && contextual_left)
+                            .then_some(expected)
+                            .flatten();
+                        let mut known_rhs = None;
+                        let operand_context = if contextual_left
+                            && typed_right
+                            && !shift
+                            && (operator.is_some() || lhs_expected.is_none())
+                        {
                             let right = self.lower_expr(rhs, None)?;
                             let ty = (self.types.is_numeric(right.ty)
                                 || matches!(
@@ -385,56 +383,44 @@ impl BodyLowerer<'_> {
                             known_rhs = Some(right);
                             ty
                         } else {
-                            lhs_expected
+                            None
                         };
-                    let lhs = self.lower_expr(lhs, lhs_expected)?;
-                    if known_rhs.is_none() && overloadable && typed_right {
-                        known_rhs = Some(self.lower_expr(rhs, None)?);
-                    }
-                    let inferred = if overloadable {
-                        binary_operator_name(*op)
-                            .and_then(|name| {
-                                self.unique_operator_parameter_types(
-                                    name,
-                                    &lhs,
-                                    &[Some(lhs.ty), known_rhs.as_ref().map(|value| value.ty)],
-                                    expr.span(),
-                                )
-                            })
-                            .map(|parameters| parameters[1])
-                    } else {
-                        None
+                        // Context from a required result can type a literal for builtin
+                        // arithmetic, but cannot introduce an operator receiver.
+                        let custom_receiver = !contextual_left || operand_context.is_some();
+                        let lhs_expected = operand_context.or(lhs_expected);
+                        let lhs = self.lower_expr(lhs, lhs_expected)?;
+                        if known_rhs.is_none() && operator.is_some() && typed_right {
+                            known_rhs = Some(self.lower_expr(rhs, None)?);
+                        }
+                        let inferred = if let Some(operator) = operator
+                            && custom_receiver
+                            && known_rhs.is_none()
+                        {
+                            self.contextual_operator_rhs(operator, &lhs, Some(rhs), rhs.span())?
+                        } else {
+                            None
+                        };
+                        if operator.is_some()
+                            && known_rhs.is_none()
+                            && inferred.is_none()
+                            && !self.types.is_numeric(lhs.ty)
+                            && !matches!(self.types.underlying_kind(lhs.ty), Some(TypeKind::String))
+                        {
+                            return self.fail(expr.span(), "invalid binary operand type");
+                        }
+                        let rhs = if let Some(rhs) = known_rhs {
+                            rhs
+                        } else if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight)
+                        {
+                            self.lower_value(rhs, Some(TypeId::U32))?
+                        } else {
+                            self.lower_expr(rhs, Some(inferred.unwrap_or(lhs.ty)))?
+                        };
+                        (lhs, rhs, custom_receiver)
                     };
-                    if overloadable
-                        && known_rhs.is_none()
-                        && inferred.is_none()
-                        && !self.types.is_numeric(lhs.ty)
-                        && !matches!(self.types.underlying_kind(lhs.ty), Some(TypeKind::String))
-                    {
-                        return self.fail(expr.span(), "invalid binary operand type");
-                    }
-                    let rhs = if let Some(rhs) = known_rhs {
-                        rhs
-                    } else if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
-                        self.lower_value(rhs, Some(TypeId::U32))?
-                    } else {
-                        self.lower_expr(
-                            rhs,
-                            Some(
-                                if matches!(
-                                    op,
-                                    ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight
-                                ) {
-                                    TypeId::U32
-                                } else {
-                                    inferred.unwrap_or(lhs.ty)
-                                },
-                            ),
-                        )?
-                    };
-                    (lhs, rhs)
-                };
-                if let Some(name) = binary_operator_name(*op)
+                if custom_receiver
+                    && let Some(name) = binary_operator_name(*op)
                     && let Some(call) = self.matching_operator_call(
                         name,
                         vec![lhs.clone(), rhs.clone()],
@@ -517,15 +503,16 @@ impl BodyLowerer<'_> {
                 {
                     if lhs.ty != rhs.ty {
                         let parameter = binary_operator_name(*op)
+                            .filter(|_| custom_receiver)
                             .and_then(|name| {
-                                self.unique_operator_parameter_types(
-                                    name,
-                                    &lhs,
-                                    &[Some(lhs.ty), None],
-                                    expr.span(),
-                                )
-                            })
-                            .map(|parameters| parameters[1]);
+                                match self
+                                    .binary_operator_rhs_types(name, &lhs, expr.span())
+                                    .as_slice()
+                                {
+                                    [ty] => Some(*ty),
+                                    _ => None,
+                                }
+                            });
                         if valid || parameter.is_some_and(|parameter| parameter != rhs.ty) {
                             return self.type_mismatch(
                                 rhs.span,

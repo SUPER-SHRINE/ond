@@ -50,6 +50,7 @@ Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targe
 - 左辺の operand 内で行う配列読み取り（`*P[i]` の `P[i]` など）、`&A[i]` のアドレス取得、および右辺の配列読み取りは、その評価時に bounds check を行う
 
 - compound assignmentは[静的成立条件](./static-checking.md#文)に従って評価する
+  - `++`と`--`は数値literal `1` を右operandとする加算と減算をそれぞれ使い、同じ評価順で代入する
   - 左辺のbase、index、pointer operandを左から右へ各1回評価し、代入先を保持する
   - 配列またはsliceの要素を代入先とする場合は、左辺の評価時にbounds checkを行う
   - 対応二項演算の左operandを確定してから、右辺を1回評価する。index要素を指す暗黙参照化では、要素の値を読む代わりに検査済みの参照を渡す
@@ -205,4 +206,4 @@ Infへ丸められるリテラルはcompile errorとし、underflowによるzero
 単項算術、`+`、`-`、`*`、`/`の正確値と固定小数点型のリテラルには量子化を適用する。\
 部分式ごとに結果を確定して後続のoperandとし、定数評価でも各primitiveに同じ規則を適用する。\
 量子化した格納整数が範囲外の場合または `/` と `%` の除数がzeroの場合は、定数評価ではcompile error、実行時には[targetのfault](../../targets/kagura-v1/machine.md#faultと観測結果)となる。\
-compound assignmentは対応する演算、`++` と `--` は値1（格納整数S）の加算と減算を使い、[代入順序](./statements.md#静的成立条件)を守る。
+compound assignmentと更新文の評価は[代入評価](#代入評価)に従う。

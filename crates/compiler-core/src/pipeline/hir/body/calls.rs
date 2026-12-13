@@ -46,6 +46,79 @@ impl BodyLowerer<'_> {
         None
     }
 
+    pub(super) fn binary_operator_rhs_types(
+        &mut self,
+        name: ast::OperatorName,
+        receiver: &hir::Expr,
+        span: Span,
+    ) -> Vec<TypeId> {
+        let declarations = self.operator_declarations(name, receiver.ty, 2, span);
+        let mut types = Vec::new();
+        for receiver in self.operator_receivers(receiver) {
+            for (package_id, _, declaration) in &declarations {
+                if let Some(signature) = self.resolve_operator_candidate(
+                    *package_id,
+                    declaration,
+                    &[Some(receiver.ty), None],
+                ) {
+                    types.push(signature.parameters[1].ty);
+                }
+            }
+        }
+        types
+    }
+
+    pub(super) fn contextual_operator_rhs(
+        &mut self,
+        name: ast::OperatorName,
+        receiver: &hir::Expr,
+        source: Option<&ast::Expr>,
+        span: Span,
+    ) -> Option<Option<TypeId>> {
+        let types = self.binary_operator_rhs_types(name, receiver, span);
+        if let [ty] = types.as_slice() {
+            return Some(Some(*ty));
+        }
+        let mut applicable = types.into_iter().filter(|ty| {
+            source.map_or_else(
+                || self.types.is_numeric(*ty),
+                |expr| self.literal_kind_matches(expr, *ty),
+            )
+        });
+        let first = applicable.next();
+        if applicable.next().is_some() {
+            return self.fail(span, "ambiguous binary operator for untyped right operand");
+        }
+        Some(first)
+    }
+
+    fn literal_kind_matches(&self, source: &ast::Expr, ty: TypeId) -> bool {
+        match source {
+            ast::Expr::Literal(ast::Literal::Int(..)) => self.types.is_numeric(ty),
+            ast::Expr::Literal(ast::Literal::Float(..)) => {
+                self.types.is_float(ty) || self.types.fixed_fraction(ty).is_some()
+            }
+            ast::Expr::Literal(ast::Literal::Nil(..)) => matches!(
+                self.types.underlying_kind(ty),
+                Some(
+                    TypeKind::Pointer(_)
+                        | TypeKind::Function(_)
+                        | TypeKind::Interface(_)
+                        | TypeKind::Map { .. }
+                )
+            ),
+            ast::Expr::Unary { expr, .. } => self.literal_kind_matches(expr, ty),
+            ast::Expr::Binary { op, lhs, rhs, .. } => {
+                let rhs_ty = if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
+                    TypeId::U32
+                } else {
+                    ty
+                };
+                self.literal_kind_matches(lhs, ty) && self.literal_kind_matches(rhs, rhs_ty)
+            }
+            _ => false,
+        }
+    }
     fn operator_receivers(&mut self, receiver: &hir::Expr) -> Vec<hir::Expr> {
         let mut receivers = vec![receiver.clone()];
         if self.addressable(receiver) && !self.is_raw_place(receiver) {

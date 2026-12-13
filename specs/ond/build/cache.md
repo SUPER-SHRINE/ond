@@ -97,9 +97,10 @@ packageは論理package path、nameとreceiverはsource宣言名とする。
 | --- | --- |
 | Function | `package: string`, `name: string` |
 | Method | `package: string`, `receiver: string`, `name: string`, `pointer_receiver: bool` |
-| Operator | `package: string`, `receiver: string`, `token: string`, `operand_count: u32`, `pointer_receiver: bool` |
+| Operator | `package: string`, `receiver: string`, `token: string`, `operand_count: u32`, `pointer_receiver: bool`, 二項の場合は `right_operand_type: TypeExpr` |
 | Global、Constant | `package: string`, `name: string` |
 
+二項operatorのright_operand_typeは宣言した右parameter型を表す。\
 operator tokenとreceiverを含むoperand_countは[operator宣言](../language/v1/expressions.md#user-defined-operator)に従う。\
 NormalizedSignatureは[公開interfaceのSignature](../artifacts.md#公開interface)と同じparameter型列、戻り値型列、可変長parameterの有無を保ち、型参照をTypeExprで表す。
 

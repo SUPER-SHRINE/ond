@@ -40,3 +40,37 @@ func main(){ _ = observe }
 | OP-01.explicit-operand-builtin | u8 | N | n+(1 as N) | MemoryVm: [3]。型確定operandに適合するbuiltinを選択 |
 | OP-01.literal-kind-reject | bool | bool | n+1 | Core: bool文脈への整数literal不成立 |
 | OP-01.literal-kind-accept | bool | bool | n+true | MemoryVm: [1] |
+
+## 二項の右operand型によるoverload
+<!-- ond-spec-id: conformance/operator-contracts/right-operand-overloads -->
+
+`OP-01.rhs-overloads`は次の`main.ond`を共通manifestでcompileし、MemoryVmの`main.observe([])`の返値列を`[10, 20, 21]`と照合する。要件は`OP-01`であり、[operator](../../language/v1/expressions.md#user-defined-operator)と[代入](../../language/v1/statements.md#静的成立条件)に従う。
+
+```ond
+package main
+type N u32
+type B u32
+operator (self:N) +(_:u8)->N{return (10 as N)}
+operator (self:*N) +(_:B)->N{return (20 as N)}
+func observe()->(N,N,N){n:=2 as N;a:=n+(3 as u8);n+=(3 as B);return a,n,n+(1 as N)}
+func main(){_=observe}
+```
+
+次のtemplateのOTHERとEXPRを各行で置換し、独立projectで比較する。要件は`OP-01`であり、[operator](../../language/v1/expressions.md#user-defined-operator)に従う。
+
+```ond
+package main
+type N u32
+type B u32
+type C struct{}
+operator (self:N) +(_:u8)->N{return 10 as N}
+operator (self:N) +(_:OTHER)->bool{return true}
+func observe()->N{n:=2 as N;return n+(EXPR)}
+func main(){_=observe}
+```
+
+| Case ID | OTHER | EXPR | 操作・期待 |
+| --- | --- | --- | --- |
+| OP-01.rhs-overload-literal-kind | C | 1+2 | MemoryVm: main.observe([]) -> [10] |
+| OP-01.rhs-overload-literal-ambiguous | B | 1+2 | Core: 右operandに対する候補が曖昧なためcompile error |
+| OP-01.rhs-overload-range-ambiguous | B | 256 | Core: 右operandに対する候補が曖昧なためcompile error |

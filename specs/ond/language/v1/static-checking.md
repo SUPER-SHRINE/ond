@@ -52,8 +52,9 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 - assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するindex・struct fieldとする
 - 代入の評価順、書込み時のbounds check、および各段階のfault動作は[実行時動作](./runtime-behavior.md#代入評価)に従う。
 - compound assignmentの左辺は`_`以外の代入先1個、右辺は式1個とし、実行順は[実行時動作](./runtime-behavior.md#代入評価)に従う
+  - 算術のcompound assignmentでは代入先をreceiverとして、[二項operatorの選択](./expressions.md#user-defined-operator)を適用する
   - 対応二項演算の結果型は代入先の型と完全一致することを要求する
-- `++`と`--`は後置statementの構文である
+- `++`と`--`は数値型の代入先を要求する後置statementであり、算術のcompound assignmentと同じ二項operatorの選択と結果型の条件を適用する
 - 戻り値を持つ関数で本体末尾へ構文上到達できる入力はcompile errorとなる
   - `return`と`trap`は当該経路を終了し、blockは先行文から通常継続できる経路を次文へ接続する
   - 当該経路のreturn、trap、最内loopへのbreak/continue、終端loopの後の文は、その経路の到達判定へ寄与しない
