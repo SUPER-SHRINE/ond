@@ -124,6 +124,9 @@ impl BodyLowerer<'_> {
         let result = self.lower_expr(source, None);
         self.write_target = previous;
         let value = result?;
+        if read && matches!(value.kind, hir::ExprKind::MapLookup { .. }) {
+            return self.fail(source.span(), "map index requires plain assignment");
+        }
         if !self.addressable(&value) {
             return self.fail(
                 source.span(),
@@ -131,6 +134,43 @@ impl BodyLowerer<'_> {
             );
         }
         Some(value)
+    }
+
+    pub(super) fn capture_compound_index_base(&mut self, target: &mut hir::Expr) {
+        let hir::ExprKind::Index { base, .. } = &mut target.kind else {
+            return;
+        };
+        let mut place = base.as_ref();
+        while matches!(
+            self.types.underlying_kind(place.ty),
+            Some(TypeKind::Array { .. } | TypeKind::Struct(_))
+        ) {
+            match &place.kind {
+                hir::ExprKind::Dereference(pointer)
+                | hir::ExprKind::Index { base: pointer, .. }
+                    if matches!(
+                        self.types.underlying_kind(pointer.ty),
+                        Some(TypeKind::Pointer(_))
+                    ) =>
+                {
+                    // Capture the array's storage and check the managed reference
+                    // before the outer index expression is evaluated.
+                    let ty = base.ty;
+                    let span = base.span;
+                    let address = hir::Expr {
+                        kind: hir::ExprKind::AddressOf(base.clone()),
+                        ty: self.types.pointer(ty, span),
+                        span,
+                    };
+                    base.kind = hir::ExprKind::Dereference(Box::new(address));
+                    return;
+                }
+                hir::ExprKind::Field { base, .. } | hir::ExprKind::Index { base, .. } => {
+                    place = base
+                }
+                _ => return,
+            }
+        }
     }
 
     pub(super) fn field(&mut self, ty: TypeId, name: &str, span: Span) -> Option<(u32, TypeId)> {
@@ -193,43 +233,14 @@ impl BodyLowerer<'_> {
             let index = self.lower_value(index, Some(TypeId::U32))?;
             return self.builtin_index(base, index, span);
         }
-        let expected_index = self
-            .unique_operator_parameter_types(
-                ast::OperatorName::Index,
-                &base,
-                &[Some(base.ty), None],
-                span,
-            )
-            .map(|parameters| parameters[1])
-            .or_else(|| {
-                matches!(
-                    self.types.underlying_kind(base.ty),
-                    Some(TypeKind::Slice(_) | TypeKind::String)
-                )
-                .then_some(TypeId::U32)
-            });
-        let lowered_index = self.lower_value(
-            index,
-            super::expressions::contextual_literal(index)
-                .then_some(expected_index)
-                .flatten(),
-        )?;
-        if let Some(call) = self.matching_operator_call(
-            ast::OperatorName::Index,
-            vec![base.clone(), lowered_index.clone()],
-            span,
-        )? {
-            let [ty] = call.signature.returns.as_slice() else {
-                return self.fail(span, "index operator must return one value");
-            };
-            let ty = *ty;
-            return Some(hir::Expr {
-                kind: hir::ExprKind::Call(Box::new(call)),
-                ty,
-                span,
-            });
-        }
-        self.builtin_index(base, lowered_index, span)
+        let expected = (super::expressions::contextual_literal(index)
+            && matches!(
+                self.types.underlying_kind(base.ty),
+                Some(TypeKind::Slice(_) | TypeKind::String)
+            ))
+        .then_some(TypeId::U32);
+        let index = self.lower_value(index, expected)?;
+        self.builtin_index(base, index, span)
     }
 
     pub(super) fn builtin_index_type(&self, base: TypeId) -> Option<(TypeId, Option<u32>)> {
@@ -254,7 +265,7 @@ impl BodyLowerer<'_> {
         let Some((ty, length)) = self.builtin_index_type(base.ty) else {
             return self.fail(
                 span,
-                "indexing requires an array, slice, string, pointer to array, raw pointer, or matching operator",
+                "indexing requires an array, slice, string, pointer to array, raw pointer",
             );
         };
         let slice = matches!(

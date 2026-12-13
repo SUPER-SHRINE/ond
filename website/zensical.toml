@@ -121,7 +121,6 @@ nav = [
       "specs/ond/conformance/cases/kagura-evaluation-combinations.md",
       "specs/ond/conformance/cases/kagura-integers.md",
       "specs/ond/conformance/cases/kagura-regression-observations.md",
-      "specs/ond/conformance/cases/layout-operators.md",
       "specs/ond/conformance/cases/lexical-observations.md",
       "specs/ond/conformance/cases/memory-placement.md",
       "specs/ond/conformance/cases/managed-reference.md",

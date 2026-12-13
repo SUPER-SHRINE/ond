@@ -908,7 +908,7 @@ mod tests {
 
     #[test]
     fn distinguishes_methods_parameters_variables_and_types() {
-        let source = "package main\ntype Box struct { value: u32 }\nfunc (box: *Box) Read(fallback: u32) -> u32 { local := fallback; _ = box; return local }\noperator (box: *Box) [](index: u32) -> *u32 { _ = index; return &box.value }\n";
+        let source = "package main\ntype Box struct { value: u32 }\nfunc (box: *Box) Read(fallback: u32) -> u32 { local := fallback; _ = box; return local }\noperator (box: *Box) +(index: u32) -> *u32 { _ = index; return &box.value }\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,

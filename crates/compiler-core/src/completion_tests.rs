@@ -52,15 +52,15 @@ fn instructions(f: &mut Function) -> impl Iterator<Item = &mut Instruction> {
 }
 
 #[test]
-fn allocation_related_names_remain_identifiers() {
+fn ordinary_names_can_be_declared_and_called() {
     project(
-        "package main\nfunc new() -> u32 { return 7 }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = free }",
+        "package main\nfunc new() -> u32 { return 7 }\nfunc sizeof(value: u32) -> u32 { return value }\nfunc alignof(value: u32) -> u32 { return sizeof(value) }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = alignof(free) }",
     );
 }
 
 #[test]
 fn builtin_names_cannot_be_shadowed() {
-    for name in ["len", "trap", "sizeof", "alignof", "here"] {
+    for name in ["len", "trap", "here"] {
         let source = format!("package main\nfunc {name}() {{}}\nfunc main() {{}}\n");
         let error = compile(&source, None).unwrap_err();
         assert!(

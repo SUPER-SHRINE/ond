@@ -415,6 +415,13 @@ impl FunctionBuilder<'_> {
                     overloaded,
                     span,
                 } => {
+                    let indexed = matches!(
+                        targets.as_slice(),
+                        [Some(hir::Expr {
+                            kind: hir::ExprKind::Index { .. },
+                            ..
+                        })]
+                    );
                     let targets = targets
                         .iter()
                         .map(|target| match target {
@@ -435,16 +442,10 @@ impl FunctionBuilder<'_> {
                             return None;
                         };
                         let place = place.clone();
-                        let lhs = self.load_place_value(place.clone(), *span);
-                        let receiver = if let Some(call) = overloaded {
-                            Some(self.resolved_receiver_value(
-                                call.arguments.first()?,
-                                lhs,
-                                Some(&place),
-                                *span,
-                            )?)
+                        let lhs = if let Some(call) = overloaded {
+                            self.compound_receiver(call.arguments.first()?, &place, indexed, *span)
                         } else {
-                            None
+                            self.load_place_value(place.clone(), *span)
                         };
                         let evaluated = self.lower_values(values)?;
                         let [rhs] = evaluated.as_slice() else {
@@ -460,7 +461,6 @@ impl FunctionBuilder<'_> {
                             if *result_ty != place.ty {
                                 return None;
                             }
-                            let receiver = receiver?;
                             let result = mir::ValueId(self.values.len() as u32);
                             self.values.push(mir::Value {
                                 id: result,
@@ -472,7 +472,7 @@ impl FunctionBuilder<'_> {
                                 mir::InstructionKind::Call {
                                     callee: mir::Callee::Direct(symbol.clone()),
                                     signature: call.signature.clone(),
-                                    arguments: vec![receiver, *rhs],
+                                    arguments: vec![lhs, *rhs],
                                     effects: mir::CallEffects::Unknown,
                                 },
                                 *span,
@@ -531,79 +531,6 @@ impl FunctionBuilder<'_> {
                         None => None,
                     };
                     self.emit_effect(mir::InstructionKind::MapWrite { map, key, value }, *span);
-                }
-                hir::Stmt::IndexAssign(statement) => {
-                    let hir::IndexAssignStmt {
-                        base,
-                        index,
-                        getter,
-                        values,
-                        op,
-                        overloaded,
-                        setter,
-                        span,
-                    } = statement.as_ref();
-                    let base_place = self.lower_place(base)?;
-                    let base = self.load_place_value(base_place.clone(), base.span);
-                    let getter_receiver = self.resolved_receiver_value(
-                        getter.arguments.first()?,
-                        base,
-                        Some(&base_place),
-                        *span,
-                    )?;
-                    let setter_receiver =
-                        if getter.arguments.first()?.ty == setter.arguments.first()?.ty {
-                            getter_receiver
-                        } else {
-                            self.resolved_receiver_value(
-                                setter.arguments.first()?,
-                                base,
-                                Some(&base_place),
-                                *span,
-                            )?
-                        };
-                    let index = self.lower_expr(index)?;
-                    let got =
-                        self.emit_pre_evaluated_call(getter, vec![getter_receiver, index], *span)?;
-                    let [lhs] = got.as_slice() else { return None };
-                    let receiver = if let Some(call) = overloaded {
-                        Some(self.resolved_receiver_value(
-                            call.arguments.first()?,
-                            *lhs,
-                            None,
-                            *span,
-                        )?)
-                    } else {
-                        None
-                    };
-                    let rhs = self.lower_values(values)?;
-                    let [rhs] = rhs.as_slice() else { return None };
-                    let result = if let Some(call) = overloaded {
-                        let receiver = receiver?;
-                        let result =
-                            self.emit_pre_evaluated_call(call, vec![receiver, *rhs], *span)?;
-                        let [result] = result.as_slice() else {
-                            return None;
-                        };
-                        *result
-                    } else {
-                        let ty = self.values[lhs.0 as usize].ty;
-                        if matches!(op, ast::BinaryOp::Div | ast::BinaryOp::Rem)
-                            && (self.types.is_integer(ty)
-                                || self.types.fixed_fraction(ty).is_some())
-                        {
-                            self.emit_effect(
-                                mir::InstructionKind::Check(mir::Check::NonZero { value: *rhs }),
-                                *span,
-                            );
-                        }
-                        self.emit_value(ty, self.compound_operation(*op, ty, *lhs, *rhs)?, *span)
-                    };
-                    self.emit_pre_evaluated_call(
-                        setter,
-                        vec![setter_receiver, index, result],
-                        *span,
-                    )?;
                 }
                 hir::Stmt::Expr(expr) => {
                     self.lower_expr(expr)?;
@@ -1145,66 +1072,39 @@ impl FunctionBuilder<'_> {
         Some(results)
     }
 
-    fn emit_pre_evaluated_call(
-        &mut self,
-        call: &hir::Call,
-        arguments: Vec<mir::ValueId>,
-        span: Span,
-    ) -> Option<Vec<mir::ValueId>> {
-        let hir::ExprKind::Function(symbol) = &call.callee.kind else {
-            return None;
-        };
-        let results = call
-            .signature
-            .returns
-            .iter()
-            .map(|ty| {
-                let id = mir::ValueId(self.values.len() as u32);
-                self.values.push(mir::Value { id, ty: *ty, span });
-                id
-            })
-            .collect::<Vec<_>>();
-        self.emit(
-            results.clone(),
-            mir::InstructionKind::Call {
-                callee: mir::Callee::Direct(symbol.clone()),
-                signature: call.signature.clone(),
-                arguments,
-                effects: mir::CallEffects::Unknown,
-            },
-            span,
-        );
-        Some(results)
-    }
-
-    fn resolved_receiver_value(
+    fn compound_receiver(
         &mut self,
         receiver: &hir::Expr,
-        value: mir::ValueId,
-        place: Option<&mir::Place>,
+        place: &mir::Place,
+        indexed: bool,
         span: Span,
-    ) -> Option<mir::ValueId> {
-        if self.values.get(value.0 as usize)?.ty == receiver.ty {
-            return Some(value);
-        }
-        match &receiver.kind {
-            hir::ExprKind::AddressOf(_) => {
-                let place = place?.clone();
-                if let mir::PlaceBase::Local(id) = place.base {
-                    self.locals[id.0 as usize].address_taken = true;
-                }
-                Some(self.emit_value(receiver.ty, mir::InstructionKind::AddressOf(place), span))
+    ) -> mir::ValueId {
+        if receiver.ty != place.ty && matches!(receiver.kind, hir::ExprKind::AddressOf(_)) {
+            // An indexed receiver borrows the checked element directly.
+            if !indexed {
+                self.load_place_value(place.clone(), span);
             }
-            hir::ExprKind::Dereference(_) => Some(self.load_place_value(
+            if let mir::PlaceBase::Local(id) = place.base {
+                self.locals[id.0 as usize].address_taken = true;
+            }
+            return self.emit_value(
+                receiver.ty,
+                mir::InstructionKind::AddressOf(place.clone()),
+                span,
+            );
+        }
+        let value = self.load_place_value(place.clone(), span);
+        if receiver.ty != place.ty && matches!(receiver.kind, hir::ExprKind::Dereference(_)) {
+            return self.load_place_value(
                 mir::Place {
                     base: mir::PlaceBase::Pointer(value),
                     projections: Vec::new(),
                     ty: receiver.ty,
                 },
                 span,
-            )),
-            _ => Some(value),
+            );
         }
+        value
     }
 
     fn emit_value(

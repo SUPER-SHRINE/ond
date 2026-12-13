@@ -203,6 +203,9 @@ fn wide_abi_observes_whole_argument_spill_and_both_return_paths() {
         cpu.step(&mut bus).unwrap();
         if bus.read32(EXIT).unwrap() != 0xdeadbeef {
             assert_eq!(seen, [true; 4]);
+            let layout = image.symbols["main.Layout"];
+            assert_eq!(bus.read32(layout + 4).unwrap(), 0);
+            assert_eq!(bus.read32(layout + 8).unwrap(), 0x3ff00000);
             assert_eq!(bus.read32(EXIT).unwrap(), 0);
             assert_eq!(bus.read32(OUTPUT).unwrap(), 1);
             assert_eq!(cpu.reg(14), top);

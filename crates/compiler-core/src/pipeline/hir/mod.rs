@@ -393,10 +393,7 @@ fn lower_context_with_generation(
                             }
                             ast::OperatorName::Mul
                             | ast::OperatorName::Div
-                            | ast::OperatorName::Rem
-                            | ast::OperatorName::Index => parameter_count == 2,
-                            ast::OperatorName::IndexSet => parameter_count == 3,
-                            ast::OperatorName::Len => parameter_count == 1,
+                            | ast::OperatorName::Rem => parameter_count == 2,
                         };
                         if !valid_arity {
                             diagnostics.push(Diagnostic::error(
@@ -405,24 +402,10 @@ fn lower_context_with_generation(
                             ));
                             continue;
                         }
-                        let valid_returns = if decl.name == ast::OperatorName::IndexSet {
-                            signature.returns.is_empty()
-                        } else {
-                            signature.returns.len() == 1
-                        };
-                        if !valid_returns {
+                        if signature.returns.len() != 1 {
                             diagnostics.push(Diagnostic::error(
                                 decl.signature.span,
-                                "operator must return exactly one value (`[]=` returns none)",
-                            ));
-                            continue;
-                        }
-                        if decl.name == ast::OperatorName::Len
-                            && signature.returns != [crate::semantic::TypeId::U32]
-                        {
-                            diagnostics.push(Diagnostic::error(
-                                decl.signature.span,
-                                "operator len must return u32",
+                                "operator must return exactly one value",
                             ));
                             continue;
                         }

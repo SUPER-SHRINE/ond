@@ -128,18 +128,13 @@ impl BodyLowerer<'_> {
         Some(None)
     }
 
-    pub(super) fn operator_declarations(
+    fn operator_declarations(
         &self,
         name: ast::OperatorName,
         receiver: TypeId,
         arity: usize,
         span: Span,
     ) -> Vec<(PackageId, String, ast::OperatorDecl)> {
-        if matches!(name, ast::OperatorName::Index | ast::OperatorName::IndexSet)
-            && self.types.is_raw_pointer(receiver)
-        {
-            return Vec::new();
-        }
         let mut base = receiver;
         while self
             .types

@@ -96,9 +96,6 @@ fn operator_declaration(decl: &ast::OperatorDecl) -> Declaration {
         ast::OperatorName::Mul => "*",
         ast::OperatorName::Div => "/",
         ast::OperatorName::Rem => "%",
-        ast::OperatorName::Index => "[]",
-        ast::OperatorName::IndexSet => "[]=",
-        ast::OperatorName::Len => "len",
     };
     Declaration::Operator {
         receiver: name.into(),

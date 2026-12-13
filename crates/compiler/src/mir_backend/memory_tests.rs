@@ -37,9 +37,9 @@ fn pointer_locals_narrow_accesses_and_offsets_execute() {
 #[test]
 fn natural_struct_layout_nested_arrays_and_byte_literals_execute() {
     run(
-        "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var a:[2]S; a[1].b=1234; var p=&a[0]; var q=&a[1]; if p==q { return 0 }; return sizeof(S)*10000 + q.b as u32 }",
+        "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var a:[2]S; a[1].b=1234; var p=&a[0]; var q=&a[1]; if p==q { return 0 }; return q.b as u32 }",
         "calc()",
-        61234,
+        1234,
     );
     run(
         "type S struct { a:u8; b:u16; c:u8; }\nfunc calc() -> u32 { var s:S; var b=&s.b; var c=&s.c; *b=2; *c=4; return s.b as u32*10+s.c as u32 }",
@@ -433,11 +433,23 @@ fn layout_and_abi_have_independent_fixed_expectations() {
             .contains("overflow")
     );
     let f = Fixture::new(
-        "package main\ntype S struct{a:u8;b:u16;c:u8;}\ntype Node struct{value:u8;next:*Node;}\nfunc main(){var s:S;var n:Node; _ = s; _ = n}",
+        "package main\ntype S struct{a:u8;b:u16;c:u8;}\ntype Node struct{value:u8;next:*Node;}\ntype Padded struct{a:u8;b:u32;c:u8;}\ntype Wide struct{a:u8;b:f64;c:u8;}\ntype Reader interface{Read()->u32}\nfunc main(){var s:S;var n:Node;var padded:Padded;var zero:[0]u32;var slice:[]u32;var text:string;var callback:func();var reader:Reader;var wide:Wide;var integer:u64;var fixed:q32; _ = s; _ = n; _ = padded; _ = zero; _ = slice; _ = text; _ = callback; _ = reader; _ = wide; _ = integer; _ = fixed}",
     );
     let p = f.core();
     let main = &p.packages[0].functions[0];
-    for (name, size, align, fields) in [("s", 6, 2, vec![0, 2, 4]), ("n", 12, 4, vec![0, 4])] {
+    for (name, size, align, fields) in [
+        ("s", 6, 2, vec![0, 2, 4]),
+        ("n", 12, 4, vec![0, 4]),
+        ("padded", 12, 4, vec![0, 4, 8]),
+        ("zero", 0, 4, vec![]),
+        ("slice", 16, 4, vec![]),
+        ("text", 12, 4, vec![]),
+        ("callback", 8, 4, vec![]),
+        ("reader", 12, 4, vec![]),
+        ("wide", 16, 4, vec![0, 4, 12]),
+        ("integer", 8, 4, vec![]),
+        ("fixed", 8, 4, vec![]),
+    ] {
         let l = main
             .locals
             .iter()
@@ -456,4 +468,19 @@ fn compound_index_reference_receiver_checks_bounds_before_rhs() {
     let image = crate::test_support::compile_image(&f.0).unwrap();
     let (mut bus, _) = assignment_fault(&image);
     assert_eq!(bus.read32(0xffff8050).unwrap(), 0);
+}
+
+#[test]
+fn compound_index_checks_array_base_before_index_side_effects() {
+    for (base, expected) in [("(*array)", 0), ("holder.values", 0), ("array", 42)] {
+        let source = format!(
+            "package main\ntype Holder struct {{ values: [1]u32 }}\n\
+             func index() -> u32 {{ unsafe {{ *(4294934608 as u32 as raw *u32) = 42 }}; return 0 }}\n\
+             func main() {{ var array: *[1]u32; var holder: *Holder; _ = array; _ = holder; {base}[index()] += 1 }}\n",
+        );
+        let f = Fixture::new(&source);
+        let image = crate::test_support::compile_image(&f.0).unwrap();
+        let (mut bus, _) = assignment_fault(&image);
+        assert_eq!(bus.read32(0xffff8050).unwrap(), expected, "{base}");
+    }
 }

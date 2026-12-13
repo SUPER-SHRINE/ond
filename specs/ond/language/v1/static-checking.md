@@ -49,19 +49,10 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 - multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
 - map indexの読取り、2結果形式、代入の静的条件は[Map操作](./builtins.md#map操作)に従う
-- assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するbuiltin index・struct field、または適合するcustom `[]=`を持つ`collection[index]`とする
+- assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するindex・struct fieldとする
 - 代入の評価順、書込み時のbounds check、および各段階のfault動作は[実行時動作](./runtime-behavior.md#代入評価)に従う。
-- custom setterのreceiver、index、valueの型は選択済み`[]=`宣言へ完全一致することを成立条件とする
-
-getterは[operator解決](./expressions.md#user-defined-operator)で選んだindex読取り、setterは同じ規則で選んだindex書込みを表す。\
-両者は独立に解決し、それぞれcustom宣言またはbuiltin操作を選ぶ。
-
 - compound assignmentの左辺は`_`以外の代入先1個、右辺は式1個とし、実行順は[実行時動作](./runtime-behavior.md#代入評価)に従う
-  - 対応二項演算の結果型は通常storageの型と完全一致することを要求する
-  - getter、二項演算、setterがすべて静的に成立し、二項演算結果型がsetterの要求するvalue型と完全一致することを要求する
-  - builtin setterのvalue型は対象storageの要素型とする
-- index式の型は[operatorの型決定順](./expressions.md#user-defined-operator)で確定し、単純代入ではsetter、compoundではgetterとsetterへ同じindex値を適用する
-  - 残る未確定のliteralとliteralからなる式には、必要なcustom parameter文脈を照合する
+  - 対応二項演算の結果型は代入先の型と完全一致することを要求する
 - `++`と`--`は後置statementの構文である
 - 戻り値を持つ関数で本体末尾へ構文上到達できる入力はcompile errorとなる
   - `return`と`trap`は当該経路を終了し、blockは先行文から通常継続できる経路を次文へ接続する

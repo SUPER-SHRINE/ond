@@ -24,10 +24,7 @@
 | map生成 `make` | `make(M[, hint])` | 空のmapを生成する |
 | map削除 `delete` | `delete(m, k)` | 一致するentryを削除する |
 | slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
-| layout | `sizeof(T)`, `alignof(T)` | 型の size / alignment を `u32` で返す |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
-
-`len`、`sizeof`、`alignof` が参照する型の size の制約は [Data Layout](../../targets/kagura-v1/machine.md#5-data-layout) に従う。
 
 ## 4. `len`
 <!-- ond-spec-id: builtins/len -->
@@ -39,9 +36,8 @@
 var size: u32 = len(buffer)
 ```
 
-`len(value)`は[operator解決](./expressions.md#user-defined-operator)によりcustom宣言を先に選び、builtin lenを選んだ場合に以下を適用する。
+配列と、underlying型が配列である名前付き型に、以下の規則を適用する。
 
-- `value: [N]T`に対して使える
 - 配列長`N`を表すcompile-time constant `u32`を返す
 - operand は通常どおり一度評価する
 
@@ -50,9 +46,6 @@ operandに通常callを含む`len(f())`は、const初期値など定数値を要
 
 operand 内で評価される定数変換は範囲検査の対象となり、表現範囲外なら compile error とする。\
 `&&` / `||` の短絡評価で未評価となる部分には、通常の短絡規則を適用する。
-
-custom宣言のsignatureと結果型は[operator宣言](./expressions.md#user-defined-operator)を定義元とする。\
-custom宣言もいずれの組み込みlenも成立しない入力はcompile errorとなる。
 
 ### 4.2 Sliceに対する`len`と`cap`
 <!-- ond-spec-id: builtins/len-cap-slices -->
@@ -133,7 +126,7 @@ field名等のmember名には組み込み名の綴りを使える。
 <!-- ond-spec-id: builtins/compile-errors -->
 
 引数の個数・型・結果は各組み込みの[len](#4-len)、[here](#6-here)の定義を適用する。\
-custom lenのsignatureは[operator宣言](./expressions.md#user-defined-operator)、trapのoperandは[trap](#8-trap)を定義元とし、不成立の入力はcompile errorとなる。
+`trap`のoperandは[trap](#8-trap)の定義に従う。各組み込みの成立条件を満たさない入力はcompile errorとなる。
 
 ## Map操作
 <!-- ond-spec-id: builtins/maps -->

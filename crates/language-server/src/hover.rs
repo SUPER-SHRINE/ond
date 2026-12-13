@@ -1170,7 +1170,7 @@ mod tests {
 
     #[test]
     fn displays_operator_parameter_types_at_declarations_and_uses() {
-        let text = "package main\ntype List struct {}\noperator (list: *List) [](index: u32) -> *u32 { _ = index; trap \"unused\" }\n";
+        let text = "package main\ntype List struct {}\noperator (list: *List) +(index: u32) -> *u32 { _ = index; trap \"unused\" }\n";
 
         for occurrence in [0, 1] {
             let index = hover_at(text, "index", occurrence).expect("operator parameter hover");

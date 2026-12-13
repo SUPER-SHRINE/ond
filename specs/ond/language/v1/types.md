@@ -189,11 +189,11 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 - slice値にnil値はなく、sliceの等値演算は定義しない
 - `s[lo:hi]`はslice `s`のviewを作る。省略した`lo`は0、省略した`hi`は`len(s)`とする
 - slicingでは`0 <= lo <= hi <= len(s)`を要求し、結果のbaseは`s`と同じ、startは`s.start + lo`、lenとcapは`hi - lo`とする
-- sliceのindexとslicingは[operator解決](./expressions.md#user-defined-operator)を先に行い、builtinを選んだ場合はviewの範囲規則を適用する
+- sliceのindexとslicingはviewの範囲規則に従う
 - `s[i]`は`0 <= i < len(s)`を満たす要素へのaddressable accessとする
 - `&s[i]`はその時点のbacking storage中の要素を指し、appendがslice値を別のstorageへ移った後も保持される
 - sliceを介したindexとsliceの範囲検査は静的に決まる不成立をcompile errorとし、実行時に決まる不成立を回復不能なtrapとする
-- builtin slice indexまたはslicingをsliceへのmanaged referenceに適用する場合は、`(*p)[i]`または`(*p)[lo:hi]`のように明示的に参照外しする。named slice型のcustom operatorにはoperator解決規則を適用する
+- builtin slice indexまたはslicingをsliceへのmanaged referenceに適用する場合は、`(*p)[i]`または`(*p)[lo:hi]`のように明示的に参照外しする
 
 ## Map
 <!-- ond-spec-id: type-system/maps -->
@@ -221,7 +221,7 @@ hashを使う実装は、組み込み`==`で等しい値に同じhashを割り�
   - `N = 0` の配列に有効な index はない
 - Kagura targetの配列型とstruct型のsize上限、適用箇所、paddingとゼロサイズの扱いは[Data Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う
 - 配列の長さはコンパイル時定数でなければならない
-- 配列のindex演算は[operator解決](./expressions.md#user-defined-operator)を先に行い、builtinを選んだ場合に以下の配列access規則を適用する
+- 配列のindex演算は以下のaccess規則に従う
 - builtin配列アクセスは`array[index]`とする
 - index は integer でなければならない
 - 配列長取得は[builtin len](./builtins.md#41-配列に対する-len)に従う

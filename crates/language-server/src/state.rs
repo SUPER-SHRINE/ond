@@ -3248,7 +3248,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("managed/string/string.ond"),
-            "package string\ntype String struct {}\nfunc (value: String) Length() -> u32 { return 0 }\noperator (value: String) [] (index: u32) -> u32 { return value.Length() }\nfunc Broken(\n",
+            "package string\ntype String struct {}\nfunc (value: String) Length() -> u32 { return 0 }\noperator (value: String) + (index: u32) -> u32 { return value.Length() }\nfunc Broken(\n",
         )
         .unwrap();
 
@@ -4336,8 +4336,6 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
     _ = pointerExpr
     indexExpr := buf[0] + 1
     _ = indexExpr
-    layoutExpr := sizeof(u16) + 1
-    _ = layoutExpr
     deadOperand := false && (box.Value > 300)
     _ = deadOperand
     outer := narrow + 1
@@ -4388,7 +4386,6 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
                 ("methodExpr", "u8"),
                 ("pointerExpr", "u8"),
                 ("indexExpr", "u8"),
-                ("layoutExpr", "u32"),
                 ("deadOperand", "bool"),
                 ("reusedParameter", "u16"),
                 ("reusedLocal", "u16"),

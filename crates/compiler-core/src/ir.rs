@@ -103,9 +103,6 @@ pub mod ast {
         Mul,
         Div,
         Rem,
-        Index,
-        IndexSet,
-        Len,
     }
 
     #[derive(Debug, Clone)]
@@ -369,11 +366,6 @@ pub mod ast {
             hi: Box<Expr>,
             span: Span,
         },
-        LayoutQuery {
-            ty: Type,
-            alignment: bool,
-            span: Span,
-        },
         Selector {
             base: Box<Expr>,
             field: Ident,
@@ -453,7 +445,6 @@ pub mod ast {
                 | Self::MakeSlice { span, .. }
                 | Self::Spread(_, span)
                 | Self::SliceRange { span, .. }
-                | Self::LayoutQuery { span, .. }
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }
                 | Self::Cast { span, .. }
@@ -698,7 +689,6 @@ pub mod hir {
             overloaded: Option<Call>,
             span: Span,
         },
-        IndexAssign(Box<IndexAssignStmt>),
         MapWrite {
             map: Expr,
             key: Expr,
@@ -749,18 +739,6 @@ pub mod hir {
         pub labels: Vec<Expr>,
         pub body: Block,
         pub fallthrough: Option<Span>,
-    }
-
-    #[derive(Debug, Clone)]
-    pub struct IndexAssignStmt {
-        pub base: Expr,
-        pub index: Expr,
-        pub getter: Call,
-        pub values: ValueList,
-        pub op: ast::BinaryOp,
-        pub overloaded: Option<Call>,
-        pub setter: Call,
-        pub span: Span,
     }
 
     #[derive(Debug, Clone)]

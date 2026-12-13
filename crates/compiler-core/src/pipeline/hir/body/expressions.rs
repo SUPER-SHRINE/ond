@@ -168,26 +168,6 @@ impl BodyLowerer<'_> {
                 };
                 return self.lower_string_bytes(bytes, *span, expected);
             }
-            ast::Expr::LayoutQuery {
-                ty,
-                alignment,
-                span,
-            } => {
-                let ty = self.resolve_type(ty)?;
-                let (size, align) = match self.types.size_align_with_cause(ty) {
-                    Ok(layout) => layout,
-                    Err((cause, message)) => {
-                        if message == "struct layout overflow" && self.failure.is_none() {
-                            self.types.record_struct_layout_query(cause, *span);
-                        }
-                        return self.fail(*span, message);
-                    }
-                };
-                (
-                    hir::ExprKind::Integer(u64::from(if *alignment { align } else { size })),
-                    TypeId::U32,
-                )
-            }
             ast::Expr::Name(path) if path.segments.len() == 1 => {
                 let name = &path.segments[0].name;
                 if name == "_" {

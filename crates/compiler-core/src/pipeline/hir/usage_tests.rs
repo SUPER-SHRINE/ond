@@ -112,12 +112,12 @@ fn interface_requirements_are_exported() {
 #[test]
 fn an_inferred_private_type_keeps_its_operator_dependencies() {
     compile(
-        "package main\nimport \"test/shared\"\nfunc main() { _ = len(shared.New()) }\n",
+        "package main\nimport \"test/shared\"\nfunc main() { _ = shared.New() + (1 as u32) }\n",
         Some(
             "package shared
 type hidden struct {}
 func New() -> hidden { return hidden{} }
-operator (receiver: hidden) len() -> u32 { return helper() }
+operator (receiver: hidden) +(_: u32) -> u32 { return helper() }
 func helper() -> u32 { return 1 }
 ",
         ),
@@ -142,12 +142,12 @@ fn a_local_constant_in_a_type_expression_shadows_a_package_constant() {
 #[test]
 fn an_exported_operators_result_can_expose_another_operator() {
     let compilation = compile(
-        "package main\nimport \"test/shared\"\nfunc main() { _ = len(shared.Device{} + (0 as u32)) }\n",
+        "package main\nimport \"test/shared\"\nfunc main() { _ = (shared.Device{} + (0 as u32)) + (1 as u32) }\n",
         Some("package shared
 type Device struct {}
 type hidden struct {}
 operator (receiver: Device) +(_: u32) -> hidden { return hidden{} }
-operator (receiver: hidden) len() -> u32 { return helper() }
+operator (receiver: hidden) +(_: u32) -> u32 { return helper() }
 func helper() -> u32 { return 1 }
 "),
     ).unwrap();

@@ -82,7 +82,7 @@
 | FP-01 | constant binary32/binary64各演算、signed zero/Inf/NaN | [FP-01の定義元](../language/v1/runtime-behavior.md#floating-point-arithmetic) | [numeric-float-vectors](./cases/numeric-float-vectors.md)、[numeric-floats](./cases/numeric-floats.md)、[static-seed](./cases/static-seed.md) |
 | FP-02 | constant/runtimeの浮動小数点bits一致 | [FP-02の定義元](../language/v1/runtime-behavior.md#floating-point-arithmetic) | [binary64とf32の観測](./cases/numeric-wide.md#widefloat)、 [numeric-float-vectors](./cases/numeric-float-vectors.md) |
 | FIX-01 | 固定小数点の量子化、演算・比較、除数zeroと範囲外 | [固定小数点算術](../language/v1/runtime-behavior.md#fixed-point-arithmetic) | [numeric-wide](./cases/numeric-wide.md) |
-| OP-01 | operatorごとのoperand型・result型と型不一致error | [OP-01の定義元](../language/v1/expressions.md#式と評価順) | [boundaries-conversions](./cases/boundaries-conversions.md)、[boundaries-operators](./cases/boundaries-operators.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
+| OP-01 | operatorごとのoperand型・result型と型不一致error | [OP-01の定義元](../language/v1/expressions.md#式と評価順) | [boundaries-conversions](./cases/boundaries-conversions.md)、[boundaries-operators](./cases/boundaries-operators.md)、[operator-contracts](./cases/operator-contracts.md) |
 | EVAL-01 | &&/\|\|短絡、callee→引数の左から右 | [EVAL-01の定義元](../language/v1/expressions.md#式と評価順) | [static-constant-contexts](./cases/static-constant-contexts.md) |
 | EVAL-02 | 一般operand、代入LHSのindex/pointer→RHS→書込順 | [EVAL-02の定義元](../language/v1/statements.md#静的成立条件) | [static-evaluation](./cases/static-evaluation.md) 、[operator-contracts](./cases/operator-contracts.md) |
 
@@ -103,8 +103,7 @@
 | STR-01 | UTF-8・emoji・任意byte escapeとbyte len、raw string | [STR-01の定義元](../language/v1/expressions.md#文字列リテラル) | [static-seed](./cases/static-seed.md) |
 | STR-02 | `string`値、byte操作、zero、連結、slice変換、範囲と不変性 | [文字列型](../language/v1/types.md#文字列型) | [文字列の演算と変換](./cases/string-lambda-defer.md#文字列の演算と変換)、[不成立入力](./cases/string-lambda-defer.md#不成立入力) |
 | LEN-01 | builtin配列lenは定数u32を返しoperandを1回評価 | [LEN-01の定義元](../language/v1/builtins.md#41-配列に対する-len) | [array_len_preserves_one_operand_side_effect_and_runtime_faultsの入力・期待](./implementation-index.md#既存回帰と要件) |
-| BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
-| BI-04 | sizeof/alignofの型operandとlayout値 | [BI-04の定義元](../language/v1/builtins.md#組み込み構文) | [layout-operators](./cases/layout-operators.md) |
+| BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md) |
 | BI-05 | hereの型・arity・論理位置 | [BI-05の定義元](../language/v1/builtins.md#6-here) | [boundaries-builtins](./cases/boundaries-builtins.md)、[hereの論理位置](./cases/boundaries-builtins.md#hereの論理位置) |
 | MEM-03 | bounds check失敗のnon-return/fault契約 | [MEM-03の定義元](../language/v1/execution.md#メモリ管理) | [bounds_fault_precedes_destination_writeの入力・期待](./implementation-index.md#既存回帰と要件) |
 | MEM-04 | raw pointerの有効領域と寿命を利用側が管理 | [MEM-04の定義元](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw pointer](./cases/raw-pointer.md) |

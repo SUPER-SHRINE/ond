@@ -1047,7 +1047,6 @@ fn find_in_expr<'a>(
                 })
             })
         }
-        ast::Expr::LayoutQuery { ty, .. } => find_in_type(ty, offset, function),
         ast::Expr::Literal(_) => None,
     }
 }

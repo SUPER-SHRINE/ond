@@ -29,8 +29,5 @@ fn operator_symbol_name(operator: ast::OperatorName) -> &'static str {
         ast::OperatorName::Mul => "mul",
         ast::OperatorName::Div => "div",
         ast::OperatorName::Rem => "rem",
-        ast::OperatorName::Index => "index",
-        ast::OperatorName::IndexSet => "index_set",
-        ast::OperatorName::Len => "len",
     }
 }

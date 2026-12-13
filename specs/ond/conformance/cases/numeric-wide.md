@@ -186,7 +186,7 @@ var ValidQ32: q32 = 1.0
 ## WIDE.abi
 <!-- ond-spec-id: conformance/numeric-wide/abi -->
 
-要件は `OUT-01` と `BI-04`。\
+要件は`OUT-01`とする。layoutは[Data Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。\
 `split` へ制御が移った時点の `r1..r5` は順に1、2、3、4、5とする。\
 そのときの `[CFA]`、`[CFA+4]`、`[CFA+8]` は順に `0x55667788`、`0x11223344`、9となる。\
 return直後の `r1..r4` は順に `0x55667788`、`0x11223344`、9、15である。\
@@ -207,8 +207,7 @@ func main() {
     var value, last, sum = split(1,2,3,4,5,wide,9)
     var same, float, fixed = memory(value)
     Layout.b = float
-    if same == wide && last == 9 && sum == 15 && float == 1 && fixed == 2 &&
-        sizeof(u64) == 8 && alignof(q32) == 4 && sizeof(L) == 16 {
+    if same == wide && last == 9 && sum == 15 && float == 1 && fixed == 2 {
         unsafe { *(4294934608 as u32 as raw *u32) = 1 }
     }
 }
