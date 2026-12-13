@@ -88,7 +88,7 @@ package tableと型記述子のsymbol参照は、addend 0のAbs32 relocationで�
 記述子が読むbyte範囲は、tag 1では4 byte、配列では最後の要素が読む範囲の末尾、structでは最後の対象fieldが読む範囲の末尾で定まる。\
 配列の要素数とstructの対象field数は正とする。\
 配列strideとstruct field offsetは4の倍数とし、隣接する走査範囲は互いに分離する。\
-tag 4はheap payloadに用いる。slice backing storageでは`N`をcapacity、strideを`sizeof(T)`とし、各cellは[Data Layout](./machine.md#5-data-layout)のslice backing layoutに従う。\
+tag 4はheap payloadに用いる。slice backing storageでは`N`をcapacity、strideを要素型`T`のbyte単位のサイズとし、各cellは[Data Layout](./machine.md#5-data-layout)のslice backing layoutに従う。\
 受け渡したmap handleから到達可能なentryのkeyとvalueには、生存中の他の値と同じ走査を適用する。\
 走査の範囲端はu32の表現範囲に収める。
 

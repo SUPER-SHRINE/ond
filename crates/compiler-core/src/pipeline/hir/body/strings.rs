@@ -46,18 +46,6 @@ impl BodyLowerer<'_> {
                 span: *span,
             });
         }
-        if let Some(call) =
-            self.matching_operator_call(ast::OperatorName::Len, vec![value.clone()], *span)?
-        {
-            let [ty] = call.signature.returns.as_slice() else {
-                return self.fail(*span, "len operator must return one value");
-            };
-            return Some(hir::Expr {
-                ty: *ty,
-                kind: hir::ExprKind::Call(Box::new(call)),
-                span: *span,
-            });
-        }
         if let Some(TypeKind::Array { length, .. }) = self.types.underlying_kind(value.ty) {
             return Some(hir::Expr {
                 kind: hir::ExprKind::EvaluatedLength {
@@ -81,10 +69,7 @@ impl BodyLowerer<'_> {
                 span: *span,
             });
         }
-        self.fail(
-            *span,
-            "len requires an array, slice, string, or matching operator",
-        )
+        self.fail(*span, "len requires an array, slice, map, or string")
     }
 
     pub(super) fn value_builtin(&self, source: &ast::Expr) -> bool {

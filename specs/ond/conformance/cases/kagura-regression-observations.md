@@ -64,6 +64,6 @@ fault付き検査では、`main.Data`の先頭要素への2回目の32-bit read�
 ## Layoutの実装追跡と外部case
 <!-- ond-spec-id: conformance/kagura-regression/layout-tracking -->
 
-外部のlayout値は[BI-04](./layout-operators.md)、ABIは[引数](../../targets/kagura-v1/abi.md#4-arguments)と[戻り値](../../targets/kagura-v1/abi.md#5-return-values)、local storageの寿命と配置のcaseは[MEM-05](./memory-placement.md)を参照する。\
+外部のlayout値は[Data Layout](../../targets/kagura-v1/machine.md#5-data-layout)、ABIは[引数](../../targets/kagura-v1/abi.md#4-arguments)と[戻り値](../../targets/kagura-v1/abi.md#5-return-values)、local storageの寿命と配置のcaseは[MEM-05](./memory-placement.md)を参照する。\
 外部のglobal値と初期化は[global入力](./regression-observations.md#globals_are_zeroed_or_initialized_from_compile_time_values)、Object条件は[成果物](../../artifacts.md#object)を定義元とする。\
 実装検査IDのscopeと対応規範は[Sourceとの管理境界](../../../../AGENTS.md#sourceとの管理境界)に記す。

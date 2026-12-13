@@ -23,35 +23,16 @@ pub(super) fn validate(types: &mut TypeTable, diagnostics: &mut Diagnostics) {
         }
     }
     let mut reported = HashSet::new();
-    let mut rejected_structs = HashSet::new();
-    let mut struct_errors = Diagnostics::new();
     for site in types.take_struct_layout_sites() {
         if bounded_layout(types, site.id, &mut layouts).is_some_and(|(size, _)| size == TOO_LARGE)
             && reported.insert((site.id, site.span))
         {
-            rejected_structs.insert(site.id);
-            struct_errors.push(
+            diagnostics.push(
                 Diagnostic::error(site.span, "struct layout overflow")
                     .with_note("struct size including padding must not exceed 4294967295 bytes"),
             );
         }
     }
-    // A failed query stops expression lowering immediately. Prefer the type
-    // diagnostics when the same layout was rejected here at its source sites.
-    let covered_queries = types
-        .take_struct_layout_queries()
-        .into_iter()
-        .filter_map(|(id, span)| rejected_structs.contains(&id).then_some(span))
-        .collect::<HashSet<_>>();
-    if !covered_queries.is_empty() {
-        diagnostics.retain(|diagnostic| {
-            diagnostic.message != "struct layout overflow"
-                || !std::iter::once(&diagnostic.primary)
-                    .chain(&diagnostic.related)
-                    .any(|label| covered_queries.contains(&label.span))
-        });
-    }
-    diagnostics.extend(struct_errors);
 }
 
 fn bounded_layout(

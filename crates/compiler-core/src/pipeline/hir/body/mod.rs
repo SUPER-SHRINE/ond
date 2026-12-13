@@ -11,7 +11,6 @@ mod closures;
 mod composites;
 mod composition;
 mod compound_assignment;
-mod compound_index;
 mod constants;
 mod defer;
 mod expressions;

@@ -73,29 +73,21 @@
 | --- | ---: | --- |
 | 単項 `+`、`-` | 1 | 任意の型1個 |
 | 二項 `+`、`-`、`*`、`/`、`%` | 2 | 任意の型1個 |
-| `[]` | 2 | 任意の型1個 |
-| `[]=` | 3 | 0個 |
-| `len` | 1 | 明示した`u32`1個 |
 
 receiverは同じpackageで宣言した名前付き型またはそのpointerとする。\
-演算構文は、operandの静的型に適合するcustom operatorを先に選び、適合するcustom宣言がない場合にunderlying型が継承するbuiltin演算を適用する。\
-この順序は算術、index読取り、index書込み、lenの各kindに適用する。[Map操作](./builtins.md#map操作)に示す組み込み操作は同節の規則で解決する。\
+対応する算術演算は、operandの静的型に適合するcustom operatorを先に選び、適合するcustom宣言がない場合にunderlying型が継承するbuiltin演算を適用する。\
 receiverの調整は下記method同等の1段規則、残りのoperandは型の完全一致を成立条件とする。\
-index式を含むoperandの変数、型付き定数、call結果、明示変換、および既に型が確定した値や演算固有条件から定まる通常の演算結果型を、custom候補の選択前に通常の型規則で決める。\
+operandの変数、型付き定数、call結果、明示変換、および既に型が確定した値や演算固有条件から定まる通常の演算結果型を、custom候補の選択前に通常の型規則で決める。\
 残る未確定のliteralとliteralからなる式には、custom候補の対応parameter型の文脈で通常の型検査を適用し、整数定数には[値要求境界](#integer-constant-arithmetic)で範囲を検査する。\
 対応する文脈を得ない未確定のliteralには[既定型](./types.md#型同一性)を適用する。\
-同じindex式のread/writeに異なるparameter型の文脈が必要で、式内から型が確定しない場合はcompile errorとする。\
 文脈に対する型不適合と範囲外はcompile errorとなる。\
 receiver、kind、operand数と他の型で定まるcustom候補のliteral型・範囲または結果型が不成立なら、その候補のerrorとしてcompileを失敗させる。\
 要求result型は候補選択に用いず、選んだcustom宣言のresult型を通常の要求型と照合し、不一致ならcompile errorとなる。
 
-`[]`が返すpointerへの後続selectorは、通常のpointer field access規則に従う。\
-operator index結果を直接address取得する`&collection[index]`はcompile errorとなる。\
-custom operatorの起動は通常の関数呼出しとして評価し、custom lenを含め[通常callのconst適格性](./declarations.md#宣言)を適用する。\
-custom indexの代入とcompound assignmentは[代入規則](./statements.md#静的成立条件)に従う。
+custom operatorの起動は通常の関数呼出しとして評価する。[const適格性](./declarations.md#宣言)も通常の関数呼出しと同じ規則に従う。
 
 - 同じreceiver基底型ではoperator kindとoperand数が同じ宣言を重複できない
-  - 重複判定はreceiver基底型、kindとoperand数を使い、単項と二項、`[]`と`[]=`を区別する
+  - 重複判定はreceiver基底型、kindとoperand数を使い、単項と二項を区別する
   - operator は import alias を介した明示参照なしに解決候補となる
 - operator候補はreceiver基底の名前付き型を宣言したpackageだけから選ぶ
   - 呼出し元fileがそのpackageを直接importしているか、別package経由で値を得たか、import aliasを使うかには依存しない

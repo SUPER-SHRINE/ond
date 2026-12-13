@@ -103,21 +103,6 @@ impl Parser {
                 self.bump();
                 ast::OperatorName::Rem
             }
-            TokenKind::LBracket => {
-                self.bump();
-                self.expect(TokenKind::RBracket, "`]`")?;
-                if self.at(TokenKind::Assign) {
-                    self.mark(Mark::Tight);
-                    self.bump();
-                    ast::OperatorName::IndexSet
-                } else {
-                    ast::OperatorName::Index
-                }
-            }
-            TokenKind::Identifier if self.current().text == "len" => {
-                self.bump();
-                ast::OperatorName::Len
-            }
             _ => return Err(self.error_here("expected overloadable operator")),
         };
         let mut signature = self.parse_signature()?;
@@ -896,20 +881,6 @@ impl Parser {
                 })
             }
             TokenKind::Identifier => {
-                if matches!(self.current().text.as_str(), "sizeof" | "alignof")
-                    && self.peek_kind(1) == Some(TokenKind::LParen)
-                {
-                    let token = self.bump();
-                    self.mark(Mark::Tight);
-                    self.bump();
-                    let ty = self.parse_type()?;
-                    let end = self.expect(TokenKind::RParen, "`)`")?;
-                    return Ok(ast::Expr::LayoutQuery {
-                        ty,
-                        alignment: token.text == "alignof",
-                        span: join_spans(token.span, end),
-                    });
-                }
                 if self.current().text == "make" && self.peek_kind(1) == Some(TokenKind::LParen) {
                     let start = self.bump().span;
                     self.mark(Mark::List);

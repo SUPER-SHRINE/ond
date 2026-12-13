@@ -56,7 +56,7 @@ fn lambdas_snapshot_locals_transitively_and_call_with_standard_signatures() {
         }
         func calc()->u32 {
             var snapshot, shared = build(17)
-            if snapshot == nil || nil == shared || sizeof(func()) != 8 { return 1 }
+            if snapshot == nil || nil == shared { return 1 }
             var absent:func()
             if absent != nil { return 2 }
             var a = func(x:u32)->u32 { return x+1 }(1)

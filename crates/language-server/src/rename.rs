@@ -917,7 +917,6 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
                 collect_expr_identifier_spans(&element.value, spans);
             }
         }
-        ast::Expr::LayoutQuery { ty, .. } => collect_type_identifier_spans(ty, spans),
     }
 }
 

@@ -25,7 +25,7 @@ func change() -> u32 {
     return 0
 }
 func calc() -> u32 {
-    if Empty.Field != nil || sizeof(Reader) != 12 || alignof(Reader) != 4 { return 0 }
+    if Empty.Field != nil { return 0 }
     value.Value = 3
     var snapshot = value as Reader
     var reference = (&value) as Mutable

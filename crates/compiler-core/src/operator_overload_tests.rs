@@ -47,95 +47,7 @@ func main() {_ = observe }
 }
 
 #[test]
-fn compound_index_assignment_freezes_getter_and_setter_receivers() {
-    let compilation = test_support::compile(
-        r#"package main
-type Buffer struct { values: [1]u32 }
-operator (self: *Buffer) [](index: u32) -> u32 { return self.values[index] }
-operator (self: *Buffer) []=(index: u32, value: u32) { self.values[index] = value }
-func redirect(pointer: **Buffer, target: *Buffer) -> u32 {
-    *pointer = target
-    return 1
-}
-func observe() -> (u32, u32) {
-    a := Buffer{values: [1]u32{4}}
-    b := Buffer{values: [1]u32{20}}
-    pointer := &a
-    (&pointer)[0] += redirect(&pointer, &b)
-    return a.values[0], b.values[0]
-}
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("compound index assignment should compile");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [5, 20]
-    );
-}
-
-#[test]
-fn compound_index_assignment_resolves_getter_before_index() {
-    let compilation = test_support::compile(
-        r#"package main
-type Buffer struct { values: [1]u32 }
-operator (self: *Buffer) [](index: u32) -> u32 { return self.values[index] }
-operator (self: *Buffer) []=(index: u32, value: u32) { self.values[index] = value }
-func redirect(pointer: **Buffer, target: *Buffer) -> u32 {
-    *pointer = target
-    return 0
-}
-func observe() -> (u32, u32) {
-    a := Buffer{values: [1]u32{4}}
-    b := Buffer{values: [1]u32{20}}
-    pointer := &a
-    (&pointer)[redirect(&pointer, &b)] += 1
-    return a.values[0], b.values[0]
-}
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("compound index assignment should compile");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [5, 20]
-    );
-}
-
-#[test]
-fn compound_index_assignment_dereferences_binary_receiver_before_rhs() {
-    let compilation = test_support::compile(
-        r#"package main
-type N struct { value: u32 }
-type Buffer struct { values: [1]N }
-var result: N
-operator (self: *Buffer) [](index: u32) -> *N { return &self.values[index] }
-operator (self: *Buffer) []=(index: u32, value: *N) { self.values[index] = *value }
-operator (self: N) + (other: u32) -> *N {
-    result.value = self.value + other
-    return &result
-}
-func change(value: *N) -> u32 { value.value = 9; return 2 }
-func observe() -> u32 {
-    buffer := Buffer{values: [1]N{N{value: 1}}}
-    buffer[0] += change(&buffer.values[0])
-    return buffer.values[0].value
-}
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("compound index assignment should compile");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [3]
-    );
-}
-
-#[test]
-fn unary_binary_and_len_operators_execute() {
+fn unary_and_binary_operators_execute() {
     test_support::compile(
         r#"package main
 
@@ -149,13 +61,9 @@ operator (value: Number) - () -> Number {
     return Number{value: 0 - value.value}
 }
 
-operator (value: Number) len() -> u32 {
-    return value.value as u32
-}
-
-func observe() -> (i32, u32) {
+func observe() -> i32 {
     value := -Number{value: 3} + Number{value: 8}
-    return value.value, len(value)
+    return value.value
 }
 
 func main() {_ = observe }
@@ -163,41 +71,6 @@ func main() {_ = observe }
         None,
     )
     .expect("operators should compile");
-}
-
-#[test]
-fn index_getter_and_setter_execute() {
-    let compilation = test_support::compile(
-        r#"package main
-
-type Buffer struct {
-    values: [2]u32
-}
-
-operator (buffer: *Buffer) [](index: u32) -> *u32 {
-    return &buffer.values[index]
-}
-
-operator (buffer: *Buffer) []=(index: u32, value: u32) {
-    buffer.values[index] = value
-}
-
-func observe() -> u32 {
-    buffer := Buffer{values: [2]u32{4, 9}}
-    buffer[1] = 12
-    return *buffer[1]
-}
-
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("index operators should compile");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [12]
-    );
 }
 
 #[test]
@@ -244,45 +117,6 @@ func main() {_ = observe }
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [11]
-    );
-}
-
-#[test]
-fn compound_index_assignment_evaluates_index_once() {
-    let compilation = test_support::compile(
-        r#"package main
-
-type Buffer struct { values: [1]u32 }
-
-operator (buffer: *Buffer) [](index: u32) -> u32 {
-    return buffer.values[index]
-}
-
-operator (buffer: *Buffer) []=(index: u32, value: u32) {
-    buffer.values[index] = value
-}
-
-func next(calls: *u32) -> u32 {
-    *calls += 1
-    return 0
-}
-
-func observe() -> (u32, u32) {
-    buffer := Buffer{values: [1]u32{4}}
-    var calls: u32 = 0
-    (&buffer)[next(&calls)] += 3
-    return buffer.values[0], calls
-}
-
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("compound index assignment should compile");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [7, 1]
     );
 }
 
@@ -434,126 +268,6 @@ func main() {
 }
 
 #[test]
-fn pointer_operators_are_found_through_a_bridge_import() {
-    let compilation = test_support::compile_files(&[
-        (
-            "main.ond",
-            r#"package main
-import facade "test/bridge"
-
-func observe() -> u32 {
-    values := facade.Make()
-    return *(&values)[0]
-}
-
-func main() {_ = observe }
-"#,
-        ),
-        (
-            "bridge/bridge.ond",
-            r#"package bridge
-import ownerpkg "test/owner"
-
-func Make() -> ownerpkg.Values {
-    return ownerpkg.Values{Data: [1]u32{37}}
-}
-"#,
-        ),
-        (
-            "owner/owner.ond",
-            r#"package owner
-
-type Values struct { Data: [1]u32 }
-
-operator (values: *Values) [](index: u32) -> *u32 {
-    return &values.Data[index]
-}
-"#,
-        ),
-    ])
-    .expect("pointer operators should be found in the receiver owner package");
-
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [37]
-    );
-}
-
-#[test]
-fn imported_struct_operators_are_discovered_from_the_owner_package() {
-    test_support::compile(
-        r#"package main
-import "test/shared"
-
-type Pair struct { Values: [1]u32 }
-func (pair: *Pair) Get(index: u32) -> u32 { return pair.Values[index] }
-
-func main() {
-    pair := Pair{Values: [1]u32{7}}
-    var values = shared.List{Values:pair.Values}
-    _ = values[0]
-}
-"#,
-        Some(
-            r#"package shared
-
-type List struct { Values: [1]u32 }
-func (values: List) Get(index: u32) -> u32 { return values.Values[index] }
-
-operator (values: List) [](index: u32) -> u32 {
-    return values.Get(index)
-}
-"#,
-        ),
-    )
-    .expect("an imported struct operator should be available by operand type");
-}
-
-#[test]
-fn struct_operators_are_found_through_a_bridge_import() {
-    test_support::compile_files(&[
-        (
-            "main.ond",
-            r#"package main
-import facade "test/bridge"
-
-func main() {
-    values := facade.Make()
-    _ = values[0]
-}
-"#,
-        ),
-        (
-            "bridge/bridge.ond",
-            r#"package bridge
-import ownerpkg "test/owner"
-
-type Pair struct { Values: [1]u32 }
-var pair = Pair{Values: [1]u32{37}}
-func (pair: *Pair) Get(index: u32) -> u32 { return pair.Values[index] }
-
-func Make() -> ownerpkg.List {
-    return ownerpkg.List{Values:pair.Values}
-}
-"#,
-        ),
-        (
-            "owner/owner.ond",
-            r#"package owner
-
-type List struct { Values: [1]u32 }
-func (values: List) Get(index: u32) -> u32 { return values.Values[index] }
-
-operator (values: List) [](index: u32) -> u32 {
-    return values.Get(index)
-}
-"#,
-        ),
-    ])
-    .expect("struct operators should be found in the receiver owner package");
-}
-
-#[test]
 fn compound_assignment_passes_the_resolved_pointer_receiver() {
     let compilation = test_support::compile(
         r#"package main
@@ -578,29 +292,6 @@ func main() {_ = observe }
 }
 
 #[test]
-fn compound_index_assignment_reuses_the_base_with_resolved_receivers() {
-    let compilation = test_support::compile(
-        r#"package main
-type Buffer struct { values: [1]u32 }
-operator (self: *Buffer) [](index: u32) -> u32 { return self.values[index] }
-operator (self: *Buffer) []=(index: u32, value: u32) { self.values[index] = value }
-func observe() -> u32 {
-    buffer := Buffer{values: [1]u32{4}}
-    buffer[0] += 1
-    return buffer.values[0]
-}
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("compound index assignment should auto-address getter and setter self");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [5]
-    );
-}
-
-#[test]
 fn double_pointer_operand_finds_pointer_receiver_in_one_step() {
     let compilation = test_support::compile(
         r#"package main
@@ -619,34 +310,6 @@ func main() {_ = observe }
     assert_eq!(
         memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
         [3]
-    );
-}
-
-#[test]
-fn compound_index_assignment_evaluates_converted_base_once() {
-    let compilation = test_support::compile(
-        r#"package main
-type Buffer struct { values: [1]u32 }
-operator (self: *Buffer) [](index: u32) -> u32 { return self.values[index] }
-operator (self: *Buffer) []=(index: u32, value: u32) { self.values[index] = value }
-func next(buffer: *Buffer, calls: *u32) -> *Buffer {
-    *calls += 1
-    return buffer
-}
-func observe() -> (u32, u32) {
-    buffer := Buffer{values: [1]u32{4}}
-    var calls: u32 = 0
-    (*next(&buffer, &calls))[0] += 1
-    return buffer.values[0], calls
-}
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("converted base should be evaluated once");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [5, 1]
     );
 }
 
@@ -697,25 +360,15 @@ func main() {
 }
 
 #[test]
-fn compound_index_assignment_passes_dereferenced_receivers() {
-    let compilation = test_support::compile(
-        r#"package main
-type Buffer struct { values: [1]u32 }
-operator (self: *Buffer) [](index: u32) -> u32 { return self.values[index] }
-operator (self: *Buffer) []=(index: u32, value: u32) { self.values[index] = value }
-func observe() -> u32 {
-    buffer := Buffer{values: [1]u32{4}}
-    pointer := &buffer
-    (&pointer)[0] += 1
-    return buffer.values[0]
-}
-func main() {_ = observe }
-"#,
-        None,
-    )
-    .expect("compound index getter and setter should auto-dereference self");
-    assert_eq!(
-        memory_test_vm::execute(&compilation.mir, "main.observe", &[]).unwrap(),
-        [5]
-    );
+fn index_and_len_operator_declarations_are_rejected() {
+    for (operator, signature, cause) in [
+        ("[]", "(i: u32) -> u32", "["),
+        ("[]=", "(i: u32, v: u32)", "["),
+        ("len", "() -> u32", "len"),
+    ] {
+        let declaration =
+            format!("operator (receiver: Buffer) {operator}{signature} {{ trap \"unused\" }}");
+        let source = format!("package main\ntype Buffer [1]u32\n{declaration}\nfunc main() {{}}\n");
+        test_support::reject(&source, None, "expected overloadable operator", cause);
+    }
 }

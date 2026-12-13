@@ -736,7 +736,7 @@ fn find_completion_selector_in_expr<'a>(
                 .and_then(|key| find_completion_selector_in_expr(key, marker, function))
                 .or_else(|| find_completion_selector_in_expr(&element.value, marker, function))
         }),
-        ast::Expr::Literal(_) | ast::Expr::Name(_) | ast::Expr::LayoutQuery { .. } => None,
+        ast::Expr::Literal(_) | ast::Expr::Name(_) => None,
     }
 }
 
@@ -1248,7 +1248,6 @@ fn resolve_project_completion_expr_type_with<'a>(
         ast::Expr::Literal(ast::Literal::Bool(_, span)) => {
             Some(typed(primitive_type("bool", *span)))
         }
-        ast::Expr::LayoutQuery { span, .. } => Some(typed(primitive_type("u32", *span))),
         ast::Expr::Name(path) if !path.segments.is_empty() => {
             if let [name] = path.segments.as_slice() {
                 if let Some(ty) = lookup.value(project, package, file, name) {

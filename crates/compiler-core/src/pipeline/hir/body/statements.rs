@@ -229,89 +229,25 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Assign(assignment) => {
-                        let plain_index = assignment.op.is_none()
-                            && assignment.targets.len() == 1
-                            && assignment.values.len() == 1
-                            && matches!(&assignment.targets[0], ast::Expr::Index { .. });
-                        for target in &assignment.targets {
-                            if !plain_index && self.read_only_target(target) {
-                                return self.fail(target.span(), "cannot assign to a constant");
-                            }
-                        }
-                        if let Some(op) = assignment.op
-                            && assignment.targets.len() == 1
-                            && (assignment.implicit_one || assignment.values.len() == 1)
-                            && let ast::Expr::Index { base, index, .. } = &assignment.targets[0]
-                        {
-                            statements.extend(self.lower_compound_index(
-                                base,
-                                index,
-                                assignment.values.first(),
-                                op,
-                                assignment.span,
-                            )?);
-                            return Some(());
-                        }
-                        if plain_index
-                            && let ast::Expr::Index { base, index, .. } = &assignment.targets[0]
-                        {
+                        if let (None, [ast::Expr::Index { base, index, .. }], [value]) = (
+                            assignment.op,
+                            assignment.targets.as_slice(),
+                            assignment.values.as_slice(),
+                        ) {
                             let base = self.lower_expr(base, None)?;
                             if self.map_types(base.ty).is_some() {
                                 statements.push(self.lower_map_write(
                                     base,
                                     index,
-                                    Some(&assignment.values[0]),
+                                    Some(value),
                                     assignment.span,
                                 )?);
                                 return Some(());
                             }
-                            if self.read_only_target(&assignment.targets[0]) {
-                                return self.fail(
-                                    assignment.targets[0].span(),
-                                    "cannot assign to a constant",
-                                );
-                            }
-                            let known_index = if super::expressions::contextual_literal(index) {
-                                None
-                            } else {
-                                Some(self.lower_value(index, None)?)
-                            };
-                            let source_value = &assignment.values[0];
-                            let known_value =
-                                if super::expressions::contextual_literal(source_value) {
-                                    None
-                                } else {
-                                    Some(self.lower_value(source_value, None)?)
-                                };
-                            let expected = self.unique_operator_parameter_types(
-                                ast::OperatorName::IndexSet,
-                                &base,
-                                &[
-                                    Some(base.ty),
-                                    known_index.as_ref().map(|value| value.ty),
-                                    known_value.as_ref().map(|value| value.ty),
-                                ],
-                                assignment.span,
-                            );
-                            if let Some(expected) = expected {
-                                let index = if let Some(index) = known_index {
-                                    index
-                                } else {
-                                    self.lower_value(index, Some(expected[1]))?
-                                };
-                                let value = if let Some(value) = known_value {
-                                    value
-                                } else {
-                                    self.lower_value(&assignment.values[0], Some(expected[2]))?
-                                };
-                                if let Some(call) = self.matching_operator_call(
-                                    ast::OperatorName::IndexSet,
-                                    vec![base, index, value],
-                                    assignment.span,
-                                )? {
-                                    statements.push(hir::Stmt::Call(call));
-                                    return Some(());
-                                }
+                        }
+                        for target in &assignment.targets {
+                            if self.read_only_target(target) {
+                                return self.fail(target.span(), "cannot assign to a constant");
                             }
                         }
                         for target in &assignment.targets {
@@ -351,7 +287,7 @@ impl BodyLowerer<'_> {
                                 }
                             }
                         }
-                        let targets = assignment
+                        let mut targets = assignment
                         .targets
                         .iter()
                         .map(|target| {
@@ -366,7 +302,7 @@ impl BodyLowerer<'_> {
                             .collect::<Vec<_>>();
                         let mut overloaded = None;
                         let values = if let Some(op) = assignment.op {
-                            let Some(target) = targets.first().and_then(Option::as_ref) else {
+                            let Some(target) = targets.first_mut().and_then(Option::as_mut) else {
                                 return self.fail(
                                     assignment.span,
                                     "compound assignment target cannot be `_`",
@@ -374,6 +310,7 @@ impl BodyLowerer<'_> {
                             };
                             let (values, call) = self.compound_values(assignment, target, op)?;
                             overloaded = call;
+                            self.capture_compound_index_base(target);
                             values
                         } else {
                             self.lower_values(

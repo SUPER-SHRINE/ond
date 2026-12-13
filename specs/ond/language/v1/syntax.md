@@ -8,7 +8,7 @@
 
 ```ebnf
 TopLevelDecl  = ConstDecl | VarDecl | TypeDecl | FuncDecl | OperatorDecl .
-OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" | "[" "]" [ "=" ] | "len" ) FixedSignature Block .
+OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" ) FixedSignature Block .
 ConstDecl     = "const" ConstSpec | "const" "(" { ConstSpec ";" } ")" .
 ConstSpec     = IdentifierList [ ":" Type ] "=" ExpressionList .
 VarDecl       = "var" VarSpec | "var" "(" { VarSpec ";" } ")" .
@@ -54,10 +54,9 @@ ArgumentList  = Argument { "," Argument } [ "," ] .
 Argument      = Expression | Spread .
 Spread        = Expression "..." .
 Conversion    = "as" Type .
-Operand       = Literal | FuncLit | LayoutExpr | MakeExpr | identifier | QualifiedIdent | "(" Expression ")" .
+Operand       = Literal | FuncLit | MakeExpr | identifier | QualifiedIdent | "(" Expression ")" .
 MakeExpr      = "make" "(" Type { "," Expression } [ "," ] ")" .
 FuncLit       = "func" Signature Block .
-LayoutExpr    = ( "sizeof" | "alignof" ) "(" Type ")" .
 Literal       = BasicLit | CompositeLit .
 BasicLit      = int_lit | float_lit | string_lit | "true" | "false" | "nil" .
 CompositeLit  = LiteralType "{" [ ElementList [ "," ] ] "}" .
