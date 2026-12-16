@@ -585,6 +585,15 @@ impl Parser {
         let start = self.bump().span;
         let kind = if self.at(TokenKind::LBrace) {
             ast::ForKind::Infinite
+        } else if self.iteration_header() {
+            let mut bindings = vec![self.expect_binding_ident()?];
+            while self.at(TokenKind::Comma) {
+                self.bump();
+                bindings.push(self.expect_binding_ident()?);
+            }
+            self.expect(TokenKind::In, "`in`")?;
+            let source = self.in_header(HeaderMode::Body, |p| p.parse_expression())?;
+            ast::ForKind::Iteration { bindings, source }
         } else {
             let first = if self.at(TokenKind::Semi) {
                 None
@@ -627,6 +636,18 @@ impl Parser {
             kind,
             body,
         })
+    }
+
+    fn iteration_header(&self) -> bool {
+        let mut offset = 0;
+        while self.peek_kind(offset) == Some(TokenKind::Identifier) {
+            match self.peek_kind(offset + 1) {
+                Some(TokenKind::In) => return true,
+                Some(TokenKind::Comma) => offset += 2,
+                _ => break,
+            }
+        }
+        false
     }
 
     fn parse_simple_stmt(&mut self) -> Result<ast::Stmt, Diagnostics> {

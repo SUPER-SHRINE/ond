@@ -192,6 +192,7 @@ pub fn keyword_completion_items() -> Vec<Value> {
         "default",
         "fallthrough",
         "for",
+        "in",
         "true",
         "false",
         "nil",
@@ -649,6 +650,9 @@ fn find_completion_selector_in_stmt<'a>(
         ast::Stmt::For(stmt) => {
             let in_kind = match &stmt.kind {
                 ast::ForKind::Infinite => None,
+                ast::ForKind::Iteration { source, .. } => {
+                    find_completion_selector_in_expr(source, marker, function)
+                }
                 ast::ForKind::While(condition) => {
                     find_completion_selector_in_expr(condition, marker, function)
                 }
@@ -1688,6 +1692,40 @@ fn collect_project_completion_local_types<'a>(
                 }
             }
             ast::Stmt::For(stmt) if limit <= stmt.span.end => {
+                if let ast::ForKind::Iteration { bindings, source } = &stmt.kind
+                    && (stmt.body.span.start..=stmt.body.span.end).contains(&limit)
+                {
+                    let mut resolved = project_completion_type_from_known_expr(
+                        project, package, file, source, types,
+                    );
+                    for _ in 0..16 {
+                        let Some(ty) = &resolved else { break };
+                        if !matches!(ty.ty, ast::Type::Named(_)) {
+                            break;
+                        }
+                        resolved = project_completion_named_underlying(project, ty);
+                    }
+                    let binding_types = resolved.and_then(|resolved| {
+                        crate::util::iteration_binding_types(resolved.ty.clone(), source.span())
+                            .map(|types| {
+                                types.map(|ty| ProjectCompletionType {
+                                    ty,
+                                    ..resolved.clone()
+                                })
+                            })
+                    });
+                    for (index, binding) in bindings.iter().take(2).enumerate() {
+                        if binding.name != "_" {
+                            types.insert(
+                                binding.name.clone(),
+                                ProjectLocalBinding {
+                                    scope_start: stmt.body.span.start,
+                                    ty: binding_types.as_ref().map(|types| types[index].clone()),
+                                },
+                            );
+                        }
+                    }
+                }
                 if let ast::ForKind::ThreeClause {
                     init: Some(init), ..
                 } = &stmt.kind
@@ -2325,7 +2363,19 @@ fn collect_completion_local_types(
                     collect_completion_local_types(package, &body.statements, limit, types);
                 }
             }
-            ast::Stmt::For(stmt) => {
+            ast::Stmt::For(stmt) if (stmt.span.start..=stmt.span.end).contains(&limit) => {
+                if let ast::ForKind::Iteration { bindings, source } = &stmt.kind
+                    && (stmt.body.span.start..=stmt.body.span.end).contains(&limit)
+                    && let Some(ty) = completion_type_from_known_expr(package, source, types)
+                    && let Some(binding_types) =
+                        crate::util::iteration_binding_types(ty, source.span())
+                {
+                    for (binding, ty) in bindings.iter().zip(binding_types) {
+                        if binding.name != "_" {
+                            types.insert(binding.name.clone(), ty);
+                        }
+                    }
+                }
                 if let ast::ForKind::ThreeClause {
                     init: Some(init), ..
                 } = &stmt.kind
@@ -2678,6 +2728,11 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
             }
             ast::Stmt::For(stmt) => {
                 if offset >= stmt.body.span.start && offset <= stmt.body.span.end {
+                    if let ast::ForKind::Iteration { bindings, .. } = &stmt.kind {
+                        for name in bindings.iter().filter(|name| name.name != "_") {
+                            items.push(completion_item(&name.name, 6, Some("var"), None));
+                        }
+                    }
                     append_stmt_completion_items(items, &stmt.body.statements, offset);
                 }
             }

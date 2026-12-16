@@ -168,6 +168,12 @@ pub enum InstructionKind {
     MapLen {
         map: ValueId,
     },
+    // The previous entry is a managed heap base in a map-typed internal slot.
+    MapNext {
+        map: ValueId,
+        bucket: ValueId,
+        previous: ValueId,
+    },
     MapWrite {
         map: ValueId,
         key: ValueId,
@@ -310,7 +316,10 @@ impl InstructionKind {
                 may_trap: false,
                 calls: false,
             },
-            Self::MapLookup { .. } | Self::MapLen { .. } | Self::StringEqual { .. } => Effects {
+            Self::MapLookup { .. }
+            | Self::MapLen { .. }
+            | Self::MapNext { .. }
+            | Self::StringEqual { .. } => Effects {
                 memory: MemoryEffect::Read,
                 may_trap: false,
                 calls: false,

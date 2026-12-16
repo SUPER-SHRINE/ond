@@ -35,6 +35,7 @@ enum TokenKind {
     If,
     Else,
     For,
+    In,
     Switch,
     Case,
     Default,

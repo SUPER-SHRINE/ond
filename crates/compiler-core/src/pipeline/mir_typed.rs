@@ -995,6 +995,36 @@ impl FunctionBuilder<'_> {
                 values.iter().map(|value| self.lower_expr(value)).collect()
             }
             hir::ValueList::Call(call) => self.lower_call(call),
+            hir::ValueList::MapNext {
+                map,
+                bucket,
+                previous,
+                ..
+            } => {
+                let span = map.span;
+                let map = self.lower_expr(map)?;
+                let bucket = self.lower_expr(bucket)?;
+                let previous = self.lower_expr(previous)?;
+                let results: Vec<_> = values
+                    .types()
+                    .into_iter()
+                    .map(|ty| {
+                        let id = mir::ValueId(self.values.len() as u32);
+                        self.values.push(mir::Value { id, ty, span });
+                        id
+                    })
+                    .collect();
+                self.emit(
+                    results.clone(),
+                    mir::InstructionKind::MapNext {
+                        map,
+                        bucket,
+                        previous,
+                    },
+                    span,
+                );
+                Some(results)
+            }
             hir::ValueList::MapLookup(expr) => {
                 let hir::ExprKind::MapLookup { map, key } = &expr.kind else {
                     unreachable!("map lookup value list");

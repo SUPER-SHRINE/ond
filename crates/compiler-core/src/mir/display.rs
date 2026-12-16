@@ -89,6 +89,7 @@ fn format_instruction(kind: &InstructionKind) -> String {
         | InstructionKind::CaptureEnvironment { .. }
         | InstructionKind::MapMake { .. }
         | InstructionKind::MapLen { .. }
+        | InstructionKind::MapNext { .. }
         | InstructionKind::MapLookup { .. }
         | InstructionKind::MapWrite { .. }
         | InstructionKind::SliceMake { .. }

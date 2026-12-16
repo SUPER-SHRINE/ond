@@ -171,6 +171,14 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                 InstructionKind::MapLen { map } => {
                     ty(*map).and_then(map_types).is_some() && result == Some(TypeId::U32)
                 }
+                InstructionKind::MapNext { map, bucket, previous } => {
+                    ty(*map).and_then(map_types).is_some_and(|(key, value)| {
+                        u32_value(*bucket) && ty(*previous) == ty(*map)
+                            && i.results.iter().map(|id| ty(*id)).eq([
+                                Some(TypeId::U32), ty(*map), Some(key), Some(value), Some(TypeId::BOOL),
+                            ])
+                    })
+                }
                 InstructionKind::MapLookup { map, key } => {
                     ty(*map).and_then(map_types).is_some_and(|(k, v)| {
                         ty(*key) == Some(k) && result == Some(v)

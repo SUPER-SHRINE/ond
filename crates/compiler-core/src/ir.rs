@@ -248,6 +248,10 @@ pub mod ast {
 
     #[derive(Debug, Clone)]
     pub enum ForKind {
+        Iteration {
+            bindings: Vec<Ident>,
+            source: Expr,
+        },
         Infinite,
         While(Expr),
         ThreeClause {
@@ -755,6 +759,13 @@ pub mod hir {
         Expressions(Vec<Expr>),
         Call(Call),
         MapLookup(Expr),
+        MapNext {
+            map: Expr,
+            bucket: Expr,
+            previous: Expr,
+            key_type: TypeId,
+            value_type: TypeId,
+        },
     }
 
     impl ValueList {
@@ -763,6 +774,14 @@ pub mod hir {
                 Self::Expressions(values) => values.iter().map(|value| value.ty).collect(),
                 Self::Call(call) => call.signature.returns.clone(),
                 Self::MapLookup(value) => vec![value.ty, TypeId::BOOL],
+                Self::MapNext {
+                    map,
+                    key_type,
+                    value_type,
+                    ..
+                } => {
+                    vec![TypeId::U32, map.ty, *key_type, *value_type, TypeId::BOOL]
+                }
             }
         }
     }

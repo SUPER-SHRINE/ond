@@ -18,6 +18,7 @@ mod generation;
 mod globals;
 mod inline_asm;
 mod integer_literal;
+mod iteration;
 mod maps;
 mod memory;
 mod method_values;

@@ -7,6 +7,20 @@ fn check(input: &str, expected: &str) {
 }
 
 #[test]
+fn collection_iteration_reserves_in_as_a_keyword() {
+    assert!(format_source(FileId(0), "package main\nvar in:u32\n").is_err());
+    assert!(format_source(FileId(0), "package main\nvar input:u32\n").is_ok());
+}
+
+#[test]
+fn formats_collection_iteration_headers() {
+    check(
+        "package main\nfunc f(){for x,i in [2]u32{1,2} {_ = x+i};for _,v in m {_=v}}",
+        "package main\nfunc f() {\n    for x, i in [2]u32{1, 2} {\n        _ = x + i\n    }\n    for _, v in m {\n        _ = v\n    }\n}\n",
+    );
+}
+
+#[test]
 fn formats_named_result_types_with_the_binding_colon() {
     check(
         "package main\nfunc plain()->(value:u32){return value}\n",

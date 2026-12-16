@@ -121,6 +121,7 @@
 | DEFER-01 | 遅延call、到達ごとの登録、評価時点と逆順実行、fault時の停止 | [defer](../language/v1/statements.md#defer) | [登録と正常終了](./cases/string-lambda-defer.md#deferの登録と正常終了)、[不成立入力](./cases/string-lambda-defer.md#不成立入力)、[外部移行](./cases/inline-assembly.md#asm-07noreturn-transfer-skips-defer) |
 | FLOW-03 | 全経路return・終端loopの判定 | [FLOW-03の定義元](../language/v1/statements.md#静的成立条件) | [static-evaluation](./cases/static-evaluation.md)、[static-flow](./cases/static-flow.md) |
 | FLOW-04 | switchの単一評価、定数label、default、明示fallthroughと節scope | [switch](../language/v1/statements.md#switch) | [switch](./cases/variadic-and-switch.md#switch) |
+| FLOW-05 | コレクション反復の束縛と要素の読取り | [for ... in](../language/v1/statements.md#collection-iteration) | [コレクション反復](./cases/collection-iteration.md) |
 | ASM-01 | asm文とbindingの識別・構文・名前境界 | [ASM-01の定義元](../language/v1/inline-assembly.md#構文) | [inline-assembly](./cases/inline-assembly.md) |
 | ASM-02 | binding型、順序付きinput snapshot、register入出力変換 | [ASM-02の定義元](../language/v1/inline-assembly.md#bindingと型)、[評価](../language/v1/inline-assembly.md#評価と値の受渡し) | [inline-assembly](./cases/inline-assembly.md) |
 | ASM-03 | Kagura命令構文、control-flow、register定義到達性、分岐範囲 | [ASM-03の定義元](../targets/kagura-v1/inline-assembly.md#命令構文)、[flow](../targets/kagura-v1/inline-assembly.md#register命令意味control-flow)、[定義到達性](../targets/kagura-v1/inline-assembly.md#定義到達性とregister制約) | [inline-assembly](./cases/inline-assembly.md) |

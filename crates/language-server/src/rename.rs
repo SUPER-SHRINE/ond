@@ -778,6 +778,10 @@ fn collect_stmt_identifier_spans(stmt: &ast::Stmt, spans: &mut Vec<Span>) {
         ast::Stmt::For(stmt) => {
             match &stmt.kind {
                 ast::ForKind::Infinite => {}
+                ast::ForKind::Iteration { bindings, source } => {
+                    spans.extend(bindings.iter().map(|name| name.span));
+                    collect_expr_identifier_spans(source, spans);
+                }
                 ast::ForKind::While(condition) => collect_expr_identifier_spans(condition, spans),
                 ast::ForKind::ThreeClause {
                     init,

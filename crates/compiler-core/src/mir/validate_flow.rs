@@ -31,6 +31,13 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         | InstructionKind::StringEqual { lhs, rhs } => values.extend([*lhs, *rhs]),
         InstructionKind::MapMake { hint } => values.extend(*hint),
         InstructionKind::MapLen { map } => values.push(*map),
+        InstructionKind::MapNext {
+            map,
+            bucket,
+            previous,
+        } => {
+            values.extend([*map, *bucket, *previous]);
+        }
         InstructionKind::MapLookup { map, key } => values.extend([*map, *key]),
         InstructionKind::MapWrite { map, key, value } => {
             values.extend([*map, *key]);

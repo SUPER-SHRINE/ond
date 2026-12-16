@@ -21,7 +21,7 @@
 - `if`は式のconditionを取り、丸括弧は通常の式のグループ化として解釈する
 - `if`、`else`、`for` は必ず block を伴う
 - `if` と条件付き `for` の条件の型条件は[静的検査](./static-checking.md#文)に従う
-- `for`は[構文一覧](./syntax.md#文)で定める無条件、条件付き、3 clauseの形を持つ
+- `for`は[構文一覧](./syntax.md#文)で定める無条件、条件付き、3 clause、反復の形を持つ
 - `if`はinitがあれば1回実行してからconditionを1回評価し、trueならthen block、falseならelse節へ進み、else節の省略時は後続文へ進む
 - 条件付き`for`は各反復の前にconditionを評価し、trueならbodyへ、falseならloop後続文へ進む
 - 3 clause形式の`for`でconditionが省略された場合、conditionはtrueとして扱う
@@ -39,6 +39,16 @@
 - `break` と `continue` は最内の `for` を対象とする
 - `return` は[返却規則](#return)に従って現在の関数を終了する
 - `trap`の停止とdebug理由の記録は[builtin trap](./builtins.md#8-trap)に従う
+
+### `for ... in`
+<!-- ond-spec-id: statements/collection-iteration -->
+<a id="collection-iteration"></a>
+
+対象式は入口で一度評価する。アドレスを取得できる配列式ではその格納先を確定し、その他の配列式では得られた配列値を保持する。slice は入口で得られた参照範囲を保持し、map は入口で得られた map を保持する。
+
+配列と slice は添え字の昇順に反復する。map は保持した map の各エントリを一度ずつ反復する。空の対象および nil map では本体を実行せず後続文へ進む。各反復の開始時にその要素または key と value を読み、対応する束縛を値のコピーで初期化する。元の格納先への後続要素の書き込みは、その要素を読む時点の値に反映される。
+
+本体の通常完了と `continue` は次の要素へ進む。`break` は後続文へ進む。map の反復規則は、走査中に対象 map へエントリを追加・削除しない場合に適用する。
 
 ### `switch`
 <!-- ond-spec-id: statements/switch -->
