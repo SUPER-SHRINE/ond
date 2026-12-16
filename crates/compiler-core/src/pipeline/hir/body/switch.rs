@@ -1,6 +1,7 @@
 //! Switch subjects, folded labels and clause scopes.
 use super::BodyLowerer;
 use crate::{
+    constant::equality_key,
     ir::{ast, hir},
     semantic::{TypeId, TypeKind},
 };
@@ -13,16 +14,10 @@ impl BodyLowerer<'_> {
         returns: &[TypeId],
     ) -> Option<hir::Stmt> {
         let subject = self.lower_value(&source.subject, None)?;
-        if !self.types.is_numeric(subject.ty)
+        if !self.types.supports_value_equality(subject.ty)
             && !matches!(
                 self.types.underlying_kind(subject.ty),
-                Some(
-                    TypeKind::Bool
-                        | TypeKind::String
-                        | TypeKind::Pointer(_)
-                        | TypeKind::Function(_)
-                        | TypeKind::Interface(_)
-                )
+                Some(TypeKind::Function(_) | TypeKind::Interface(_))
             )
         {
             return self.fail(subject.span, "switch subject must support builtin equality");
@@ -41,7 +36,7 @@ impl BodyLowerer<'_> {
                 if value.ty != subject.ty {
                     return self.type_mismatch(value.span, subject.ty, value.ty);
                 }
-                if let Some(key) = case_key(&value.kind)
+                if let Some(key) = equality_key(&value.kind)
                     && !seen.insert(key)
                 {
                     return self.fail(label.span(), "duplicate switch case value");
@@ -71,37 +66,4 @@ impl BodyLowerer<'_> {
             span: source.span,
         })
     }
-}
-
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum CaseKey {
-    Bits(u64),
-    String(Vec<u8>),
-}
-
-// All labels in one switch have the same type. Canonicalize precisely the
-// alternate encodings of a value that compare equal and skip unordered NaNs.
-fn case_key(value: &hir::ExprKind) -> Option<CaseKey> {
-    let bits = match value {
-        hir::ExprKind::Integer(bits) | hir::ExprKind::Fixed(bits) => *bits,
-        hir::ExprKind::Bool(value) => u64::from(*value),
-        hir::ExprKind::Float32(bits) => {
-            let value = f32::from_bits(*bits);
-            if value.is_nan() {
-                return None;
-            }
-            if value == 0.0 { 0 } else { u64::from(*bits) }
-        }
-        hir::ExprKind::Float64(bits) => {
-            let value = f64::from_bits(*bits);
-            if value.is_nan() {
-                return None;
-            }
-            if value == 0.0 { 0 } else { *bits }
-        }
-        hir::ExprKind::Nil => 0,
-        hir::ExprKind::StringBytes(bytes) => return Some(CaseKey::String(bytes.clone())),
-        _ => unreachable!("case label was folded to a builtin-comparable constant"),
-    };
-    Some(CaseKey::Bits(bits))
 }

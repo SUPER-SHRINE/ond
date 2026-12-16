@@ -251,11 +251,35 @@ impl TypeTable {
     }
 
     pub fn is_map_key(&self, ty: TypeId) -> bool {
-        self.is_numeric(ty)
-            || matches!(
-                self.underlying_kind(ty),
-                Some(TypeKind::Bool | TypeKind::String | TypeKind::Pointer(_))
-            )
+        self.supports_value_equality(ty)
+    }
+
+    /// Built-in equality between arbitrary values of one exact type.
+    pub(crate) fn supports_value_equality(&self, ty: TypeId) -> bool {
+        fn visit(
+            table: &TypeTable,
+            id: TypeId,
+            seen: &mut std::collections::BTreeMap<TypeId, bool>,
+        ) -> bool {
+            if let Some(result) = seen.get(&id) {
+                return *result;
+            }
+            // A direct aggregate cycle is invalid. Pointer leaves stop traversal.
+            seen.insert(id, false);
+            let result = match table.underlying_kind(id) {
+                Some(TypeKind::Array { element, .. }) => visit(table, *element, seen),
+                Some(TypeKind::Struct(shape)) => shape
+                    .fields
+                    .iter()
+                    .all(|field| visit(table, field.ty, seen)),
+                Some(TypeKind::Bool | TypeKind::String | TypeKind::Pointer(_)) => true,
+                _ => table.is_numeric(id),
+            };
+            seen.insert(id, result);
+            result
+        }
+
+        visit(self, ty, &mut std::collections::BTreeMap::new())
     }
 
     pub fn is_numeric(&self, id: TypeId) -> bool {

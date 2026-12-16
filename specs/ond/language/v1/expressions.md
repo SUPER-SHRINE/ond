@@ -43,6 +43,22 @@
 
 規則の定義は[Fixed-Point Arithmetic](./runtime-behavior.md#fixed-point-arithmetic)を参照する。
 
+## 組み込み等値比較
+<!-- ond-spec-id: expressions/builtin-value-equality -->
+
+同じ型の任意の二値に組み込み`==`と`!=`を適用できる型を比較可能型とする。\
+比較可能型は`bool`、整数型、浮動小数点型、固定小数点型、`string`、managed reference型、比較可能な要素型を持つ配列、全fieldが比較可能なstruct、およびこれらをunderlying型とするdefined typeで構成する。
+
+配列とstructの組み込み等値比較は、[型が同一](./types.md#型同一性)で比較可能なoperandを2個取り、`bool`を返す。\
+長さ0の配列にも要素型の条件を適用する。\
+structのfieldには埋め込みfieldと非公開fieldを含め、比較式の所属packageによらず同じfield集合を用いる。
+
+両operandを[式の評価順](./runtime-behavior.md#式の評価)に従って一度ずつ評価する。\
+`==`は、配列なら全index、structなら全fieldについて対応する値を同じ規則で比較し、すべて等しいときに`true`を返す。\
+比較する要素またはfieldが0個の場合も`true`となり、`!=`は`==`の結果を反転する。\
+末端の値には各型の組み込み`==`を適用する。\
+[定数式](./declarations.md#宣言)の集約値にも同じ規則を適用し、literalで省略された要素とfieldにはそれぞれの型のzero valueを用いる。
+
 ## 文字列リテラル
 <!-- ond-spec-id: literals/strings -->
 

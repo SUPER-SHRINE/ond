@@ -198,9 +198,9 @@ fn maps_reject_ineligible_keys_and_place_or_tuple_use() {
         ("", "_ = make(map[[]u32]u32)", "map key requires"),
         ("", "_ = make(map[func()]u32)", "map key requires"),
         ("", "_ = make(map[raw *u32]u32)", "map key requires"),
-        ("", "_ = make(map[[1]u32]u32)", "map key requires"),
+        ("", "_ = make(map[[0][]u32]u32)", "map key requires"),
         (
-            "type Key struct {}",
+            "type Key struct { value: [2]func() }",
             "_ = make(map[Key]u32)",
             "map key requires",
         ),

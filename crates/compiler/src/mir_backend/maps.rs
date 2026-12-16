@@ -174,9 +174,15 @@ impl Context<'_> {
             // The allocator can collect. The safepoint roots all three operands.
             self.allocate_map_entry(i, ty, entry.size)?;
             self.e.emit(0, 6, 1, 0, 0);
-            self.copy_map_operand(i, key, entry.key_offset)?;
+            if layout::aggregate(&self.p.types, entry.key) {
+                memory::address(self.e, 4, self.frame.value(key));
+                offset(self.e, 5, 6, entry.key_offset);
+                self.copy_aggregate_key(entry.key, i.span)?;
+            } else {
+                self.copy_map_operand(i, key, entry.key_offset)?;
+            }
             self.copy_map_operand(i, value, entry.value_offset)?;
-            self.map_bucket(i, map, key);
+            self.map_bucket(i, map, key)?;
             self.e.emit(7, 1, 12, 0, 0);
             self.e.emit(11, 1, 6, 0, 0);
             self.e.emit(11, 6, 12, 0, 0);
@@ -221,52 +227,42 @@ impl Context<'_> {
         entry: &EntryLayout,
         missing: usize,
     ) -> Result<(), Diagnostic> {
-        let next = self.e.label();
+        let advance = self.e.label();
+        let load = self.e.label();
         let different = self.e.label();
         let matched = self.e.label();
-        self.map_bucket(i, map, key);
-        self.e.bind(next);
+        self.map_bucket(i, map, key)?;
+        self.e.near_branch(0, load, i.span);
+        self.e.bind(advance);
+        self.e.emit(0, 12, 6, 0, 0);
+        self.e.bind(load);
         self.e.emit(7, 6, 12, 0, 0);
         self.e.branch(6, missing, i.span);
-        self.map_key_equal(i, key, entry, different, matched)?;
+        memory::address(self.e, 4, self.frame.value(key));
+        offset(self.e, 5, 6, entry.key_offset);
+        if layout::aggregate(&self.p.types, entry.key) {
+            self.aggregate_key_equal(entry.key, i.span, different, matched)?;
+        } else {
+            equal_leaf(self.e, &self.p.types, entry.key, i.span, different, matched)?;
+        }
         self.e.bind(different);
-        self.e.emit(0, 12, 6, 0, 0);
-        self.e.near_branch(0, next, i.span);
+        self.e.branch(0, advance, i.span);
         self.e.bind(matched);
         Ok(())
     }
 
-    fn map_bucket(&mut self, i: &Instruction, map: ValueId, key: ValueId) {
-        let kind = self.p.types.underlying_kind(self.ty(key));
-        if matches!(kind, Some(mir::TypeKind::String)) {
-            self.load_word(key, 0, 2);
-            self.load_word(key, 1, 3);
-            self.load_word(key, 2, 4);
-            self.e.emit(0, 2, 2, 3, 0);
-            self.e.immediate(1, 2166136261);
-            self.e.immediate(5, 16777619);
-            let next = self.e.label();
-            let done = self.e.label();
-            self.e.bind(next);
-            self.e.near_branch(4, done, i.span);
-            self.e.emit(4, 3, 2, 0, 0);
-            xor(self.e, 1, 3, 12);
-            self.e.emit(3, 1, 1, 5, 0);
-            self.e.emit(0, 2, 2, 0, 1);
-            self.e.emit(0, 4, 4, 0, -1);
-            self.e.near_branch(0, next, i.span);
-            self.e.bind(done);
+    fn map_bucket(
+        &mut self,
+        i: &Instruction,
+        map: ValueId,
+        key: ValueId,
+    ) -> Result<(), Diagnostic> {
+        let ty = self.ty(key);
+        memory::address(self.e, 4, self.frame.value(key));
+        if layout::aggregate(&self.p.types, ty) {
+            self.hash_aggregate_key(ty, i.span)?;
         } else {
-            self.load(key, 1);
-            if layout::words(&self.p.types, self.ty(key)) == 2 {
-                self.load_word(key, 1, 2);
-                if matches!(kind, Some(mir::TypeKind::F64)) {
-                    float_magnitude(self.e, 2);
-                }
-                xor(self.e, 1, 2, 3);
-            } else if matches!(kind, Some(mir::TypeKind::F32)) {
-                float_magnitude(self.e, 1);
-            }
+            hash_leaf(self.e, &self.p.types, ty, i.span)?;
         }
         // Mix high bits into the bucket selector, including aligned references.
         for shift in [16, 8, 4] {
@@ -280,105 +276,138 @@ impl Context<'_> {
         self.e.emit(1, 1, 1, 1, 0);
         self.e.emit(2, 1, 1, 0, 2);
         self.e.emit(0, 12, 12, 1, BUCKET_PREFIX);
-    }
-
-    fn map_key_equal(
-        &mut self,
-        i: &Instruction,
-        key: ValueId,
-        entry: &EntryLayout,
-        different: usize,
-        matched: usize,
-    ) -> Result<(), Diagnostic> {
-        use mir::TypeKind;
-        offset(self.e, 5, 6, entry.key_offset);
-        if matches!(
-            self.p.types.underlying_kind(entry.key),
-            Some(TypeKind::String)
-        ) {
-            self.map_string_equal(i.span, key, different, matched);
-            return Ok(());
-        }
-        let scalar = layout::scalar(&self.p.types, entry.key, i.span)?;
-        self.load(key, 1);
-        memory::read(self.e, 3, 5, 0, scalar);
-        if scalar.size == 8 {
-            self.load_word(key, 1, 2);
-        }
-        let kind = self.p.types.underlying_kind(entry.key);
-        if matches!(kind, Some(TypeKind::F32 | TypeKind::F64)) {
-            self.map_float_equal(i.span, scalar.size == 8, different, matched);
-        } else {
-            compare_words(self.e, i.span, scalar.size == 8, different, matched);
-        }
         Ok(())
     }
+}
 
-    // r5 is the stored descriptor address. Compare lengths before reading bytes.
-    fn map_string_equal(&mut self, span: Span, key: ValueId, different: usize, matched: usize) {
-        self.load_word(key, 2, 3);
-        self.e.emit(7, 4, 5, 0, 8);
-        self.e.emit(13, 4, 3, 4, 0);
-        self.e.near_branch(4, different, span);
-        self.load_word(key, 0, 1);
-        self.load_word(key, 1, 4);
-        self.e.emit(0, 1, 1, 4, 0);
-        self.e.emit(7, 2, 5, 0, 0);
-        self.e.emit(7, 4, 5, 0, 4);
-        self.e.emit(0, 2, 2, 4, 0);
-        let next = self.e.label();
-        self.e.bind(next);
-        self.e.near_branch(3, matched, span);
-        self.e.emit(4, 4, 1, 0, 0);
-        self.e.emit(4, 5, 2, 0, 0);
-        self.e.emit(13, 4, 4, 5, 0);
-        self.e.near_branch(4, different, span);
-        self.e.emit(0, 1, 1, 0, 1);
-        self.e.emit(0, 2, 2, 0, 1);
-        self.e.emit(0, 3, 3, 0, -1);
-        self.e.near_branch(0, next, span);
-    }
-
-    fn map_float_equal(&mut self, span: Span, wide: bool, different: usize, matched: usize) {
-        let high = if wide { 2 } else { 1 };
-        let stored_high = high + 2;
-        let infinity = if wide { 0x7ff00000 } else { 0x7f800000 };
-        self.e.emit(0, 5, high, 0, 0);
-        float_magnitude(self.e, 5);
-        let nonzero = self.e.label();
-        let zero = self.e.label();
-        let compare = self.e.label();
-        if wide {
-            let check_high = self.e.label();
-            self.e.near_branch(1, check_high, span);
-            self.e.near_branch(0, nonzero, span);
-            self.e.bind(check_high);
+pub(super) fn hash_leaf(
+    e: &mut Emitter,
+    types: &TypeTable,
+    ty: TypeId,
+    span: Span,
+) -> Result<(), Diagnostic> {
+    let kind = types.underlying_kind(ty);
+    if matches!(kind, Some(mir::TypeKind::String)) {
+        e.emit(7, 2, 4, 0, 0);
+        e.emit(7, 3, 4, 0, 4);
+        e.emit(7, 4, 4, 0, 8);
+        e.emit(0, 2, 2, 3, 0);
+        e.immediate(1, 2166136261);
+        e.immediate(5, 16777619);
+        let next = e.label();
+        let done = e.label();
+        e.bind(next);
+        e.near_branch(4, done, span);
+        e.emit(4, 3, 2, 0, 0);
+        xor(e, 1, 3, 13);
+        e.emit(3, 1, 1, 5, 0);
+        e.emit(0, 2, 2, 0, 1);
+        e.emit(0, 4, 4, 0, -1);
+        e.near_branch(0, next, span);
+        e.bind(done);
+    } else {
+        let scalar = layout::scalar(types, ty, span)?;
+        memory::read(e, 1, 4, 0, scalar);
+        if scalar.size == 8 {
+            if matches!(kind, Some(mir::TypeKind::F64)) {
+                float_magnitude(e, 2);
+            }
+            xor(e, 1, 2, 3);
+        } else if matches!(kind, Some(mir::TypeKind::F32)) {
+            float_magnitude(e, 1);
         }
-        self.e.near_branch(5, zero, span);
-        self.e.bind(nonzero);
-        self.e.immediate(13, infinity);
-        // A NaN query can never match. A bit-identical candidate cannot be
-        // NaN once the query has passed these tests.
-        let at_most_infinity = self.e.label();
-        self.e.emit(13, 13, 13, 5, 2);
-        self.e.near_branch(13, at_most_infinity, span);
-        self.e.near_branch(0, different, span);
-        self.e.bind(at_most_infinity);
-        if wide {
-            self.e.immediate(13, infinity);
-            self.e.emit(13, 13, 5, 13, 0);
-            self.e.near_branch(13, compare, span);
-            self.e.near_branch(1, compare, span);
-            self.e.near_branch(0, different, span);
+    }
+    Ok(())
+}
+
+// Typed leaf values enter by address in r4/r5. Keep r6 and r12 for map search.
+pub(super) fn equal_leaf(
+    e: &mut Emitter,
+    types: &TypeTable,
+    ty: TypeId,
+    span: Span,
+    different: usize,
+    matched: usize,
+) -> Result<(), Diagnostic> {
+    let kind = types.underlying_kind(ty);
+    if matches!(kind, Some(mir::TypeKind::String)) {
+        string_equal(e, span, different, matched);
+    } else {
+        let scalar = layout::scalar(types, ty, span)?;
+        memory::read(e, 1, 4, 0, scalar);
+        memory::read(e, 3, 5, 0, scalar);
+        if matches!(kind, Some(mir::TypeKind::F32 | mir::TypeKind::F64)) {
+            float_equal(e, span, scalar.size == 8, different, matched);
         } else {
-            self.e.near_branch(0, compare, span);
+            compare_words(e, span, scalar.size == 8, different, matched);
         }
-        self.e.bind(zero);
-        float_magnitude(self.e, high);
-        float_magnitude(self.e, stored_high);
-        self.e.bind(compare);
-        compare_words(self.e, span, wide, different, matched);
     }
+    Ok(())
+}
+
+fn string_equal(e: &mut Emitter, span: Span, different: usize, matched: usize) {
+    e.emit(7, 3, 4, 0, 8);
+    e.emit(7, 2, 5, 0, 8);
+    e.emit(13, 2, 3, 2, 0);
+    e.near_branch(2, different, span);
+    e.emit(7, 1, 4, 0, 0);
+    e.emit(7, 4, 4, 0, 4);
+    e.emit(0, 1, 1, 4, 0);
+    e.emit(7, 2, 5, 0, 0);
+    e.emit(7, 4, 5, 0, 4);
+    e.emit(0, 2, 2, 4, 0);
+    let next = e.label();
+    e.bind(next);
+    e.near_branch(3, matched, span);
+    e.emit(4, 4, 1, 0, 0);
+    e.emit(4, 5, 2, 0, 0);
+    e.emit(13, 4, 4, 5, 0);
+    e.near_branch(4, different, span);
+    e.emit(0, 1, 1, 0, 1);
+    e.emit(0, 2, 2, 0, 1);
+    e.emit(0, 3, 3, 0, -1);
+    e.near_branch(0, next, span);
+}
+
+fn float_equal(e: &mut Emitter, span: Span, wide: bool, different: usize, matched: usize) {
+    let high = if wide { 2 } else { 1 };
+    let stored_high = high + 2;
+    let infinity = if wide { 0x7ff00000 } else { 0x7f800000 };
+    e.emit(0, 5, high, 0, 0);
+    float_magnitude(e, 5);
+    let nonzero = e.label();
+    let zero = e.label();
+    let compare = e.label();
+    if wide {
+        let check_high = e.label();
+        e.near_branch(1, check_high, span);
+        e.near_branch(0, nonzero, span);
+        e.bind(check_high);
+    }
+    e.near_branch(5, zero, span);
+    e.bind(nonzero);
+    e.immediate(13, infinity);
+    // A NaN query can never match. A bit-identical candidate cannot be
+    // NaN once the query has passed these tests.
+    let at_most_infinity = e.label();
+    e.emit(13, 13, 13, 5, 2);
+    e.near_branch(13, at_most_infinity, span);
+    e.near_branch(0, different, span);
+    e.bind(at_most_infinity);
+    if wide {
+        e.immediate(13, infinity);
+        e.emit(13, 13, 5, 13, 0);
+        e.near_branch(13, compare, span);
+        e.near_branch(1, compare, span);
+        e.near_branch(0, different, span);
+    } else {
+        e.near_branch(0, compare, span);
+    }
+    e.bind(zero);
+    float_magnitude(e, high);
+    float_magnitude(e, stored_high);
+    e.bind(compare);
+    compare_words(e, span, wide, different, matched);
 }
 
 fn offset(e: &mut Emitter, out: u8, base: u8, at: u32) {
@@ -391,7 +420,7 @@ fn float_magnitude(e: &mut Emitter, reg: u8) {
     e.emit(2, reg, reg, 0, 0x8001u16 as i16);
 }
 
-fn xor(e: &mut Emitter, a: u8, b: u8, scratch: u8) {
+pub(super) fn xor(e: &mut Emitter, a: u8, b: u8, scratch: u8) {
     e.emit(1, scratch, a, b, 0);
     e.emit(1, a, a, scratch, 0);
     e.emit(1, b, b, scratch, 0);

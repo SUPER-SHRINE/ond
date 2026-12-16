@@ -461,6 +461,10 @@ impl BodyLowerer<'_> {
                         Some(TypeKind::Bool | TypeKind::Pointer(_)) => {
                             matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
                         }
+                        Some(TypeKind::Array { .. } | TypeKind::Struct(_)) => {
+                            matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne)
+                                && self.types.supports_value_equality(lhs.ty)
+                        }
                         Some(TypeKind::String) => matches!(
                             op,
                             ast::BinaryOp::Add | ast::BinaryOp::Eq | ast::BinaryOp::Ne

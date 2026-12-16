@@ -517,13 +517,8 @@ pub(super) fn resolve_type_in_scope(
                 diagnostics,
                 scope,
             )?;
-            if types.underlying_kind(key).is_some() && !types.is_map_key(key) {
-                diagnostics.push(Diagnostic::error(
-                    *span,
-                    "map key requires built-in value equality",
-                ));
-                return None;
-            }
+            // A key can reach a nominal type whose definition is still pending.
+            // Check key comparability after resolving declarations.
             Some(types.intern(TypeKind::Map { key, value }, *span))
         }
         ast::Type::Slice(element, span) => {

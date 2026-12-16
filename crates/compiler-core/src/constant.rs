@@ -21,6 +21,65 @@ enum Value {
     Aggregate(Vec<(u32, Expr)>),
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum EqualityKey {
+    Zero,
+    Bits(u64),
+    String(Vec<u8>),
+    Aggregate(Vec<(u32, EqualityKey)>),
+}
+
+/// Canonicalize folded values of one exact type. Any NaN leaf makes
+/// the entire value unordered, and absent members denote typed zero.
+pub(crate) fn equality_key(kind: &ExprKind) -> Option<EqualityKey> {
+    let bits = match kind {
+        ExprKind::Integer(bits) | ExprKind::Fixed(bits) => *bits,
+        ExprKind::Bool(value) => u64::from(*value),
+        ExprKind::Float32(bits) => {
+            let value = f32::from_bits(*bits);
+            if value.is_nan() {
+                return None;
+            }
+            if value == 0.0 { 0 } else { u64::from(*bits) }
+        }
+        ExprKind::Float64(bits) => {
+            let value = f64::from_bits(*bits);
+            if value.is_nan() {
+                return None;
+            }
+            if value == 0.0 { 0 } else { *bits }
+        }
+        ExprKind::Zero | ExprKind::Nil => 0,
+        ExprKind::StringBytes(bytes) if !bytes.is_empty() => {
+            return Some(EqualityKey::String(bytes.clone()));
+        }
+        ExprKind::StringBytes(_) => 0,
+        ExprKind::Composite(values) => return aggregate_key(values),
+        _ => unreachable!("only a folded comparable constant has an equality key"),
+    };
+    Some(if bits == 0 {
+        EqualityKey::Zero
+    } else {
+        EqualityKey::Bits(bits)
+    })
+}
+
+fn aggregate_key(values: &[(u32, Expr)]) -> Option<EqualityKey> {
+    let mut members = Vec::new();
+    for (index, child) in values {
+        let key = equality_key(&child.kind)?;
+        if key != EqualityKey::Zero {
+            members.push((*index, key));
+        }
+    }
+    members.sort_unstable_by_key(|(index, _)| *index);
+    Some(if members.is_empty() {
+        EqualityKey::Zero
+    } else {
+        EqualityKey::Aggregate(members)
+    })
+}
+
 /// Eligibility is checked structurally, including short-circuited operands.
 pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
     match &expr.kind {
@@ -363,6 +422,11 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                 },
                 (Value::Fixed(a), Value::Fixed(b)) => {
                     fixed_binary(*op, a, b, types.fixed_fraction(lhs.ty).unwrap())?
+                }
+                (Value::Aggregate(a), Value::Aggregate(b)) if matches!(op, B::Eq | B::Ne) => {
+                    let left = aggregate_key(&a);
+                    let equal = left.is_some_and(|key| Some(key) == aggregate_key(&b));
+                    Value::Bool(equal == (*op == B::Eq))
                 }
                 _ => return Err("constant operand type mismatch".into()),
             }

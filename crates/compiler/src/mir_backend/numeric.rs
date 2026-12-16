@@ -56,6 +56,9 @@ impl Context<'_> {
     ) -> Result<(), Diagnostic> {
         use mir::BinaryOp::*;
         let lhs_ty = self.ty(lhs);
+        if layout::aggregate(&self.p.types, lhs_ty) {
+            return self.aggregate_equal(lhs, rhs, op == Equal, span);
+        }
         if self.p.types.underlying_id(lhs_ty) == Some(mir::TypeId::F64) {
             let code = match op {
                 FloatAdd => 0,

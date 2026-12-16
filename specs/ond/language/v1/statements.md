@@ -44,7 +44,7 @@
 <!-- ond-spec-id: statements/switch -->
 
 `switch`は検査式と、`case`または`default`で始まる節をsource順に持つ。\
-検査式は整数型、浮動小数点型、固定小数点型、文字列型、`bool`、managed reference型、関数型、interface型、またはそれらをunderlying型とする型の単一値を生成する。\
+検査式は[比較可能型](./expressions.md#組み込み等値比較)、関数型、interface型、または後者2種をunderlying型とするdefined typeの単一値を生成する。\
 各`case`には検査式の型を文脈とする1個以上の[定数式](./declarations.md#宣言)を記述し、各定数の確定型は検査式の型と同一とする。\
 関数型とinterface型の`case`定数には、その型の`nil`値を用いる。\
 畳み込み後に組み込みの`==`で等しい定数が複数ある場合、または`default`が複数ある場合はcompile errorとなる。
