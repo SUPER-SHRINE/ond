@@ -452,10 +452,15 @@ impl BodyLowerer<'_> {
                         statements.push(hir::Stmt::Block(outer));
                     }
                     ast::Stmt::For(stmt) => {
+                        if let ast::ForKind::Iteration { bindings, source } = &stmt.kind {
+                            statements.push(self.lower_iteration(stmt, bindings, source, returns)?);
+                            return Some(());
+                        }
                         let names = self.names.clone();
                         let constants = self.constants.clone();
                         let scope = std::mem::take(&mut self.scope_names);
                         let (init, condition, post) = match &stmt.kind {
+                            ast::ForKind::Iteration { .. } => unreachable!(),
                             ast::ForKind::Infinite => (None, None, None),
                             ast::ForKind::While(condition) => (None, Some(condition), None),
                             ast::ForKind::ThreeClause {

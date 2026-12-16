@@ -1,6 +1,114 @@
 use super::tests::{Fixture, execute_steps, run};
 
 #[test]
+fn collection_iteration_reads_live_elements_and_holds_the_original_target() {
+    run(
+        r#"
+func calc() -> u32 {
+    var a = [3]u32{1, 2, 3}
+    var sum:u32
+    for elem, i in a {
+        if i == 0 { a = [3]u32{9, 10, 11}; continue }
+        elem += 1
+        sum += elem
+    }
+    if sum != 23 || a[1] != 10 { return 1 }
+    var s = []u32{1, 2}
+    var alias = s
+    for elem, i in s {
+        sum += elem
+        if i == 0 { s = []u32{99}; alias[1] = 18 }
+    }
+    if len(s) != 1 { return 2 }
+    return sum
+}"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn collection_iteration_evaluates_an_array_place_once_and_refreshes_bindings() {
+    run(
+        r#"
+func calc() -> u32 {
+    var a = [2]u32{10, 0}
+    var b = [2]u32{99, 99}
+    var p = &a
+    var saved:*u32
+    for item, index in *p {
+        if index == 0 {
+            saved = &item
+            p = &b
+            a[1] = 32
+            continue
+        }
+        if p[0] != 99 || saved == &item { return 1 }
+        return *saved + item
+    }
+    return 2
+}"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn collection_iteration_reads_map_entries_without_relooking_up_keys() {
+    run(
+        r#"
+type Key struct { Number:u32 }
+type Value struct { Number:u32 }
+func calc() -> u32 {
+    var empty:map[Key]Value
+    for _ in empty { return 1 }
+    var m = make(map[Key]Value)
+    m[Key{Number:1}] = Value{Number:10}
+    m[Key{Number:2}] = Value{Number:20}
+    var alias = m
+    var sum:u32
+    for key, value in m {
+        sum += key.Number + value.Number
+        if len(m) == 2 {
+            alias[Key{Number:3 - key.Number}] = Value{Number:39 - value.Number}
+            m = make(map[Key]Value)
+        }
+    }
+    return sum
+}"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn collection_iteration_preserves_managed_entries_across_collection() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Cell struct { Number:u32 }
+func main() {
+    var m = make(map[u32]*Cell)
+    var i:u32
+    for ; i < 24; i++ {
+        m[i] = &Cell{Number:i + 1}
+    }
+    var sum:u32
+    for key, cell in m {
+        _ = make([]u8, 4000)
+        if cell.Number != key + 1 { return }
+        sum += cell.Number
+    }
+    if sum == 300 {
+        unsafe { *(4294934608 as raw *u32) = 42 }
+    }
+}"#,
+    );
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(execute_steps(&image, 6_000_000), 42);
+}
+
+#[test]
 fn maps_copy_handles_and_values_and_track_presence() {
     run(
         r#"

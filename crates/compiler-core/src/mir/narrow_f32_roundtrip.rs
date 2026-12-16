@@ -154,6 +154,15 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             }
         }
         InstructionKind::MapLen { map } => visit(map),
+        InstructionKind::MapNext {
+            map,
+            bucket,
+            previous,
+        } => {
+            visit(map);
+            visit(bucket);
+            visit(previous);
+        }
         InstructionKind::MapLookup { map, key } => {
             visit(map);
             visit(key);

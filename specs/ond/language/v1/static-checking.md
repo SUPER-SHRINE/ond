@@ -35,6 +35,7 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 <!-- ond-spec-id: language/v1-statements-conditions -->
 
 - `ForStmt` の `for Block` は無条件 loop を表す
+- `IterationBlock` の対象式は配列・slice・map のいずれかを underlying 型とする単一値を生成する。配列・slice の束縛型は要素型、`u32` の順とし、map の束縛型はキー型、値型の順とする。識別子 `_` は対応する値を破棄する。ほかの識別子は本体の scope に再代入可能な局所変数を宣言する。同じ束縛列内の局所変数名は互いに異なる
 - `DeferStmt`のoperandと登録動作は[defer規則](./statements.md#defer)に従う
 - `ExpressionStmt`はcall expressionで構成し、それ以外の単独式はcompile errorとなる
 - `TrapStmt`のoperandは[builtin trapの成立条件](./builtins.md#8-trap)に従う

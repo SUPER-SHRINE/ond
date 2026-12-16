@@ -117,7 +117,7 @@ fn stmt_can_complete_normally(stmt: &ast::Stmt) -> bool {
         }
         ast::Stmt::For(stmt) => match &stmt.kind {
             ast::ForKind::Infinite => loop_body_can_break(&stmt.body),
-            ast::ForKind::While(_) => true,
+            ast::ForKind::While(_) | ast::ForKind::Iteration { .. } => true,
             ast::ForKind::ThreeClause { condition, .. } => {
                 if condition.is_some() {
                     true

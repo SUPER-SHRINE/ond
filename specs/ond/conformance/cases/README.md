@@ -86,6 +86,7 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [Structの埋め込みとInterface](./composition.md)
 - [文字列、ラムダ、defer](./string-lambda-defer.md)
 - [可変長呼出しとswitch](./variadic-and-switch.md)
+- [コレクション反復](./collection-iteration.md)
 - [cacheとlink](./build-observations.md)
 - [Roleの設定・選択・可視性・補完・cache](./roles.md)
 

@@ -632,6 +632,11 @@ fn collect_stmt(stmt: &ast::Stmt, declarations: &mut HashMap<Span, SemanticStyle
                     collect_stmt(post, declarations);
                 }
             }
+            if let ast::ForKind::Iteration { bindings, .. } = &stmt.kind {
+                for name in bindings.iter().filter(|name| name.name != "_") {
+                    declarations.insert(name.span, SemanticStyle::Variable);
+                }
+            }
             collect_block(&stmt.body, declarations);
         }
         ast::Stmt::Assign(_)

@@ -105,6 +105,7 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 | I::Binary { .. }
                 | I::Cast { .. }
                 | I::MapLen { .. }
+                | I::MapNext { .. }
                 | I::MapLookup { .. }
                 | I::SliceRange { .. }
                 | I::SliceMeasure { .. }

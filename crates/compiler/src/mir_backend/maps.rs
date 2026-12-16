@@ -75,6 +75,64 @@ impl Context<'_> {
         self.e.bind(done);
     }
 
+    pub(super) fn map_next(
+        &mut self,
+        i: &Instruction,
+        map: ValueId,
+        bucket: ValueId,
+        previous: ValueId,
+    ) -> Result<(), Diagnostic> {
+        let entry = EntryLayout::new(&self.p.types, self.ty(map), i.span)?;
+        let [next_bucket, next_entry, key, value, present] = i.results[..] else {
+            unreachable!("validated map iteration results");
+        };
+        let scan = self.e.label();
+        let advance = self.e.label();
+        let found = self.e.label();
+        let end = self.e.label();
+        let done = self.e.label();
+        self.load(map, 12);
+        self.e.branch(12, end, i.span);
+        self.load(bucket, 3);
+        self.load(previous, 6);
+        self.e.near_branch(6, scan, i.span);
+        self.e.emit(7, 6, 6, 0, 0);
+        self.e.near_branch(6, advance, i.span);
+        self.e.near_branch(0, found, i.span);
+        self.e.bind(advance);
+        self.e.emit(0, 3, 3, 0, 1);
+        self.e.bind(scan);
+        self.e.emit(7, 2, 12, 0, 0);
+        self.e.emit(13, 1, 3, 2, 2); // bucket < bucket count
+        self.e.branch(1, end, i.span);
+        self.e.emit(2, 2, 3, 0, 2);
+        self.e.emit(7, 6, 12, 2, BUCKET_PREFIX);
+        self.e.near_branch(6, advance, i.span);
+        self.e.bind(found);
+        self.store_result(next_bucket, 3);
+        self.store_result(next_entry, 6);
+        for (result, at, ty) in [
+            (key, entry.key_offset, entry.key),
+            (value, entry.value_offset, entry.value),
+        ] {
+            offset(self.e, 4, 6, at);
+            memory::address(self.e, 5, self.frame.value(result));
+            memory::copy(self.e, &self.p.types, ty, i.span)?;
+        }
+        self.e.immediate(1, 1);
+        self.store_result(present, 1);
+        self.e.branch(0, done, i.span);
+        self.e.bind(end);
+        for result in i.results.iter().copied() {
+            let slot = self.frame.value(result);
+            for word in 0..layout::words(&self.p.types, self.ty(result)) {
+                self.e.store(0, slot + 4 * word);
+            }
+        }
+        self.e.bind(done);
+        Ok(())
+    }
+
     pub(super) fn map_lookup(
         &mut self,
         i: &Instruction,

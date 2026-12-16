@@ -190,6 +190,32 @@ loop条件は次の反復で改めて評価されます。
 
 continueの位置条件は[文仕様](../../../specs/ond/language/v1/statements.md)を参照してください。
 
+### コレクションの反復
+
+配列とスライスでは要素、map ではキーを受け取ります。2 個目の名前を指定すると、配列とスライスでは添え字、map では値を受け取ります。
+
+```ond
+for elem in slice {
+    _ = elem
+}
+
+for elem, index in array {
+    _ = elem
+    _ = index
+}
+
+for key, value in records {
+    _ = key
+    _ = value
+}
+
+for _, value in records {
+    _ = value
+}
+```
+
+束縛と実行時動作は [for ... in の仕様](../../../specs/ond/language/v1/statements.md#collection-iteration)を参照してください。
+
 ## defer
 
 `defer f(args)`は、現在の関数が正常に戻るときに行うcallを登録します。\

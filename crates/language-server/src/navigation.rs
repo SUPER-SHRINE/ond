@@ -190,6 +190,8 @@ fn declaration_in_block(block: &ast::Block, offset: usize) -> Option<(Span, Span
                         post.as_deref()
                             .and_then(|stmt| declaration_in_stmt(stmt, offset))
                     })
+            } else if let ast::ForKind::Iteration { bindings, .. } = &stmt.kind {
+                ident_in(bindings, stmt.span, offset)
             } else {
                 None
             };
@@ -373,6 +375,11 @@ fn full_in_block(block: &ast::Block, selection: Span) -> Option<Span> {
                         post.as_deref()
                             .and_then(|stmt| full_in_stmt(stmt, selection))
                     })
+            } else if let ast::ForKind::Iteration { bindings, .. } = &s.kind {
+                bindings
+                    .iter()
+                    .any(|name| name.span == selection)
+                    .then_some(s.span)
             } else {
                 None
             };
@@ -507,6 +514,26 @@ mod tests {
         let parameter =
             link(definition_for_file(&file, &sources, &position(text, "value", 2)).unwrap());
         assert_eq!(parameter["targetSelectionRange"]["start"]["line"], 1);
+    }
+
+    #[test]
+    fn collection_iteration_resolves_header_and_body_bindings() {
+        let text = "package main\nfunc run(input: []u32) {\n    for input, index in input {\n        _ = input + index\n    }\n    _ = input\n}\n";
+        let mut sources = SourceDb::default();
+        let id = sources.add_file(test_path("iteration.ond"), text.to_string());
+        let file = compiler::parse_source_file(id, text).unwrap();
+
+        for (name, occurrence, line) in [
+            ("input", 2, 1),
+            ("input", 3, 2),
+            ("index", 1, 2),
+            ("input", 4, 1),
+        ] {
+            let definition = link(
+                definition_for_file(&file, &sources, &position(text, name, occurrence)).unwrap(),
+            );
+            assert_eq!(definition["targetSelectionRange"]["start"]["line"], line);
+        }
     }
 
     #[test]

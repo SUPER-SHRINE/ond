@@ -140,6 +140,7 @@ nav = [
       "specs/ond/conformance/cases/static-evaluation.md",
       "specs/ond/conformance/cases/static-flow.md",
       "specs/ond/conformance/cases/variadic-and-switch.md",
+      "specs/ond/conformance/cases/collection-iteration.md",
       "specs/ond/conformance/cases/static-name-duplicates.md",
       "specs/ond/conformance/cases/static-names.md",
       "specs/ond/conformance/cases/static-precedence.md",

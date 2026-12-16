@@ -341,6 +341,7 @@ impl Validator<'_> {
                     self.error(Some(block), "map lookup requires one or two results".into());
                 }
             }
+            InstructionKind::MapNext { .. } => self.expect_results(block, instruction, 5),
             InstructionKind::MapWrite { .. } => self.expect_results(block, instruction, 0),
             InstructionKind::MapMake { .. } | InstructionKind::MapLen { .. } => {
                 self.expect_results(block, instruction, 1);

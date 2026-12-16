@@ -439,6 +439,9 @@ fn find_declared_name_in_block(block: &ast::Block, offset: usize) -> Option<&ast
                 .find_map(|clause| find_declared_name_in_block(&clause.body, offset)),
             ast::Stmt::For(statement) => {
                 let header = match &statement.kind {
+                    ast::ForKind::Iteration { bindings, .. } => {
+                        bindings.iter().find(|name| contains(name.span, offset))
+                    }
                     ast::ForKind::ThreeClause { init, post, .. } => init
                         .as_deref()
                         .and_then(|init| find_declared_name_in_stmt(init, offset))
@@ -920,6 +923,9 @@ fn find_in_stmt<'a>(
         ast::Stmt::For(stmt) => {
             let header = match &stmt.kind {
                 ast::ForKind::Infinite => None,
+                ast::ForKind::Iteration { bindings, source } => context
+                    .and_then(|scope| local_declaration(bindings, offset, scope, false))
+                    .or_else(|| find_in_expr(source, offset, context)),
                 ast::ForKind::While(expr) => find_in_expr(expr, offset, context),
                 ast::ForKind::ThreeClause {
                     init,
@@ -1544,7 +1550,18 @@ fn collect_visible_in_current_stmt(
                     return;
                 }
             }
-            if contains_offset(stmt.body.span, offset) {
+            let in_body = contains_offset(stmt.body.span, offset);
+            if let ast::ForKind::Iteration { bindings, source } = &stmt.kind
+                && (in_body || bindings.iter().any(|name| contains(name.span, offset)))
+            {
+                let types = known_expr_type(source, locals)
+                    .and_then(|ty| crate::util::iteration_binding_types(ty, source.span()));
+                for (index, name) in bindings.iter().take(2).enumerate() {
+                    let ty = types.as_ref().map(|types| types[index].clone());
+                    insert_binding(locals, name, ty, scope_depth + 2, false);
+                }
+            }
+            if in_body {
                 collect_visible_in_block(&stmt.body, offset, scope_depth + 2, locals);
             }
         }
