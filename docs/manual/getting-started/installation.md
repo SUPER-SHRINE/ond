@@ -34,7 +34,7 @@ ond --help
 ```
 
 `ond --help`でusageが表示されれば準備完了です。\
-[単体テスト実行ツール](../tools/unit.md)と[Language Server](../tools/language-server.md)の使い方も参照してください。
+[ond-unit の使い方](../tools/unit.md)と[Language Serverの利用](../tools/language-server.md)も参照してください。
 
 ## Sourceからbuild
 

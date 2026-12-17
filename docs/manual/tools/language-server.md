@@ -22,7 +22,7 @@ projectの`ond.toml`があるdirectoryをworkspace rootとして開きます。
 
 Ond VS Code拡張はLanguage Serverを拡張機能内に同梱します。\
 拡張機能の導入方法と設定は[拡張機能の案内](https://github.com/SUPER-SHRINE/ond-vscode-extension/blob/main/README.md)を参照してください。\
-CLIを使ってcompile、linkする場合は、[Ondのインストール案内](../getting-started/installation.md)からcompilerを別途導入します。
+CLIを使ってcompile、linkする場合は、[インストール](../getting-started/installation.md)からcompilerを別途導入します。
 
 Language Serverの解析、role-aware補完と診断は[Language v1の仕様](../../../specs/ond/language/v1/roles.md#lspの補完と診断)、project/cacheとの関係は[role仕様](../../../specs/ond/build/roles.md)と[cache仕様](../../../specs/ond/build/cache.md)を参照してください。
 
