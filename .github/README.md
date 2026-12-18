@@ -33,4 +33,4 @@ ond link --project .
 - [Language Serverの利用](https://super-shrine.github.io/ond/docs/manual/tools/language-server/)
 - [VS Code拡張](https://github.com/SUPER-SHRINE/ond-vscode-extension/blob/main/README.md)
 
-[開発者向けREADME](../README.md) · [MIT License](../LICENSE.md)
+[開発者向けREADME](https://github.com/SUPER-SHRINE/ond/blob/main/README.md) · [MIT License](https://github.com/SUPER-SHRINE/ond/blob/main/LICENSE.md)

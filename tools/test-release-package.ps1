@@ -19,6 +19,9 @@ try {
         & tar -xzf $archive -C $root
         if ($LASTEXITCODE -ne 0) { throw 'Could not extract test archive.' }
     }
+    $sourceReadmeHash = (Get-FileHash -LiteralPath (Join-Path $repoRoot '.github/README.md')).Hash
+    $archiveReadmeHash = (Get-FileHash -LiteralPath (Join-Path $root 'README.md')).Hash
+    if ($archiveReadmeHash -cne $sourceReadmeHash) { throw 'Archive README differs from the user README.' }
     $noticePath = Join-Path $root 'THIRD-PARTY-NOTICES.txt'
     if (-not (Test-Path -LiteralPath $noticePath)) { throw 'Archive is missing third-party notices.' }
     $sourceNoticeHash = (Get-FileHash -LiteralPath (Join-Path $repoRoot 'THIRD-PARTY-NOTICES.txt') -Algorithm SHA256).Hash
@@ -42,6 +45,6 @@ try {
         $archiveHash = (Get-FileHash -LiteralPath $archiveBinary -Algorithm SHA256).Hash
         if ($releaseHash -cne $archiveHash) { throw "Archived binary differs from the release build: $binary" }
     }
-    Write-Host "Native release archive verified: $target; required binaries and both third-party notice files match source bytes."
+    Write-Host "Native release archive verified: $target; the user README, binaries and third-party notices match source bytes."
 }
 finally { Remove-Item -LiteralPath $root -Recurse -Force }
