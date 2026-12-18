@@ -25,7 +25,7 @@ func main() {
 
 ## マップを作る
 
-マップはOnd 0.6.0より後の開発版で利用できます。
+マップは Ond 0.7.0 から利用できます。
 
 ```ond title="main.ond"
 package main
