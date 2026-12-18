@@ -119,7 +119,7 @@ fn matrix_inventory() {
     for (name, rows, expected) in [
         ("conversions and nil", conversions::rows(), 866),
         ("operators", operators::rows(), 322),
-        ("builtins", builtins::rows(), 27),
+        ("builtins", builtins::rows(), 23),
         ("declarations", declarations::rows(), 59),
     ] {
         assert_eq!(
@@ -136,5 +136,5 @@ fn matrix_inventory() {
             "{name}: missing positive controls"
         );
     }
-    assert_eq!(ids().len(), 1274);
+    assert_eq!(ids().len(), 1270);
 }

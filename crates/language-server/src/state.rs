@@ -7,7 +7,7 @@ use compiler::ir::ast;
 use compiler::source::{SourceDb, Span};
 use serde_json::Value;
 
-type LocalPlacementMap = BTreeMap<(PathBuf, usize), ond_cli::LocalPlacement>;
+type LocalPlacementMap = BTreeMap<(PathBuf, usize), ond_cli::LocalStoragePlacement>;
 
 use crate::completion::{
     CompletionScope, append_builtin_function_completion_items,
@@ -164,7 +164,7 @@ impl ServerState {
                     {
                         None
                     } else {
-                        Some((revision, ond_cli::local_placements(cache)))
+                        Some((revision, ond_cli::local_storage_placements(cache)))
                     }
                 })
                 .flatten();
@@ -3248,7 +3248,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("managed/string/string.ond"),
-            "package string\ntype String struct {}\nfunc (value: String) Length() -> u32 { return 0 }\noperator (value: String) [] (index: u32) -> u32 { return value.Length() }\nfunc Broken(\n",
+            "package string\ntype String struct {}\nfunc (value: String) Length() -> u32 { return 0 }\noperator (value: String) + (index: u32) -> u32 { return value.Length() }\nfunc Broken(\n",
         )
         .unwrap();
 
@@ -4336,8 +4336,6 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
     _ = pointerExpr
     indexExpr := buf[0] + 1
     _ = indexExpr
-    layoutExpr := sizeof(u16) + 1
-    _ = layoutExpr
     deadOperand := false && (box.Value > 300)
     _ = deadOperand
     outer := narrow + 1
@@ -4388,7 +4386,6 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
                 ("methodExpr", "u8"),
                 ("pointerExpr", "u8"),
                 ("indexExpr", "u8"),
-                ("layoutExpr", "u32"),
                 ("deadOperand", "bool"),
                 ("reusedParameter", "u16"),
                 ("reusedLocal", "u16"),
@@ -4518,6 +4515,82 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
     }
 
     #[test]
+    fn backing_hover_uses_validated_placement_and_refreshes_after_dependency_change() {
+        let root = test_project_root("temporary-backing-hover");
+        let main = root.join("main.ond");
+        let dependency = root.join("lib/lib.ond");
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::write(root.join("ond.toml"), "[project]\nname = \"app\"\n").unwrap();
+        let source = r#"package main
+import "app/lib"
+type Words []u32
+type Message string
+func main() {
+    var borrowed:[]u32 = []u32{42}
+    _ = lib.View(borrowed)
+    var retained:[]u32 = []u32{42}
+    _ = lib.Keep(retained)
+    var temporary:string = lib.Word() + "!"
+    _ = temporary
+    var unknown:string = lib.Word()
+    _ = unknown
+    var namedSlice:Words
+    _ = namedSlice
+    var namedString:Message
+    _ = namedString
+}
+"#;
+        let library = r#"package lib
+func View(s:[]u32) -> []u32 { _ = s[0]; return []u32{} }
+func Keep(s:[]u32) -> []u32 { return s }
+func Word() -> string { return "a" }
+"#;
+        std::fs::write(&main, source).unwrap();
+        std::fs::write(&dependency, library).unwrap();
+        let uri = uri_from_path(&main).unwrap();
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_owned(), &mut output)
+            .unwrap();
+        let hover = |state: &mut ServerState, name: &str, occurrence: usize| {
+            let (offset, _) = source.match_indices(name).nth(occurrence).unwrap();
+            let before = &source[..offset];
+            let line = before.bytes().filter(|byte| *byte == b'\n').count() as u32;
+            let character = before.rsplit('\n').next().unwrap().len() as u32;
+            state.hover(&uri, line, character).unwrap()["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        for (name, label) in [
+            ("borrowed", "一時領域（関数終了時に解放）"),
+            ("retained", "GC heap"),
+            ("temporary", "一時領域（関数終了時に解放）"),
+            ("unknown", "ー"),
+        ] {
+            for occurrence in 0..=1 {
+                let value = hover(&mut state, name, occurrence);
+                assert!(value.contains("エスケープ解析: stack"), "{value}");
+                assert!(value.contains(&format!("参照先の領域: {label}")), "{value}");
+            }
+        }
+        std::fs::write(
+            &dependency,
+            library.replace("_ = s[0]; return []u32{}", "return s"),
+        )
+        .unwrap();
+        for name in ["borrowed", "namedSlice", "namedString"] {
+            let stale = hover(&mut state, name, 0);
+            assert!(stale.contains("参照先の領域: ー"), "{stale}");
+        }
+        state.validate_uri(&uri, &mut output).unwrap();
+        let refreshed = hover(&mut state, "borrowed", 0);
+        assert!(refreshed.contains("参照先の領域: GC heap"), "{refreshed}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn member_completion_respects_short_declaration_reuse_and_shadowing() {
         let root = test_project_root("completion-short-binding");
         let path = root.join("main.ond");
@@ -4588,6 +4661,12 @@ func main() {
     _ = local
     importedVar := numbers.Base + 1
     importedConst := numbers.Offset + 1
+    importedField := numbers.Global.Call
+    importedMethod := numbers.CounterValue.Read
+    var _: func() -> u16 = importedMethod
+    var _: func() -> u8 = importedField
+    methodResult := importedMethod()
+    var _: u16 = methodResult
     importedFieldCall := numbers.Global.Call() + 1
     var _: u8 = importedFieldCall
     _ = importedVar
@@ -4606,6 +4685,9 @@ type S struct { Call: func() -> u8 }
 type P *S
 func (p: P) Call() -> u16 { _ = p; return 2 }
 var Global: P
+type Counter struct { value: u16 }
+func (c: Counter) Read() -> u16 { return c.value }
+var CounterValue: Counter
 ",
         )
         .unwrap();
@@ -4625,9 +4707,10 @@ var Global: P
                 ("importedVar", "u16"),
                 ("importedConst", "u16"),
                 ("importedFieldCall", "u8"),
+                ("importedField", "func"),
                 ("localMethodCall", "u16"),
             ] {
-                if let Some(column) = text.find(name) {
+                if let Some(column) = text.find(&format!("{name} :=")) {
                     let hover = state.hover(&uri, line as u32, column as u32).unwrap();
                     hovers.push((name, ty, hover));
                 }
@@ -4664,6 +4747,230 @@ var Global: P
             .hover(&uri, 1, 5)
             .expect("hover request should not fail");
         assert_eq!(hover, Value::Null);
+    }
+
+    #[test]
+    fn named_result_hover_and_definition_use_its_signature_binding() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-test.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main\nfunc run() -> (value: u32) {\n    return value\n}\n";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        let hover = state.hover(&uri, 2, 12).unwrap();
+        assert!(
+            hover["contents"]["value"].as_str().unwrap().contains("u32"),
+            "{hover}"
+        );
+        let definition = state.definition(&uri, 2, 12).unwrap();
+        assert_eq!(
+            definition[0]["targetSelectionRange"],
+            serde_json::json!({"start":{"line":1,"character":15},"end":{"line":1,"character":20}})
+        );
+    }
+
+    #[test]
+    fn named_result_in_literal_has_independent_hover_definition_and_rename() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-literal.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> (value: u32) {
+    var nested = func() -> (value: bool) {
+        return value
+    }
+    _ = nested()
+    return value
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        for (use_line, decl_line, expected_type, new_name) in
+            [(3, 2, "bool", "inner"), (6, 1, "u32", "outer")]
+        {
+            let character = text
+                .lines()
+                .nth(use_line as usize)
+                .unwrap()
+                .find("value")
+                .unwrap() as u32;
+            let hover = state.hover(&uri, use_line, character).unwrap();
+            assert!(
+                hover["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains(expected_type),
+                "{hover}"
+            );
+            let definition = state.definition(&uri, use_line, character).unwrap();
+            assert_eq!(
+                definition[0]["targetSelectionRange"]["start"]["line"],
+                decl_line
+            );
+            let edit = state.rename(&uri, use_line, character, new_name).unwrap();
+            let lines = edit["changes"][&uri]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|change| change["range"]["start"]["line"].as_u64().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(lines, [decl_line, u64::from(use_line)]);
+        }
+    }
+
+    #[test]
+    fn named_result_capture_preserves_selector_definition_in_literal() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-capture.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+type Record struct { item: u32 }
+func run() -> (records: [1]Record) {
+    var nested = func() -> u32 { return records[0].item }
+    _ = nested()
+    return records
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        let character = text.lines().nth(3).unwrap().find("item").unwrap() as u32;
+        let definition = state.definition(&uri, 3, character).unwrap();
+        assert_eq!(definition[0]["targetSelectionRange"]["start"]["line"], 1);
+    }
+
+    #[test]
+    fn named_result_rename_rejects_changed_capture_in_both_directions() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-rename-capture.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> u32 {
+    var outer = 7 as u32
+    var nested = func() -> (result: u32) {
+        result = outer
+        return result
+    }
+    return nested()
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        for (line, old, new) in [(2, "outer", "result"), (3, "result", "outer")] {
+            let character = text.lines().nth(line as usize).unwrap().find(old).unwrap() as u32;
+            let error = state.rename(&uri, line, character, new).unwrap_err();
+            assert!(error.contains("would change a binding captured"), "{error}");
+        }
+        state.rename(&uri, 2, 8, "number").unwrap();
+        state.rename(&uri, 3, 28, "answer").unwrap();
+    }
+
+    #[test]
+    fn named_result_rename_checks_inner_bindings_at_each_edited_use() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-rename-visible.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> (result: u32) {
+    var nested = func(local: u32) -> u32 {
+        _ = local
+        { var candidate: u32; _ = candidate }
+        return result
+    }
+    result = nested(7)
+    return result
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        let error = state.rename(&uri, 1, 15, "local").unwrap_err();
+        assert!(error.contains("would change a binding captured"), "{error}");
+        state.rename(&uri, 1, 15, "candidate").unwrap();
+    }
+
+    #[test]
+    fn named_result_rename_rejects_nested_blocks_but_allows_other_callables() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("named-result-conflict.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        let text = "package main
+func run() -> (n: u32) {
+    { var x: u32; _ = x }
+    var other = func() -> (valid: u32) {
+        { var y: u32; _ = y }
+        return valid
+    }
+    _ = other()
+    return n
+}
+";
+        let mut state = ServerState::default();
+        state.documents.insert(
+            path,
+            DocumentState {
+                text: text.to_owned(),
+            },
+        );
+
+        for (line, old, new) in [
+            (1, "n:", "x"),
+            (2, "x:", "n"),
+            (3, "valid:", "y"),
+            (4, "y:", "valid"),
+        ] {
+            let character = text.lines().nth(line as usize).unwrap().find(old).unwrap() as u32;
+            let error = state.rename(&uri, line, character, new).unwrap_err();
+            assert!(error.contains("would conflict"), "{error}");
+        }
+        state.rename(&uri, 1, 15, "y").unwrap();
+        state.rename(&uri, 3, 27, "x").unwrap();
     }
 
     #[test]

@@ -220,9 +220,12 @@ fn opaque(types: &mir::TypeTable, f: &mir::Function, i: &I) -> bool {
     let value_is_float = |id: mir::ValueId| float(f.values[id.0 as usize].ty);
     // Numeric operations lowered to runtime helper calls are call barriers as well.
     match i {
-        I::InlineAssembly { .. } | I::Call { .. } | I::SliceMake { .. } | I::SliceAppend { .. } => {
-            true
-        }
+        I::InlineAssembly { .. }
+        | I::Call { .. }
+        | I::MapMake { .. }
+        | I::MapWrite { .. }
+        | I::SliceMake { .. }
+        | I::SliceAppend { .. } => true,
         I::Binary { op, lhs, .. } => {
             matches!(op, mir::BinaryOp::Divide | mir::BinaryOp::Remainder)
                 || value_is_float(*lhs)

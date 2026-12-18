@@ -31,9 +31,9 @@ class Case:
 
 CASES = [
     Case("getting-started/first-program.md"),
-    Case("language-tour/packages.md", "app", section="import"),
-    Case("language-tour/declarations.md", "broken", failure=True, section="変数"),
-    Case("language-tour/declarations.md", "fixed", section="変数"),
+    Case("language-tour/packages/imports.md", "app", section="別のパッケージを読み込む"),
+    Case("language-tour/declarations/variables.md", "broken", failure=True, section="varで変数を宣言する"),
+    Case("language-tour/declarations/variables.md", "fixed", section="varで変数を宣言する"),
 ]
 
 
@@ -221,12 +221,12 @@ def main() -> int:
                         article,
                         folder=f"section-{section_index:02}",
                         trap_reason="count must be nonzero"
-                        if article == "language-tour/control-flow.md" and section == "trap"
+                        if article == "language-tour/builtins/trap.md" and section == "実行を停止する（trap）"
                         else None,
                         section=section,
                     )
                 )
-        role_article = "language-tour/roles-and-initialization.md"
+        role_article = "language-tour/packages/roles.md"
         role_section = next(
             line[3:].strip()
             for line in (MANUAL / role_article).read_text(encoding="utf-8-sig").splitlines()

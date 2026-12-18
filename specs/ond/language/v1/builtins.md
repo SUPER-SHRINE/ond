@@ -11,22 +11,20 @@
 
 | Name | Signature                                                         | Summary |
 | --- |-------------------------------------------------------------------| --- |
-| `thisFile` | `thisFile() -> string` | 現在の論理source pathを返す |
-| `thisLine` | `thisLine() -> u32` | 現在のsource行番号を返す |
+| `here` | `here() -> string` | 呼出しを書いたsource位置を返す |
 
 ### 組み込み構文
 <!-- ond-spec-id: builtins/syntax -->
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| 長さ `len` | `len(value)`（配列、sliceまたは`string`） | 要素数またはbyte数を`u32`で返す |
+| 長さ `len` | `len(value)`（配列、slice、`string`またはmap） | 要素・byte・entryの数を`u32`で返す |
 | 容量 `cap` | `cap(value)`（`value: []T`） | slice capacityを`u32`で返す |
 | slice生成 `make` | `make(T, length[, capacity])` | zero初期化したsliceを生成する |
+| map生成 `make` | `make(M[, hint])` | 空のmapを生成する |
+| map削除 `delete` | `delete(m, k)` | 一致するentryを削除する |
 | slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
-| layout | `sizeof(T)`, `alignof(T)` | 型の size / alignment を `u32` で返す |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
-
-`len`、`sizeof`、`alignof` が参照する型の size の制約は [Data Layout](../../targets/kagura-v1/machine.md#5-data-layout) に従う。
 
 ## 4. `len`
 <!-- ond-spec-id: builtins/len -->
@@ -38,9 +36,8 @@
 var size: u32 = len(buffer)
 ```
 
-`len(value)`は[operator解決](./expressions.md#user-defined-operator)によりcustom宣言を先に選び、builtin lenを選んだ場合に以下を適用する。
+配列と、underlying型が配列である名前付き型に、以下の規則を適用する。
 
-- `value: [N]T`に対して使える
 - 配列長`N`を表すcompile-time constant `u32`を返す
 - operand は通常どおり一度評価する
 
@@ -49,9 +46,6 @@ operandに通常callを含む`len(f())`は、const初期値など定数値を要
 
 operand 内で評価される定数変換は範囲検査の対象となり、表現範囲外なら compile error とする。\
 `&&` / `||` の短絡評価で未評価となる部分には、通常の短絡規則を適用する。
-
-custom宣言のsignatureと結果型は[operator宣言](./expressions.md#user-defined-operator)を定義元とする。\
-custom宣言もいずれの組み込みlenも成立しない入力はcompile errorとなる。
 
 ### 4.2 Sliceに対する`len`と`cap`
 <!-- ond-spec-id: builtins/len-cap-slices -->
@@ -90,30 +84,22 @@ capacityが0なら結果はzero slice値であり、capacityが正で`T`のsize�
 - 追加sourceがdestinationのbacking storageと重なる場合も、追加前に観測したsource要素列を追加結果へ順序どおりcopyする
 - allocation失敗はtrapで停止する
 
-## 6. `thisFile`
-<!-- ond-spec-id: builtins/this-file -->
+## 6. `here`
+<!-- ond-spec-id: builtins/here -->
 
 ```ond
-report(thisFile(), thisLine())
+report(here())
 ```
 
-- 引数は0個
-- `thisFile()`自身を含むsource fileの論理pathをUTF-8へencodeした`string`値を返す
-- project所有のfileはproject rootからの相対pathを使う
-root直下のfileはfile名だけとなり、subpackageでもproject名を含めない
-- 依存projectから渡されるfileは、そのpackageのlogical import pathとfile名を`/`で連結する
-- path separatorはhost OSによらず`/`とする
-- 同じ論理pathのstorageは同一Object内で共有してよい
+`here()`は引数を0個取り、評価時に呼出し位置の論理source pathと行番号を含む不変のUTF-8 `string`を返す。\
+論理source pathは、呼出しを含むfileの[論理package path](./names-and-scopes.md#packageとimport)とfile名を`/`で連結したものとする。project自身と依存projectに同じ規則を適用し、物理pathは結果に含めない。\
+compilerへの入力で論理package pathが空のrootを表す場合は、file名を論理source pathとする。
 
-例えばproject rootの`main.ond`では`"main.ond"`、project `game`内の`draw/render.ond`では`"draw/render.ond"`を返す。依存project `graphics`のpackage `graphics/draw`の`render.ond`では`"graphics/draw/render.ond"`を返す。
+行番号は`here`のidentifier tokenが始まる[物理source行](./lexical.md#source形式)を1から数えた値とする。関数内の`here()`は、その関数本体内の位置を返す。\
+結果中の行番号は、他の数字と接しない10進のASCII数字列で表す。論理source pathと行番号の配置や区切りは実装裁量とする。
 
-## 7. `thisLine`
-<!-- ond-spec-id: builtins/this-line -->
-
-- 引数は0個
-- `thisLine()` 自身の先頭tokenが置かれた、1始まりのsource行番号を`u32`で返す
-- 行番号はこのsource tokenの位置で決まる
-- 結果は実行時の`u32`値として演算・変換へ渡す。定数式の成立条件は[宣言の定数規則](./declarations.md#宣言)に従う
+引数のある呼出し、`u32`の範囲を超える行番号、[定数式](./declarations.md#宣言)を要する文脈での使用はcompile errorとなる。\
+結果に必要なstorageの確保に失敗した場合は、[heapの規則](./execution.md#メモリ管理)に従いtrapで停止する。
 
 ## 8. `trap`
 <!-- ond-spec-id: builtins/trap -->
@@ -139,8 +125,29 @@ field名等のmember名には組み込み名の綴りを使える。
 ## 10. 入力の成立条件
 <!-- ond-spec-id: builtins/compile-errors -->
 
-引数の個数・型・結果は各組み込みの[len](#4-len)、[thisFile](#6-thisfile)、[thisLine](#7-thisline)の定義を適用する。\
-custom lenのsignatureは[operator宣言](./expressions.md#user-defined-operator)、trapのoperandは[trap](#8-trap)を定義元とし、不成立の入力はcompile errorとなる。
+引数の個数・型・結果は各組み込みの[len](#4-len)、[here](#6-here)の定義を適用する。\
+`trap`のoperandは[trap](#8-trap)の定義に従う。各組み込みの成立条件を満たさない入力はcompile errorとなる。
+
+## Map操作
+<!-- ond-spec-id: builtins/maps -->
+
+以下では`M`をunderlying型が`map[K]V`の型、`m`を型`M`の式とする。key式`k`は`K`を型文脈とし、確定型が`K`と同一であることを要求する。\
+entryの一致は[Keyの型と照合](./types.md#keyの型と照合)に従う。各操作の式は[式の評価順](./runtime-behavior.md#式の評価)に従い一度ずつ評価する。\
+`m[k]`の読取り・書込みと`len(m)`には以下の組み込み操作を適用する。
+
+| 形式 | 動作 |
+| --- | --- |
+| `make(M)`、`make(M, hint)` | 独立した空の非nil mapを生成し、型`M`の値を返す。`hint`は`u32`の式とし、実装は初期格納領域の決定に使える |
+| `m[k]` | 一致したentryのvalueを型`V`の値としてcopyする。一致しない場合、または`m`がnilの場合は`V`のzero valueを返す |
+| `m[k] = v` | 一致したentryのvalueを評価済みの`v`のcopyに置き換える。一致しない場合は評価済みのkeyとvalueをcopyしてentryを1個追加する |
+| `delete(m, k)` | 一致したentryを削除する。nil mapまたは一致するentryがない場合はmapを変更しない。単独の文として使用する |
+| `len(m)` | 現在のentry数を実行時の`u32`値で返す。nil mapなら`0`を返す |
+
+`m[k] = v`は左辺と右辺がそれぞれ1個の単純代入として成立し、`v`の確定型は型文脈`V`と同一とする。\
+[代入評価](./runtime-behavior.md#代入評価)に従い`m`、`k`、`v`を評価する。書込み時に`m`がnilなら、entryの変更を行わずtrapで停止する。\
+`make`またはentry追加で必要なstorageの確保に失敗した場合、または追加後のentry数が`u32`の範囲を超える場合にはtrapで停止する。\
+`m[k]`の読取り結果は値であり、map内のstorageを参照するaddressableな式として扱わない。\
+ローカルの`var`、`:=`、`=`で左辺が2個、右辺全体がmap index式1個のときは、第1結果を上表の読取り値、第2結果を一致するentryの有無を表す`bool`値とする。型と値の順序は通常の宣言・代入規則を適用する。
 
 ## 11. 関連仕様
 <!-- ond-spec-id: builtins/related-specifications -->

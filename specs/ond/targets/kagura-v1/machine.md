@@ -52,7 +52,7 @@ allocationに用いるaddressの選択、探索順、header、block分割・結�
 ### 3.2 ゼロサイズとaggregate access
 <!-- ond-spec-id: targets/kagura-v1/mir-zero-sized-types -->
 
-空structはsize 0、alignment 1、`[0]T`はsize 0、alignment `alignof(T)`とする。\
+空structはsize 0、alignment 1、`[0]T`はsize 0、alignmentは要素型`T`のalignmentとする。\
 物理storageを要する場所ではnilと区別するため最低1 byteを予約し、型sizeは0を維持する。\
 allocationの結果は[heap契約](#31-heap-allocator)に従う。
 
@@ -90,6 +90,8 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 ## 5. Data Layout
 <!-- ond-spec-id: targets/kagura-v1/data-layout -->
 
+以下の式では`size(T)`を型`T`のbyte単位のサイズ、`alignment(T)`をbyte単位のアラインメントとする。
+
 | Type | Size | Alignment |
 | --- | ---: | ---: |
 | `u8`, `i8`, `bool` | 1 | 1 |
@@ -100,6 +102,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | 関数値 | 8 | 4 |
 | `string` | 12 | 4 |
 | slice `[]T` | 16 | 4 |
+| map `map[K]V` | 4 | 4 |
 | interface | 12 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
@@ -112,17 +115,18 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - non-nilの参照ではbase addressがstorageの0以外の先頭address、offsetは対象までのbyte距離であり、実効addressはbase addressとoffsetの和となる
 - `[]T` はbase address、start element index、length、capacityを各little-endian `u32`で格納し、alignmentは4、sizeは16 byteとする
   - base addressはbacking blockの先頭address、startはelement indexである
-  - backing blockのoffset 0にはcapacityをlittle-endian `u32`で置き、要素cellはoffset 4から`sizeof(T)` strideで並べる
-  - `s[i]`の実効addressは`base + 4 + (start + i) * sizeof(T)`とする
+  - backing blockのoffset 0にはcapacityをlittle-endian `u32`で置き、要素cellはoffset 4から`size(T)` strideで並べる
+  - `s[i]`の実効addressは`base + 4 + (start + i) * size(T)`とする
   - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
+- map値は1個のlittle-endian `u32`で格納する。nilは`0`、非nilは当該mapのmanaged heap storageのpayload先頭addressとする
 - 関数値はcode addressとenvironment baseをこの順のlittle-endian `u32`で格納する。nil値は両wordを`0`とする。[関数値のABI](./abi.md#9-function-value)を適用する
 - `string`はbacking storageのbase address、start byte index、lengthをこの順のlittle-endian `u32`で格納する。zero valueは3 wordすべてを`0`とする。backing storageは先頭からbyte列を保持し、byte読み取りの実効addressは`base + start + i`とする
 - interface値はreceiverのmanaged storageのbase address、storage先頭からreceiverまでのbyte offset、[interface table](./abi.md#interface-dispatch)の絶対addressをこの順に`u32`で格納する
   - nil interfaceは3 wordすべて0とする
-  - backing block size `4 + capacity * sizeof(T)`は数学的整数で検査し、2^32-1 byteを超えない
-- `[N]T` は header のない連続した `N` 要素とし、alignment は `alignof(T)`、size は `N * sizeof(T)` とする
+  - backing block size `4 + capacity * size(T)`は数学的整数で検査し、2^32-1 byteを超えない
+- `[N]T` は header のない連続した `N` 要素とし、alignment は `alignment(T)`、size は `N * size(T)` とする
   - 要素型の size には padding を含む
-  - `N = 0` または `sizeof(T) = 0` の積は `0` とする
+  - `N = 0` または `size(T) = 0` の積は `0` とする
 - struct field は宣言順に置く
   - 各 field の開始 offset は、直前の field の開始 offset と size の和（先頭 field では `0`）を、その field の alignment の倍数へ切り上げた値とする
   - struct の alignment は field の alignment の最大値とし、size は最後の field の開始 offset と size の和を struct の alignment の倍数へ切り上げた byte 数とする
@@ -147,7 +151,7 @@ sizeが8 byteのscalarは、格納の先頭wordとその次のwordに対する2�
 
 - `raw *T`の値はバスaddressを表す
 - [raw pointerの変換](../../language/v1/static-checking.md#型)で`u32`と`raw *T`の間を変換した結果は、同じ32-bit addressを持つ
-- `p[i]`の実効addressは`(p + i * sizeof(T)) mod 2^32`とする
+- `p[i]`の実効addressは`(p + i * size(T)) mod 2^32`とする
 - 自然alignmentを満たす有効addressでは、許可されたscalar型の格納幅で1回のtyped data-bus accessを行う
 - 実効addressが指すmemoryまたはMMIOのaccess可能範囲、pointerの生存期間、read/write権限とalignmentは利用側の成立前提とする
 - バスは実効addressの実体を参照し、配置されたstack、heap、startup segment、読み取り専用領域、MMIOを実行環境のmemory mapに従って扱う
@@ -189,13 +193,14 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 | runtimeの固定小数点算術の範囲外 | INVALID_INSTRUCTION | FixedPointOverflow |
 | [stack確保時の容量不足/underflow](./abi.md#7-stack-overflow) | INVALID_INSTRUCTION | StackOverflow |
 | explicit trap | INVALID_INSTRUCTION | ExplicitTrap |
+| [nil mapへの代入とentry数の範囲超過](../../language/v1/builtins.md#map操作) | INVALID_INSTRUCTION | ExplicitTrap |
 | [nilの関数値の呼出し](../../language/v1/runtime-behavior.md#関数呼出し) | INVALID_INSTRUCTION | ExplicitTrap |
 | [nil interfaceのmethod呼出し](../../language/v1/types.md#interface) | INVALID_INSTRUCTION | ExplicitTrap |
 | raw load/storeのalignment違反 | UNALIGNED_ACCESS | MemoryRead/MemoryWrite |
 | fetch/indirect jumpのPC alignment違反 | UNALIGNED_PC | 対応rangeがあればそのoperation |
 | fetch/load/storeでbusがaccessを拒否 | BUS_FAULT | load/storeはMemoryRead/MemoryWrite、fetchは対応rangeのoperation |
 
-nil interfaceのtrapは元のcall式のsource spanに対応し、debug messageを`nil interface method call`とする。\
+interfaceがnilである場合のtrapは、直接呼出しではcall式、[method値](../../language/v1/types.md#method値)の呼出しではreceiverを束縛したselector式のsource spanに対応する。debug messageは`nil interface method call`とする。\
 nil関数値のtrapは元のcall式のsource spanに対応し、debug messageを`nil function call`とする。\
 case表の`InvalidInstruction`、`BusFault`はそれぞれINVALID_INSTRUCTION、BUS_FAULTを表す。
 

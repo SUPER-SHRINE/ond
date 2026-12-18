@@ -176,6 +176,10 @@ impl Writer<'_> {
             TypeKind::String => Kind::String,
             TypeKind::Pointer(p) => Kind::Pointer(self.ty(p)?),
             TypeKind::RawPointer(p) => Kind::RawPointer(self.ty(p)?),
+            TypeKind::Map { key, value } => Kind::Map {
+                key: self.ty(key)?,
+                value: self.ty(value)?,
+            },
             TypeKind::Slice(element) => Kind::Slice(self.ty(element)?),
             TypeKind::Array { length, element } => Kind::Array {
                 length,

@@ -56,9 +56,9 @@ pub(super) fn collect_type_universe(
     ast: &ast::Project,
     logical_to_package: &BTreeMap<String, PackageId>,
     types: &mut crate::semantic::TypeTable,
+    root_name: Option<&str>,
 ) -> Vec<TypePackage> {
     let sources = std::sync::Arc::new(loaded.sources.clone());
-    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
     ast.packages
         .iter()
         .filter_map(|package| {
@@ -183,9 +183,7 @@ pub(super) fn collect_type_universe(
                 id: source.id,
                 logical_path: package.logical_path.clone(),
                 method_owner: if package.logical_path == "." && source.directory == loaded.root {
-                    root_name
-                        .clone()
-                        .unwrap_or_else(|| package.logical_path.clone())
+                    root_name.unwrap_or(&package.logical_path).to_owned()
                 } else {
                     package.logical_path.clone()
                 },
@@ -497,6 +495,31 @@ pub(super) fn resolve_type_in_scope(
                 TypeKind::Pointer(inner)
             };
             Some(types.intern(kind, *span))
+        }
+        ast::Type::Map { key, value, span } => {
+            let key = resolve_type_in_scope(
+                package_id,
+                key,
+                universe,
+                types,
+                true,
+                visiting,
+                diagnostics,
+                scope,
+            )?;
+            let value = resolve_type_in_scope(
+                package_id,
+                value,
+                universe,
+                types,
+                true,
+                visiting,
+                diagnostics,
+                scope,
+            )?;
+            // A key can reach a nominal type whose definition is still pending.
+            // Check key comparability after resolving declarations.
+            Some(types.intern(TypeKind::Map { key, value }, *span))
         }
         ast::Type::Slice(element, span) => {
             let element = resolve_type_in_scope(

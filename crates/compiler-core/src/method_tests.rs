@@ -100,16 +100,15 @@ fn methods_reject_duplicate_receiver_names_and_field_conflicts() {
 }
 
 #[test]
-fn methods_on_named_scalars_coexist_with_functions_but_are_not_values() {
+fn methods_on_named_scalars_coexist_with_functions_and_pointer_methods_bind_as_values() {
     compile(
         "package main\ntype Count i32\nfunc (value: Count) Next() -> Count { return value + 1; }\nfunc Next(value: Count) -> Count { return value + 2; }\nfunc main() { var value: Count = 1 as Count; _ = value.Next(); _ = Next(value); }\n",
         None,
     )
     .unwrap();
-    reject(
-        "package main\ntype S struct {}\nfunc (value: *S) Run() {}\nfunc main() { var value: *S; _ = value.Run; }\n",
+    compile(
+        "package main\ntype S struct {}\nfunc (value: *S) Run() {}\nfunc main() { var value: *S; var bound: func() = value.Run; bound(); }\n",
         None,
-        "unknown struct field `Run`",
-        "value.Run",
-    );
+    )
+    .unwrap();
 }

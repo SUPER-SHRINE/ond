@@ -40,9 +40,10 @@ pub enum Helper {
     IRem,
     GcAlloc,
     SliceCopy,
+    HereSuffix,
 }
 impl Helper {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::F32Add,
         Self::F32Sub,
         Self::F32Mul,
@@ -74,6 +75,7 @@ impl Helper {
         Self::IRem,
         Self::GcAlloc,
         Self::SliceCopy,
+        Self::HereSuffix,
     ];
     fn name(self) -> &'static str {
         match self {
@@ -108,6 +110,7 @@ impl Helper {
             Self::IRem => "__ond_irem",
             Self::GcAlloc => "__ond_gc_alloc",
             Self::SliceCopy => "__ond_slice_copy",
+            Self::HereSuffix => "__ond_here_suffix",
         }
     }
     /// Reserved linker symbol, not an Ond source-language name.

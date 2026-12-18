@@ -91,12 +91,13 @@ impl BodyLowerer<'_> {
                                 if name.name == "_" {
                                     continue;
                                 }
-                                if !self.scope_names.insert(name.name.clone()) {
+                                if self.declaration_conflicts(&name.name) {
                                     return self.fail(
                                         name.span,
                                         format!("duplicate local declaration `{}`", name.name),
                                     );
                                 }
+                                self.scope_names.insert(name.name.clone());
                                 self.names.remove(&name.name);
                                 self.constants.insert(name.name.clone(), (value, name.span));
                                 self.declare_local(&name.name, "local constant", name.span);
@@ -228,72 +229,25 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Assign(assignment) => {
+                        if let (None, [ast::Expr::Index { base, index, .. }], [value]) = (
+                            assignment.op,
+                            assignment.targets.as_slice(),
+                            assignment.values.as_slice(),
+                        ) {
+                            let base = self.lower_expr(base, None)?;
+                            if self.map_types(base.ty).is_some() {
+                                statements.push(self.lower_map_write(
+                                    base,
+                                    index,
+                                    Some(value),
+                                    assignment.span,
+                                )?);
+                                return Some(());
+                            }
+                        }
                         for target in &assignment.targets {
                             if self.read_only_target(target) {
                                 return self.fail(target.span(), "cannot assign to a constant");
-                            }
-                        }
-                        if let Some(op) = assignment.op
-                            && assignment.targets.len() == 1
-                            && (assignment.implicit_one || assignment.values.len() == 1)
-                            && let ast::Expr::Index { base, index, .. } = &assignment.targets[0]
-                        {
-                            statements.extend(self.lower_compound_index(
-                                base,
-                                index,
-                                assignment.values.first(),
-                                op,
-                                assignment.span,
-                            )?);
-                            return Some(());
-                        }
-                        if assignment.op.is_none()
-                            && assignment.targets.len() == 1
-                            && assignment.values.len() == 1
-                            && let ast::Expr::Index { base, index, .. } = &assignment.targets[0]
-                        {
-                            let base = self.lower_expr(base, None)?;
-                            let known_index = if super::expressions::contextual_literal(index) {
-                                None
-                            } else {
-                                Some(self.lower_value(index, None)?)
-                            };
-                            let source_value = &assignment.values[0];
-                            let known_value =
-                                if super::expressions::contextual_literal(source_value) {
-                                    None
-                                } else {
-                                    Some(self.lower_value(source_value, None)?)
-                                };
-                            let expected = self.unique_operator_parameter_types(
-                                ast::OperatorName::IndexSet,
-                                &base,
-                                &[
-                                    Some(base.ty),
-                                    known_index.as_ref().map(|value| value.ty),
-                                    known_value.as_ref().map(|value| value.ty),
-                                ],
-                                assignment.span,
-                            );
-                            if let Some(expected) = expected {
-                                let index = if let Some(index) = known_index {
-                                    index
-                                } else {
-                                    self.lower_value(index, Some(expected[1]))?
-                                };
-                                let value = if let Some(value) = known_value {
-                                    value
-                                } else {
-                                    self.lower_value(&assignment.values[0], Some(expected[2]))?
-                                };
-                                if let Some(call) = self.matching_operator_call(
-                                    ast::OperatorName::IndexSet,
-                                    vec![base, index, value],
-                                    assignment.span,
-                                )? {
-                                    statements.push(hir::Stmt::Call(call));
-                                    return Some(());
-                                }
                             }
                         }
                         for target in &assignment.targets {
@@ -333,7 +287,7 @@ impl BodyLowerer<'_> {
                                 }
                             }
                         }
-                        let targets = assignment
+                        let mut targets = assignment
                         .targets
                         .iter()
                         .map(|target| {
@@ -348,7 +302,7 @@ impl BodyLowerer<'_> {
                             .collect::<Vec<_>>();
                         let mut overloaded = None;
                         let values = if let Some(op) = assignment.op {
-                            let Some(target) = targets.first().and_then(Option::as_ref) else {
+                            let Some(target) = targets.first_mut().and_then(Option::as_mut) else {
                                 return self.fail(
                                     assignment.span,
                                     "compound assignment target cannot be `_`",
@@ -356,6 +310,7 @@ impl BodyLowerer<'_> {
                             };
                             let (values, call) = self.compound_values(assignment, target, op)?;
                             overloaded = call;
+                            self.capture_compound_index_base(target);
                             values
                         } else {
                             self.lower_values(
@@ -374,6 +329,10 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Expr(statement) => {
+                        if self.builtin_name(&statement.expr) == Some("delete") {
+                            statements.push(self.lower_map_delete(&statement.expr)?);
+                            return Some(());
+                        }
                         if !matches!(&statement.expr, ast::Expr::Call { .. }) {
                             return self.fail(
                                 statement.span,
@@ -390,6 +349,33 @@ impl BodyLowerer<'_> {
                         }
                     }
                     ast::Stmt::Return(statement) => {
+                        if !self.named_results.is_empty() && statement.values.len() != returns.len()
+                        {
+                            return self.fail(
+                                statement.span,
+                                format!(
+                                    "return value count mismatch: expected {}, found {}",
+                                    returns.len(),
+                                    statement.values.len()
+                                ),
+                            );
+                        }
+                        for (&index, &id) in &self.named_results {
+                            let local = &self.locals[id.0 as usize];
+                            let value = &statement.values[index];
+                            if !matches!(value, ast::Expr::Name(path)
+                                if matches!(path.segments.as_slice(), [ident] if ident.name == local.name))
+                            {
+                                return self.fail(
+                                    value.span(),
+                                    format!(
+                                        "return value {} must directly name result `{}`",
+                                        index + 1,
+                                        local.name
+                                    ),
+                                );
+                            }
+                        }
                         let expected = returns.iter().copied().map(Some).collect::<Vec<_>>();
                         let values = self.lower_values(
                             &statement.values,
@@ -466,10 +452,15 @@ impl BodyLowerer<'_> {
                         statements.push(hir::Stmt::Block(outer));
                     }
                     ast::Stmt::For(stmt) => {
+                        if let ast::ForKind::Iteration { bindings, source } = &stmt.kind {
+                            statements.push(self.lower_iteration(stmt, bindings, source, returns)?);
+                            return Some(());
+                        }
                         let names = self.names.clone();
                         let constants = self.constants.clone();
                         let scope = std::mem::take(&mut self.scope_names);
                         let (init, condition, post) = match &stmt.kind {
+                            ast::ForKind::Iteration { .. } => unreachable!(),
                             ast::ForKind::Infinite => (None, None, None),
                             ast::ForKind::While(condition) => (None, Some(condition), None),
                             ast::ForKind::ThreeClause {

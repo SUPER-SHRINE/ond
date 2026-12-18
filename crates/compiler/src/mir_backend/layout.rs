@@ -27,7 +27,7 @@ pub fn scalar(
         Some(I64 | Q32) => (8, true, false),
         Some(Slice(_)) => (16, false, false),
         Some(String | Interface(_)) => (12, false, false),
-        Some(RawPointer(_)) => (4, false, false),
+        Some(RawPointer(_) | Map { .. }) => (4, false, false),
         _ => {
             return Err(error(
                 span,

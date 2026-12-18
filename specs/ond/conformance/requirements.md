@@ -82,7 +82,7 @@
 | FP-01 | constant binary32/binary64各演算、signed zero/Inf/NaN | [FP-01の定義元](../language/v1/runtime-behavior.md#floating-point-arithmetic) | [numeric-float-vectors](./cases/numeric-float-vectors.md)、[numeric-floats](./cases/numeric-floats.md)、[static-seed](./cases/static-seed.md) |
 | FP-02 | constant/runtimeの浮動小数点bits一致 | [FP-02の定義元](../language/v1/runtime-behavior.md#floating-point-arithmetic) | [binary64とf32の観測](./cases/numeric-wide.md#widefloat)、 [numeric-float-vectors](./cases/numeric-float-vectors.md) |
 | FIX-01 | 固定小数点の量子化、演算・比較、除数zeroと範囲外 | [固定小数点算術](../language/v1/runtime-behavior.md#fixed-point-arithmetic) | [numeric-wide](./cases/numeric-wide.md) |
-| OP-01 | operatorごとのoperand型・result型と型不一致error | [OP-01の定義元](../language/v1/expressions.md#式と評価順) | [boundaries-conversions](./cases/boundaries-conversions.md)、[boundaries-operators](./cases/boundaries-operators.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
+| OP-01 | operatorごとのoperand型・result型と型不一致error | [OP-01の定義元](../language/v1/expressions.md#式と評価順) | [boundaries-conversions](./cases/boundaries-conversions.md)、[boundaries-operators](./cases/boundaries-operators.md)、[operator-contracts](./cases/operator-contracts.md) |
 | EVAL-01 | &&/\|\|短絡、callee→引数の左から右 | [EVAL-01の定義元](../language/v1/expressions.md#式と評価順) | [static-constant-contexts](./cases/static-constant-contexts.md) |
 | EVAL-02 | 一般operand、代入LHSのindex/pointer→RHS→書込順 | [EVAL-02の定義元](../language/v1/statements.md#静的成立条件) | [static-evaluation](./cases/static-evaluation.md) 、[operator-contracts](./cases/operator-contracts.md) |
 
@@ -103,9 +103,8 @@
 | STR-01 | UTF-8・emoji・任意byte escapeとbyte len、raw string | [STR-01の定義元](../language/v1/expressions.md#文字列リテラル) | [static-seed](./cases/static-seed.md) |
 | STR-02 | `string`値、byte操作、zero、連結、slice変換、範囲と不変性 | [文字列型](../language/v1/types.md#文字列型) | [文字列の演算と変換](./cases/string-lambda-defer.md#文字列の演算と変換)、[不成立入力](./cases/string-lambda-defer.md#不成立入力) |
 | LEN-01 | builtin配列lenは定数u32を返しoperandを1回評価 | [LEN-01の定義元](../language/v1/builtins.md#41-配列に対する-len) | [array_len_preserves_one_operand_side_effect_and_runtime_faultsの入力・期待](./implementation-index.md#既存回帰と要件) |
-| BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md)、[layout-operators](./cases/layout-operators.md) 、[operator-contracts](./cases/operator-contracts.md) |
-| BI-03 | thisFile/thisLineの型・arity・論理位置 | [BI-03の定義元](../language/v1/builtins.md#6-thisfile) | [boundaries-builtins](./cases/boundaries-builtins.md)、[thisFileの先頭byte](./cases/managed-reference.md#論理source-pathの先頭byte) |
-| BI-04 | sizeof/alignofの型operandとlayout値 | [BI-04の定義元](../language/v1/builtins.md#組み込み構文) | [layout-operators](./cases/layout-operators.md) |
+| BI-02 | lenの型・arity、builtin名のbinding禁止、`str`は通常identifier | [BI-02の定義元](../language/v1/builtins.md#4-len) | [boundaries-builtins](./cases/boundaries-builtins.md) |
+| BI-05 | hereの型・arity・論理位置 | [BI-05の定義元](../language/v1/builtins.md#6-here) | [boundaries-builtins](./cases/boundaries-builtins.md)、[hereの論理位置](./cases/boundaries-builtins.md#hereの論理位置) |
 | MEM-03 | bounds check失敗のnon-return/fault契約 | [MEM-03の定義元](../language/v1/execution.md#メモリ管理) | [bounds_fault_precedes_destination_writeの入力・期待](./implementation-index.md#既存回帰と要件) |
 | MEM-04 | raw pointerの有効領域と寿命を利用側が管理 | [MEM-04の定義元](../targets/kagura-v1/machine.md#6-raw-pointer-access) | [raw pointer](./cases/raw-pointer.md) |
 | MEM-05 | 関数を越えて到達可能なmanaged storageの参照先と値を保持 | [メモリ管理](../language/v1/execution.md#メモリ管理) | [Managed storageの生存期間](./cases/memory-placement.md) |
@@ -122,6 +121,7 @@
 | DEFER-01 | 遅延call、到達ごとの登録、評価時点と逆順実行、fault時の停止 | [defer](../language/v1/statements.md#defer) | [登録と正常終了](./cases/string-lambda-defer.md#deferの登録と正常終了)、[不成立入力](./cases/string-lambda-defer.md#不成立入力)、[外部移行](./cases/inline-assembly.md#asm-07noreturn-transfer-skips-defer) |
 | FLOW-03 | 全経路return・終端loopの判定 | [FLOW-03の定義元](../language/v1/statements.md#静的成立条件) | [static-evaluation](./cases/static-evaluation.md)、[static-flow](./cases/static-flow.md) |
 | FLOW-04 | switchの単一評価、定数label、default、明示fallthroughと節scope | [switch](../language/v1/statements.md#switch) | [switch](./cases/variadic-and-switch.md#switch) |
+| FLOW-05 | コレクション反復の束縛と要素の読取り | [for ... in](../language/v1/statements.md#collection-iteration) | [コレクション反復](./cases/collection-iteration.md) |
 | ASM-01 | asm文とbindingの識別・構文・名前境界 | [ASM-01の定義元](../language/v1/inline-assembly.md#構文) | [inline-assembly](./cases/inline-assembly.md) |
 | ASM-02 | binding型、順序付きinput snapshot、register入出力変換 | [ASM-02の定義元](../language/v1/inline-assembly.md#bindingと型)、[評価](../language/v1/inline-assembly.md#評価と値の受渡し) | [inline-assembly](./cases/inline-assembly.md) |
 | ASM-03 | Kagura命令構文、control-flow、register定義到達性、分岐範囲 | [ASM-03の定義元](../targets/kagura-v1/inline-assembly.md#命令構文)、[flow](../targets/kagura-v1/inline-assembly.md#register命令意味control-flow)、[定義到達性](../targets/kagura-v1/inline-assembly.md#定義到達性とregister制約) | [inline-assembly](./cases/inline-assembly.md) |
@@ -129,6 +129,8 @@
 | CALL-01 | 0/1/複数戻り値、展開位置・個数・型 | [CALL-01の定義元](../language/v1/declarations.md#関数) | [multiple_results_are_evaluated_once_and_forwardedの入力・期待](./implementation-index.md#既存回帰と要件) |
 | CALL-02 | direct/indirect、forward/import/mutual recursion | [CALL-02の定義元](../language/v1/declarations.md#関数) | [calls_support_imports_forward_references_and_mutual_recursionの入力・期待](./implementation-index.md#既存回帰と要件) |
 | CALL-03 | 可変長signatureの型同一性、末尾のslice受渡しと評価 | [可変長parameter](../language/v1/declarations.md#可変長parameter) | [可変長呼出し](./cases/variadic-and-switch.md#可変長呼出し)、[可変長Signature](./cases/interface-values.md#可変長signature) |
+| CALL-04 | 名前付き戻り値のzero初期化、名前によらない型同一性、無名位置の先行評価とdefer後の読取り | [名前付き戻り値](../language/v1/declarations.md#名前付き戻り値)、[返却順序](../language/v1/statements.md#return) | [名前付き戻り値](./cases/string-lambda-defer.md#名前付き戻り値) |
+| CALL-05 | method値の選択、receiver捕捉と呼出し | [method値](../language/v1/types.md#method値) | [receiverとsignature](./cases/composition.md#method値のreceiverとsignature)、[nil interface](./cases/composition.md#nil-interfaceのmethod値)、[静的成立条件](./cases/composition.md#method値の静的成立条件) |
 | INIT-01 | file辞書順/import DFS/宣言順/各package1回 | [INIT-01の定義元](../language/v1/execution.md#初期化とエントリ) | [serialized_packages_link_identically_to_full_codegen_without_runtime_initializersの入力・期待](./implementation-index.md#既存回帰と要件) |
 | INIT-02 | 全global事前zero、内部init、推論/参照順独立 | [INIT-02の定義元](../language/v1/execution.md#初期化とエントリ) | [globals_are_zeroed_or_initialized_from_compile_time_valuesの入力・期待](./implementation-index.md#既存回帰と要件) |
 | INIT-03 | mainちょうど1つ/引数戻り値なし、initは通常の関数名として許可 | [INIT-03の定義元](../language/v1/execution.md#初期化とエントリ) | [static-scope](./cases/static-scope.md) |

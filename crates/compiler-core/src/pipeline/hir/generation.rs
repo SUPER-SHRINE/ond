@@ -43,6 +43,7 @@ enum Declaration {
         token: &'static str,
         count: usize,
         pointer: bool,
+        rhs: Option<TypeId>,
     },
     Global(String),
     Constant(String),
@@ -87,7 +88,7 @@ fn function_declaration(decl: &ast::FuncDecl) -> Declaration {
         Declaration::Function(decl.name.name.clone())
     }
 }
-fn operator_declaration(decl: &ast::OperatorDecl) -> Declaration {
+fn operator_declaration(decl: &ast::OperatorDecl, signature: &hir::Signature) -> Declaration {
     let receiver = &decl.signature.params[0];
     let (name, pointer) = method_receiver_name(receiver).expect("resolved operator receiver");
     let token = match decl.name {
@@ -96,15 +97,13 @@ fn operator_declaration(decl: &ast::OperatorDecl) -> Declaration {
         ast::OperatorName::Mul => "*",
         ast::OperatorName::Div => "/",
         ast::OperatorName::Rem => "%",
-        ast::OperatorName::Index => "[]",
-        ast::OperatorName::IndexSet => "[]=",
-        ast::OperatorName::Len => "len",
     };
     Declaration::Operator {
         receiver: name.into(),
         token,
         count: decl.signature.params.len(),
         pointer,
+        rhs: signature.parameters.get(1).map(|parameter| parameter.ty),
     }
 }
 
@@ -146,7 +145,7 @@ pub(super) fn collect(
                                 Some(function_declaration(decl))
                             }
                             ast::TopLevelDecl::Operator(decl) if decl.span == function.span => {
-                                Some(operator_declaration(decl))
+                                Some(operator_declaration(decl, &function.signature))
                             }
                             _ => None,
                         })
@@ -309,11 +308,18 @@ impl Owner {
                 token,
                 count,
                 pointer,
-            } => format!(
-                "{{\"Operator\":{{\"operand_count\":{count},\"package\":{package},\"pointer_receiver\":{pointer},\"receiver\":{},\"token\":{}}}}}",
-                quote(receiver),
-                quote(token)
-            ),
+                rhs,
+            } => {
+                let rhs = match rhs {
+                    Some(ty) => format!(",\"right_operand_type\":{}", type_expr(project, *ty)?),
+                    None => String::new(),
+                };
+                format!(
+                    "{{\"Operator\":{{\"operand_count\":{count},\"package\":{package},\"pointer_receiver\":{pointer},\"receiver\":{}{rhs},\"token\":{}}}}}",
+                    quote(receiver),
+                    quote(token)
+                )
+            }
         };
         Ok(declaration)
     }
@@ -430,6 +436,7 @@ impl Collected {
                     TypeKind::Array { element, .. } | TypeKind::Slice(element) => {
                         pending.push(*element)
                     }
+                    TypeKind::Map { key, value } => pending.extend([*key, *value]),
                     TypeKind::Function(function) => {
                         pending.extend(function.parameters.iter().chain(&function.returns))
                     }

@@ -76,7 +76,8 @@ pub struct PackageArtifact {
     pub escape_summary: Option<EscapeSummary>,
 }
 
-pub const ESCAPE_SUMMARY_VERSION: u32 = 1;
+pub const ESCAPE_SUMMARY_POINTER_VERSION: u32 = 1;
+pub const ESCAPE_SUMMARY_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EscapeSummary {
@@ -129,7 +130,11 @@ fn escape_version<'de, const CURRENT: bool, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<u32, D::Error> {
     let version = u32::deserialize(d)?;
-    if (version == ESCAPE_SUMMARY_VERSION) == CURRENT {
+    if matches!(
+        version,
+        ESCAPE_SUMMARY_POINTER_VERSION | ESCAPE_SUMMARY_VERSION
+    ) == CURRENT
+    {
         Ok(version)
     } else {
         Err(serde::de::Error::custom("invalid escape summary version"))

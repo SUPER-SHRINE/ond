@@ -47,6 +47,7 @@ pub enum Kind {
     Interface(Vec<InterfaceMethod>),
     Defined(TypeRef),
     RawPointer(TypeRef),
+    Map { key: TypeRef, value: TypeRef },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -181,6 +182,10 @@ impl Interface {
             match &ty.kind {
                 Kind::Pointer(id) | Kind::RawPointer(id) | Kind::Defined(id) => check(*id)?,
                 Kind::Array { element, .. } | Kind::Slice(element) => check(*element)?,
+                Kind::Map { key, value } => {
+                    check(*key)?;
+                    check(*value)?;
+                }
                 Kind::Function(s) => signature(s)?,
                 Kind::Struct(fields) => {
                     for field in fields {
@@ -262,17 +267,40 @@ impl Interface {
         for id in 0..self.types.len() {
             self.value_kind(id as TypeRef)?;
         }
-        let mut complete = std::collections::BTreeSet::new();
+        let mut comparable = vec![None; self.types.len()];
         for root in 0..self.types.len() {
             let mut active = std::collections::BTreeSet::new();
             let mut pending = vec![(root as TypeRef, false)];
             while let Some((id, leaving)) = pending.pop() {
                 if leaving {
                     active.remove(&id);
-                    complete.insert(id);
+                    comparable[id as usize] = Some(match &self.types[id as usize].kind {
+                        Kind::Defined(child) | Kind::Array { element: child, .. } => {
+                            comparable[*child as usize] == Some(true)
+                        }
+                        Kind::Struct(fields) => fields
+                            .iter()
+                            .all(|field| comparable[field.ty as usize] == Some(true)),
+                        Kind::Bool
+                        | Kind::U8
+                        | Kind::I8
+                        | Kind::U16
+                        | Kind::I16
+                        | Kind::U32
+                        | Kind::I32
+                        | Kind::U64
+                        | Kind::I64
+                        | Kind::F32
+                        | Kind::F64
+                        | Kind::Q16
+                        | Kind::Q32
+                        | Kind::String
+                        | Kind::Pointer(_) => true,
+                        _ => false,
+                    });
                     continue;
                 }
-                if complete.contains(&id) {
+                if comparable[id as usize].is_some() {
                     continue;
                 }
                 if !active.insert(id) {
@@ -288,6 +316,13 @@ impl Interface {
                     }
                     _ => {}
                 }
+            }
+        }
+        for ty in &self.types {
+            if let Kind::Map { key, .. } = ty.kind
+                && comparable[key as usize] != Some(true)
+            {
+                return Err("map key requires built-in value equality".into());
             }
         }
         for (name, export) in &self.exports {
@@ -343,6 +378,9 @@ impl Interface {
             (Kind::Pointer(a), Kind::Pointer(b))
             | (Kind::RawPointer(a), Kind::RawPointer(b))
             | (Kind::Slice(a), Kind::Slice(b)) => same(*a, *b),
+            (Kind::Map { key: ak, value: av }, Kind::Map { key: bk, value: bv }) => {
+                same(*ak, *bk) && same(*av, *bv)
+            }
             (
                 Kind::Array {
                     length: a,
@@ -392,7 +430,10 @@ impl Interface {
             | (ValueKind::Fixed32(_), Kind::Q32)
             | (ValueKind::String(_), Kind::String)
             | (ValueKind::Bool(_), Kind::Bool)
-            | (ValueKind::Nil, Kind::Pointer(_) | Kind::Function(_) | Kind::Interface(_)) => true,
+            | (
+                ValueKind::Nil,
+                Kind::Pointer(_) | Kind::Function(_) | Kind::Interface(_) | Kind::Map { .. },
+            ) => true,
             (ValueKind::Composite(elements), Kind::Array { .. } | Kind::Struct(_)) => {
                 let mut seen = std::collections::BTreeSet::new();
                 for (index, child) in elements {

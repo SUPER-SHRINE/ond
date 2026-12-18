@@ -33,22 +33,26 @@ pub(crate) fn lower_to_hir(
     loaded: &LoadedProject,
     ast: &ast::Project,
 ) -> Result<hir::Project, FrontendError> {
-    lower_context_to_hir(loaded, ast, None)
+    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
+    lower_context_to_hir(loaded, ast, None, root_name.as_deref())
 }
 
 fn lower_context_to_hir(
     loaded: &LoadedProject,
     ast: &ast::Project,
     selected: Option<&BTreeSet<crate::source::FileId>>,
+    root_name: Option<&str>,
 ) -> Result<hir::Project, FrontendError> {
-    lower_context_with_generation(loaded, ast, selected, false).map(|(project, _)| project)
+    lower_context_with_generation(loaded, ast, selected, false, root_name)
+        .map(|(project, _)| project)
 }
 
 pub(crate) fn lower_to_hir_with_generation(
     loaded: &LoadedProject,
     ast: &ast::Project,
 ) -> Result<(hir::Project, generation::Collected), FrontendError> {
-    lower_context_with_generation(loaded, ast, None, true)
+    let root_name = crate::project::project_name(&loaded.manifest_path).ok();
+    lower_context_with_generation(loaded, ast, None, true, root_name.as_deref())
 }
 
 fn lower_context_with_generation(
@@ -56,6 +60,7 @@ fn lower_context_with_generation(
     ast: &ast::Project,
     selected: Option<&BTreeSet<crate::source::FileId>>,
     capture: bool,
+    root_name: Option<&str>,
 ) -> Result<(hir::Project, generation::Collected), FrontendError> {
     let mut diagnostics = Diagnostics::new();
     let early_return_diagnostics = return_diagnostics(ast);
@@ -65,7 +70,8 @@ fn lower_context_with_generation(
     }
     let mut types = crate::semantic::TypeTable::new();
     let symbols = validation::collect_symbols(ast, &logical_to_package);
-    let type_universe = collect_type_universe(loaded, ast, &logical_to_package, &mut types);
+    let type_universe =
+        collect_type_universe(loaded, ast, &logical_to_package, &mut types, root_name);
     for package in &type_universe {
         package.generation.borrow_mut().enabled = capture;
     }
@@ -76,9 +82,14 @@ fn lower_context_with_generation(
         diagnostics.extend(early_return_diagnostics);
         return Err(FrontendError::new(diagnostics.into_vec()));
     }
-    if selected.is_some() {
-        diagnostics.extend(validation::duplicate_declarations(ast));
-    }
+    let duplicate_operators = if selected.is_some() {
+        let (duplicates, duplicate_operators) =
+            validation::duplicate_declarations(ast, &type_universe, &mut types);
+        diagnostics.extend(duplicates);
+        duplicate_operators
+    } else {
+        Default::default()
+    };
 
     let mut packages = Vec::new();
     for package in &ast.packages {
@@ -338,6 +349,9 @@ fn lower_context_with_generation(
                         }
                     }
                     ast::TopLevelDecl::Operator(decl) => {
+                        if duplicate_operators.contains(&decl.span) {
+                            continue;
+                        }
                         let receiver = &decl.signature.params[0];
                         let Some((receiver_name, _)) = method_receiver_name(receiver) else {
                             diagnostics.push(Diagnostic::error(
@@ -359,18 +373,6 @@ fn lower_context_with_generation(
                             ));
                             continue;
                         }
-                        let key = (
-                            receiver_name.to_string(),
-                            decl.name,
-                            decl.signature.params.len(),
-                        );
-                        if !seen_operators.insert(key) {
-                            diagnostics.push(Diagnostic::error(
-                                decl.span,
-                                "duplicate operator declaration for the same receiver and arity",
-                            ));
-                            continue;
-                        }
                         let Some(signature) = resolve_signature(
                             source_package.id,
                             &decl.signature,
@@ -380,43 +382,34 @@ fn lower_context_with_generation(
                         ) else {
                             continue;
                         };
-                        let parameter_count = signature.parameters.len();
-                        let valid_arity = match decl.name {
-                            ast::OperatorName::Add | ast::OperatorName::Sub => {
-                                matches!(parameter_count, 1 | 2)
-                            }
-                            ast::OperatorName::Mul
-                            | ast::OperatorName::Div
-                            | ast::OperatorName::Rem
-                            | ast::OperatorName::Index => parameter_count == 2,
-                            ast::OperatorName::IndexSet => parameter_count == 3,
-                            ast::OperatorName::Len => parameter_count == 1,
-                        };
-                        if !valid_arity {
+                        if !operators::valid_arity(decl.name, signature.parameters.len()) {
                             diagnostics.push(Diagnostic::error(
                                 decl.signature.span,
                                 "operator has an invalid parameter count",
                             ));
                             continue;
                         }
-                        let valid_returns = if decl.name == ast::OperatorName::IndexSet {
-                            signature.returns.is_empty()
-                        } else {
-                            signature.returns.len() == 1
-                        };
-                        if !valid_returns {
+                        let key = operators::declaration_key(receiver_name, decl.name, &signature);
+                        if selected.is_none() && !seen_operators.insert(key) {
                             diagnostics.push(Diagnostic::error(
-                                decl.signature.span,
-                                "operator must return exactly one value (`[]=` returns none)",
+                                decl.span,
+                                operators::DUPLICATE_DECLARATION,
                             ));
                             continue;
                         }
-                        if decl.name == ast::OperatorName::Len
-                            && signature.returns != [crate::semantic::TypeId::U32]
-                        {
+                        if signature.returns.len() != 1 {
                             diagnostics.push(Diagnostic::error(
                                 decl.signature.span,
-                                "operator len must return u32",
+                                "operator must return exactly one value",
+                            ));
+                            continue;
+                        }
+                        if !decl.signature.result_names.is_empty()
+                            && block_can_complete_normally(&decl.body)
+                        {
+                            diagnostics.push(Diagnostic::error(
+                                decl.body.span,
+                                "missing return in operator",
                             ));
                             continue;
                         }
@@ -428,6 +421,7 @@ fn lower_context_with_generation(
                         let Some((body, function_statics)) = lower_typed_body(
                             source_package.id,
                             &signature,
+                            &decl.signature.result_names,
                             &decl.body,
                             true,
                             &type_universe,
@@ -546,6 +540,7 @@ fn lower_context_with_generation(
                             let Some((body, function_statics)) = lower_typed_body(
                                 source_package.id,
                                 &signature,
+                                &decl.signature.result_names,
                                 &decl.body,
                                 true,
                                 &type_universe,
@@ -611,6 +606,7 @@ fn lower_context_with_generation(
                             let Some((body, function_statics)) = lower_typed_body(
                                 source_package.id,
                                 &signature,
+                                &decl.signature.result_names,
                                 &decl.body,
                                 false,
                                 &type_universe,
@@ -681,6 +677,17 @@ fn lower_context_with_generation(
         });
     }
 
+    for definition in types.definitions() {
+        if let crate::semantic::TypeKind::Map { key, .. } = definition.kind
+            && types.underlying_kind(key).is_some()
+            && !types.is_map_key(key)
+        {
+            diagnostics.push(Diagnostic::error(
+                definition.span,
+                "map key requires built-in value equality",
+            ));
+        }
+    }
     aggregate_layout::validate(&mut types, &mut diagnostics);
 
     validation::validate_project(loaded, ast, selected, &packages, &symbols, &mut diagnostics);

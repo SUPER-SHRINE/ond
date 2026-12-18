@@ -24,8 +24,10 @@ error行は操作の失敗、link行は[CLI失敗契約](../../build/commands.md
 | ART-01.required-null | Aからinitializer fieldを削除して読む | 必須field欠落のerror |
 | ART-01.unknown-nested | A.objectへextra:0を追加して読む | 未知fieldのerror |
 | ART-01.escape-summary-v1 | Aへ <code>"escape_summary":{"version":1,"noescape":{"sample.Borrow":[0,2]}}</code> を追加し、PackageArtifactのwireとして読む | 受理。version=1とsymbol・index列を保持 |
+| ART-01.escape-summary-v2 | Aへ <code>"escape_summary":{"version":2,"noescape":{"sample.Borrow":[0,2]}}</code> を追加し、PackageArtifactのwireとして読む | 受理。version=2とsymbol・index列を保持 |
 | ART-01.escape-summary-shape | Aのescape_summaryを <code>{"version":1}</code>、<code>{"version":1,"noescape":{},"extra":0}</code>、<code>{"version":1,"noescape":{"sample.Borrow":[2,2]}}</code>、<code>{"version":1,"noescape":{"sample.Borrow":[2,0]}}</code>、<code>{"version":1,"noescape":{"":[]}}</code> としてそれぞれ読む | version 1のfield・index順・名前条件違反で拒否 |
-| ART-01.escape-summary-unknown | Aへ <code>"escape_summary":{"version":2,"noescape":["future"],"extra":0}</code> を追加し、PackageArtifactのwireとして読む | 受理。escape解析にはsummaryの内容を使わない |
+| ART-01.escape-summary-v2-shape | ART-01.escape-summary-shapeの入力のversionを2に置き換え、同じ操作を行う | version 2のfield・index順・名前条件違反で拒否 |
+| ART-01.escape-summary-unknown | Aへ <code>"escape_summary":{"version":3,"noescape":["future"],"extra":0}</code> を追加し、PackageArtifactのwireとして読む | 受理。escape解析にはsummaryの内容を使わない |
 | ART-01.duplicate-decoded-key | Contractとして <code>{"revision":14,"\u0072evision":14,"target":"kagura-v1","abi":"ond-kagura-v4"}</code> を読む | decode後の重複keyのerror |
 | ART-01.composite-tuple | ValueKindとして <code>{"Composite":[[0,{"ty":0,"kind":"Zero"}]]}</code> を読む | tuple長2として受理（Value型参照の所属検査は別操作） |
 | ART-01.composite-arity | ValueKindとして <code>{"Composite":[[0]]}</code> を読む | tuple長違反のerror |

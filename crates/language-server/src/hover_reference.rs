@@ -93,16 +93,16 @@ pub fn resolve_local_value_reference(
                 .and_then(|binding| binding.ty),
         });
     }
-    let Reference::Name {
-        path,
-        segment: 0,
-        function: Some(function),
-        type_position: false,
-    } = find_reference(file, offset)?
-    else {
-        return None;
+    let (function, name) = match find_reference(file, offset)? {
+        Reference::LocalDeclaration { name, function, .. } => (function, name),
+        Reference::Name {
+            path,
+            segment: 0,
+            function: Some(function),
+            type_position: false,
+        } => (function, path.segments.first()?),
+        _ => return None,
     };
-    let name = path.segments.first()?;
     let binding = local_binding_info(Some(function), &name.name, offset)?;
     Some(LocalValueReference {
         name: name.name.clone(),
@@ -122,17 +122,17 @@ pub fn resolve_local_binding_declaration(file: &ast::File, offset: usize) -> Opt
     if let Some((_function, name)) = find_local_declaration(file, offset) {
         return Some(name.span);
     }
-    let Reference::Name {
-        path,
-        segment: 0,
-        function: Some(function),
-        type_position: false,
-    } = find_reference(file, offset)?
-    else {
-        return None;
-    };
-    let name = path.segments.first()?;
-    local_binding_info(Some(function), &name.name, offset).map(|binding| binding.declaration)
+    match find_reference(file, offset)? {
+        Reference::LocalDeclaration { name, .. } => Some(name.span),
+        Reference::Name {
+            path,
+            segment: 0,
+            function: Some(function),
+            type_position: false,
+        } => local_binding_info(Some(function), &path.segments.first()?.name, offset)
+            .map(|binding| binding.declaration),
+        _ => None,
+    }
 }
 
 pub fn resolve_reference(
@@ -152,6 +152,21 @@ pub fn resolve_reference(
     }
     let reference = find_reference(file, offset)?;
     match reference {
+        Reference::LocalDeclaration { name, function, .. } => {
+            let target = if let Some((_, decl, _, depth)) =
+                find_short_in_block(function.body(), function, offset, 0)
+            {
+                local_binding_info(Some(function), &name.name, decl.span.start)
+                    .filter(|binding| binding.scope_depth == depth)
+                    .map_or(name.span, |binding| binding.declaration)
+            } else {
+                name.span
+            };
+            Some(ResolvedReference {
+                target: ResolvedTarget::Declaration(target),
+                reference: name.span,
+            })
+        }
         Reference::Name {
             path,
             segment,
@@ -376,6 +391,12 @@ fn find_local_declaration(
         {
             return Some((scope, &parameter.name));
         }
+        if let Some((name, _)) = scope
+            .named_results()
+            .find(|(name, _)| contains(name.span, offset))
+        {
+            return Some((scope, name));
+        }
         find_declared_name_in_block(scope.body(), offset).map(|name| (scope, name))
     })
 }
@@ -418,6 +439,9 @@ fn find_declared_name_in_block(block: &ast::Block, offset: usize) -> Option<&ast
                 .find_map(|clause| find_declared_name_in_block(&clause.body, offset)),
             ast::Stmt::For(statement) => {
                 let header = match &statement.kind {
+                    ast::ForKind::Iteration { bindings, .. } => {
+                        bindings.iter().find(|name| contains(name.span, offset))
+                    }
                     ast::ForKind::ThreeClause { init, post, .. } => init
                         .as_deref()
                         .and_then(|init| find_declared_name_in_stmt(init, offset))
@@ -473,8 +497,6 @@ fn find_short_in_block<'a>(
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_short_in_block(block, function, offset, scope_depth + 1)
         }
-        ast::Stmt::Defer(stmt) => crate::util::deferred_lambda(stmt)
-            .and_then(|body| find_short_in_block(body, function, offset, scope_depth + 1)),
         ast::Stmt::If(stmt) => stmt
             .init
             .as_deref()
@@ -526,13 +548,16 @@ fn find_short_in_stmt<'a>(
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             find_short_in_block(block, function, offset, scope_depth + 1)
         }
-        ast::Stmt::Defer(defer) => crate::util::deferred_lambda(defer)
-            .and_then(|body| find_short_in_block(body, function, offset, scope_depth + 1)),
         _ => None,
     }
 }
 
 enum Reference<'a> {
+    LocalDeclaration {
+        name: &'a ast::Ident,
+        function: CompletionScope<'a>,
+        named_result: bool,
+    },
     Name {
         path: &'a ast::Path,
         segment: usize,
@@ -548,6 +573,79 @@ enum Reference<'a> {
         ty: &'a ast::Type,
         field: &'a ast::Ident,
     },
+}
+
+pub(crate) fn callable_declaration_at(file: &ast::File, offset: usize) -> Option<(Span, bool)> {
+    let Reference::LocalDeclaration {
+        function,
+        named_result,
+        ..
+    } = find_reference(file, offset)?
+    else {
+        return None;
+    };
+    Some((function.body().span, named_result))
+}
+
+pub(crate) fn is_value_name_reference(file: &ast::File, span: Span) -> bool {
+    matches!(
+        find_reference(file, span.start),
+        Some(Reference::Name { path, segment: 0, type_position: false, .. })
+            if path.segments[0].span == span
+    )
+}
+
+pub(crate) fn callable_binding_visible_at(
+    file: &ast::File,
+    declaration: Span,
+    offset: usize,
+) -> bool {
+    let Some(Reference::LocalDeclaration { name, function, .. }) =
+        find_reference(file, declaration.start)
+    else {
+        return false;
+    };
+    local_binding_info(Some(function), &name.name, offset)
+        .is_some_and(|binding| binding.declaration == declaration)
+}
+
+fn local_declaration<'a>(
+    names: impl IntoIterator<Item = &'a ast::Ident>,
+    offset: usize,
+    function: CompletionScope<'a>,
+    named_result: bool,
+) -> Option<Reference<'a>> {
+    let name = names.into_iter().find(|name| contains(name.span, offset))?;
+    Some(Reference::LocalDeclaration {
+        name,
+        function,
+        named_result,
+    })
+}
+
+fn find_in_callable_signature<'a>(
+    signature: &'a ast::Signature,
+    offset: usize,
+    function: CompletionScope<'a>,
+    type_scope: Option<CompletionScope<'a>>,
+) -> Option<Reference<'a>> {
+    local_declaration(signature.result_names.values(), offset, function, true)
+        .or_else(|| {
+            local_declaration(
+                signature.params.iter().map(|param| &param.name),
+                offset,
+                function,
+                false,
+            )
+        })
+        .or_else(|| {
+            signature
+                .params
+                .iter()
+                .map(|param| &param.ty)
+                .chain(&signature.results)
+                .find_map(|ty| find_in_type(ty, offset, type_scope))
+        })
 }
 
 fn resolve_name(
@@ -712,37 +810,18 @@ fn find_reference(file: &ast::File, offset: usize) -> Option<Reference<'_>> {
                 function
                     .receiver
                     .as_ref()
-                    .and_then(|receiver| find_in_type(&receiver.ty, offset, Some(scope)))
-                    .or_else(|| {
-                        function
-                            .signature
-                            .params
-                            .iter()
-                            .find_map(|field| find_in_type(&field.ty, offset, Some(scope)))
+                    .and_then(|receiver| {
+                        local_declaration([&receiver.name], offset, scope, false)
+                            .or_else(|| find_in_type(&receiver.ty, offset, Some(scope)))
                     })
                     .or_else(|| {
-                        function
-                            .signature
-                            .results
-                            .iter()
-                            .find_map(|ty| find_in_type(ty, offset, Some(scope)))
+                        find_in_callable_signature(&function.signature, offset, scope, Some(scope))
                     })
                     .or_else(|| find_in_block(&function.body, offset, scope))
             }
             ast::TopLevelDecl::Operator(operator) => {
                 let scope = CompletionScope::Operator(operator);
-                operator
-                    .signature
-                    .params
-                    .iter()
-                    .find_map(|field| find_in_type(&field.ty, offset, Some(scope)))
-                    .or_else(|| {
-                        operator
-                            .signature
-                            .results
-                            .iter()
-                            .find_map(|ty| find_in_type(ty, offset, Some(scope)))
-                    })
+                find_in_callable_signature(&operator.signature, offset, scope, Some(scope))
                     .or_else(|| find_in_block(&operator.body, offset, scope))
             }
         };
@@ -776,9 +855,12 @@ fn find_in_stmt<'a>(
             .iter()
             .find_map(|binding| find_in_expr(&binding.value, offset, context)),
         ast::Stmt::Const(decl) => decl.specs.iter().find_map(|spec| {
-            spec.ty
-                .as_ref()
-                .and_then(|ty| find_in_type(ty, offset, context))
+            local_declaration(&spec.names, offset, function, false)
+                .or_else(|| {
+                    spec.ty
+                        .as_ref()
+                        .and_then(|ty| find_in_type(ty, offset, context))
+                })
                 .or_else(|| {
                     spec.values
                         .iter()
@@ -786,19 +868,24 @@ fn find_in_stmt<'a>(
                 })
         }),
         ast::Stmt::Var(decl) => decl.specs.iter().find_map(|spec| {
-            spec.ty
-                .as_ref()
-                .and_then(|ty| find_in_type(ty, offset, context))
+            local_declaration(&spec.names, offset, function, false)
+                .or_else(|| {
+                    spec.ty
+                        .as_ref()
+                        .and_then(|ty| find_in_type(ty, offset, context))
+                })
                 .or_else(|| {
                     spec.values
                         .iter()
                         .find_map(|expr| find_in_expr(expr, offset, context))
                 })
         }),
-        ast::Stmt::ShortVar(decl) => decl
-            .values
-            .iter()
-            .find_map(|expr| find_in_expr(expr, offset, context)),
+        ast::Stmt::ShortVar(decl) => local_declaration(&decl.names, offset, function, false)
+            .or_else(|| {
+                decl.values
+                    .iter()
+                    .find_map(|expr| find_in_expr(expr, offset, context))
+            }),
         ast::Stmt::Assign(stmt) => stmt
             .targets
             .iter()
@@ -836,6 +923,9 @@ fn find_in_stmt<'a>(
         ast::Stmt::For(stmt) => {
             let header = match &stmt.kind {
                 ast::ForKind::Infinite => None,
+                ast::ForKind::Iteration { bindings, source } => context
+                    .and_then(|scope| local_declaration(bindings, offset, scope, false))
+                    .or_else(|| find_in_expr(source, offset, context)),
                 ast::ForKind::While(expr) => find_in_expr(expr, offset, context),
                 ast::ForKind::ThreeClause {
                     init,
@@ -869,7 +959,36 @@ fn find_in_expr<'a>(
     function: Option<CompletionScope<'a>>,
 ) -> Option<Reference<'a>> {
     match expr {
-        ast::Expr::Lambda { body, .. } => find_in_block(body, offset, function?),
+        ast::Expr::Lambda {
+            signature, body, ..
+        } => {
+            let scope = CompletionScope::Lambda(signature, body);
+            find_in_callable_signature(signature, offset, scope, function).or_else(|| {
+                let mut reference = find_in_block(body, offset, scope)?;
+                // Captures resolve in the enclosing scope if the literal has no binding.
+                let binding = match &mut reference {
+                    Reference::Name {
+                        path,
+                        function: current,
+                        type_position: false,
+                        ..
+                    } => path.segments.first().map(|name| (name, current)),
+                    Reference::Field {
+                        base,
+                        function: current,
+                        ..
+                    } => selector_base_binding(base).map(|name| (name, current)),
+                    _ => None,
+                };
+                if let Some((name, current)) = binding
+                    && current.is_some_and(|current| current.body().span == body.span)
+                    && !has_local_binding(*current, &name.name, offset)
+                {
+                    *current = function;
+                }
+                Some(reference)
+            })
+        }
         ast::Expr::Name(path) => path
             .segments
             .iter()
@@ -934,8 +1053,19 @@ fn find_in_expr<'a>(
                 })
             })
         }
-        ast::Expr::LayoutQuery { ty, .. } => find_in_type(ty, offset, function),
         ast::Expr::Literal(_) => None,
+    }
+}
+
+fn selector_base_binding(expr: &ast::Expr) -> Option<&ast::Ident> {
+    match expr {
+        ast::Expr::Name(path) => path.segments.first(),
+        ast::Expr::Selector { base, .. }
+        | ast::Expr::Index { base, .. }
+        | ast::Expr::SliceRange { base, .. } => selector_base_binding(base),
+        ast::Expr::Unary { expr, .. } => selector_base_binding(expr),
+        ast::Expr::Call { callee, .. } => selector_base_binding(callee),
+        _ => None,
     }
 }
 
@@ -984,6 +1114,9 @@ fn find_in_type<'a>(
         ast::Type::Pointer(inner, _)
         | ast::Type::RawPointer(inner, _)
         | ast::Type::Slice(inner, _) => find_in_type(inner, offset, function),
+        ast::Type::Map { key, value, .. } => {
+            find_in_type(key, offset, function).or_else(|| find_in_type(value, offset, function))
+        }
         ast::Type::Array { len, element, .. } => len
             .as_ref()
             .and_then(|len| find_in_expr(len, offset, function))
@@ -1069,7 +1202,9 @@ fn resolve_expr_type(
         },
         ast::Expr::Index { base, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
-                ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => Some(*element),
+                ast::Type::Array { element, .. }
+                | ast::Type::Slice(element, _)
+                | ast::Type::Map { value: element, .. } => Some(*element),
                 ast::Type::RawPointer(inner, _) => Some(*inner),
                 ast::Type::Pointer(inner, _) => match *inner {
                     ast::Type::Array { element, .. } => Some(*element),
@@ -1184,8 +1319,7 @@ fn builtin_result_type(name: &ast::Ident) -> Option<ast::Type> {
         })
     };
     match name.name.as_str() {
-        "thisFile" => Some(ast::Type::Pointer(Box::new(primitive("u8")), name.span)),
-        "thisLine" => Some(primitive("u32")),
+        "here" => Some(primitive("string")),
         _ => None,
     }
 }
@@ -1224,6 +1358,11 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
         ast::Type::RawPointer(inner, span) => {
             ast::Type::RawPointer(Box::new(qualify_imported_type(*inner, alias)), span)
         }
+        ast::Type::Map { key, value, span } => ast::Type::Map {
+            key: Box::new(qualify_imported_type(*key, alias)),
+            value: Box::new(qualify_imported_type(*value, alias)),
+            span,
+        },
         ast::Type::Slice(element, span) => {
             ast::Type::Slice(Box::new(qualify_imported_type(*element, alias)), span)
         }
@@ -1321,6 +1460,16 @@ fn visible_locals(function: CompletionScope<'_>, offset: usize) -> VisibleLocals
             );
         }
     }
+    for (name, ty) in function.named_results() {
+        locals.insert(
+            name.name.clone(),
+            LocalBinding {
+                ty: Some(ty.clone()),
+                declaration: name.span,
+                scope_depth: 0,
+            },
+        );
+    }
     collect_visible_in_block(function.body(), offset, 0, &mut locals);
     locals
 }
@@ -1401,7 +1550,18 @@ fn collect_visible_in_current_stmt(
                     return;
                 }
             }
-            if contains_offset(stmt.body.span, offset) {
+            let in_body = contains_offset(stmt.body.span, offset);
+            if let ast::ForKind::Iteration { bindings, source } = &stmt.kind
+                && (in_body || bindings.iter().any(|name| contains(name.span, offset)))
+            {
+                let types = known_expr_type(source, locals)
+                    .and_then(|ty| crate::util::iteration_binding_types(ty, source.span()));
+                for (index, name) in bindings.iter().take(2).enumerate() {
+                    let ty = types.as_ref().map(|types| types[index].clone());
+                    insert_binding(locals, name, ty, scope_depth + 2, false);
+                }
+            }
+            if in_body {
                 collect_visible_in_block(&stmt.body, offset, scope_depth + 2, locals);
             }
         }

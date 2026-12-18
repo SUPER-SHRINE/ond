@@ -192,6 +192,7 @@ pub fn keyword_completion_items() -> Vec<Value> {
         "default",
         "fallthrough",
         "for",
+        "in",
         "true",
         "false",
         "nil",
@@ -247,8 +248,8 @@ pub(crate) struct BuiltinInfo {
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
         name: "len",
-        signature: "len(value: [N]T, []T, or string) -> u32",
-        description: "get the length of an array, slice, or string",
+        signature: "len(value: [N]T, []T, string, or map[K]V) -> u32",
+        description: "get the length of an array, slice, string, or map",
     },
     BuiltinInfo {
         name: "cap",
@@ -257,8 +258,8 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     },
     BuiltinInfo {
         name: "make",
-        signature: "make([]T, length[, capacity]) -> []T",
-        description: "allocate a zero-initialized slice",
+        signature: "make([]T, length[, capacity]) -> []T or make(map[K]V[, hint]) -> map[K]V",
+        description: "allocate a zero-initialized slice or an empty map",
     },
     BuiltinInfo {
         name: "append",
@@ -266,14 +267,14 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
         description: "extend a slice with elements or a spread slice",
     },
     BuiltinInfo {
-        name: "thisFile",
-        signature: "thisFile() -> string",
-        description: "get the current logical source path",
+        name: "delete",
+        signature: "delete(map[K]V, key: K)",
+        description: "remove an entry from a map",
     },
     BuiltinInfo {
-        name: "thisLine",
-        signature: "thisLine() -> u32",
-        description: "get the current one-based source line",
+        name: "here",
+        signature: "here() -> string",
+        description: "get the logical source path and line of this call",
     },
 ];
 
@@ -301,6 +302,7 @@ const COMPLETION_VALUE_MARKER: &str = "__ond_completion_value";
 pub(crate) enum CompletionScope<'a> {
     Function(&'a ast::FuncDecl),
     Operator(&'a ast::OperatorDecl),
+    Lambda(&'a ast::Signature, &'a ast::Block),
 }
 
 impl<'a> CompletionScope<'a> {
@@ -308,6 +310,7 @@ impl<'a> CompletionScope<'a> {
         match self {
             Self::Function(function) => &function.signature.params,
             Self::Operator(operator) => &operator.signature.params,
+            Self::Lambda(signature, _) => &signature.params,
         }
     }
 
@@ -315,13 +318,27 @@ impl<'a> CompletionScope<'a> {
         match self {
             Self::Function(function) => &function.body,
             Self::Operator(operator) => &operator.body,
+            Self::Lambda(_, body) => body,
         }
+    }
+
+    pub(crate) fn named_results(self) -> impl Iterator<Item = (&'a ast::Ident, &'a ast::Type)> {
+        let signature = match self {
+            Self::Function(function) => &function.signature,
+            Self::Operator(operator) => &operator.signature,
+            Self::Lambda(signature, _) => signature,
+        };
+        signature
+            .result_names
+            .iter()
+            .map(|(&index, name)| (name, &signature.results[index]))
     }
 
     pub(crate) fn receiver(self) -> Option<&'a ast::Field> {
         match self {
             Self::Function(function) => function.receiver.as_deref(),
             Self::Operator(operator) => operator.signature.params.first(),
+            Self::Lambda(_, _) => None,
         }
     }
 }
@@ -633,6 +650,9 @@ fn find_completion_selector_in_stmt<'a>(
         ast::Stmt::For(stmt) => {
             let in_kind = match &stmt.kind {
                 ast::ForKind::Infinite => None,
+                ast::ForKind::Iteration { source, .. } => {
+                    find_completion_selector_in_expr(source, marker, function)
+                }
                 ast::ForKind::While(condition) => {
                     find_completion_selector_in_expr(condition, marker, function)
                 }
@@ -720,7 +740,7 @@ fn find_completion_selector_in_expr<'a>(
                 .and_then(|key| find_completion_selector_in_expr(key, marker, function))
                 .or_else(|| find_completion_selector_in_expr(&element.value, marker, function))
         }),
-        ast::Expr::Literal(_) | ast::Expr::Name(_) | ast::Expr::LayoutQuery { .. } => None,
+        ast::Expr::Literal(_) | ast::Expr::Name(_) => None,
     }
 }
 
@@ -1169,6 +1189,11 @@ fn qualify_project_value_type(
             Box::new(qualify_project_value_type(*inner, alias, declaring_package)),
             span,
         ),
+        ast::Type::Map { key, value, span } => ast::Type::Map {
+            key: Box::new(qualify_project_value_type(*key, alias, declaring_package)),
+            value: Box::new(qualify_project_value_type(*value, alias, declaring_package)),
+            span,
+        },
         ast::Type::Slice(element, span) => ast::Type::Slice(
             Box::new(qualify_project_value_type(
                 *element,
@@ -1227,7 +1252,6 @@ fn resolve_project_completion_expr_type_with<'a>(
         ast::Expr::Literal(ast::Literal::Bool(_, span)) => {
             Some(typed(primitive_type("bool", *span)))
         }
-        ast::Expr::LayoutQuery { span, .. } => Some(typed(primitive_type("u32", *span))),
         ast::Expr::Name(path) if !path.segments.is_empty() => {
             if let [name] = path.segments.as_slice() {
                 if let Some(ty) = lookup.value(project, package, file, name) {
@@ -1249,6 +1273,7 @@ fn resolve_project_completion_expr_type_with<'a>(
                                 })
                                 .collect(),
                             results: signature.results.clone(),
+                            result_names: signature.result_names.clone(),
                             span: signature.span,
                         },
                         span: signature.span,
@@ -1362,11 +1387,22 @@ fn resolve_project_completion_expr_type_with<'a>(
             resolved.ty = match resolved.ty {
                 ast::Type::Array { element, .. }
                 | ast::Type::Slice(element, _)
-                | ast::Type::RawPointer(element, _) => *element,
+                | ast::Type::RawPointer(element, _)
+                | ast::Type::Map { value: element, .. } => *element,
                 ast::Type::Pointer(inner, _) => match *inner {
                     ast::Type::Array { element, .. } => *element,
                     _ => return None,
                 },
+                ast::Type::Named(_) => {
+                    for _ in 0..16 {
+                        resolved = project_completion_named_underlying(project, &resolved)?;
+                        if let ast::Type::Map { value, .. } = resolved.ty {
+                            resolved.ty = *value;
+                            return Some(resolved);
+                        }
+                    }
+                    return None;
+                }
                 _ => return None,
             };
             Some(resolved)
@@ -1418,6 +1454,20 @@ fn project_completion_value_lookup<'a>(
                     scope_start,
                     ty: Some(ProjectCompletionType {
                         ty: param.ty.clone(),
+                        package,
+                        file,
+                        external: false,
+                    }),
+                },
+            );
+        }
+        for (name, ty) in function.named_results() {
+            locals.insert(
+                name.name.clone(),
+                ProjectLocalBinding {
+                    scope_start,
+                    ty: Some(ProjectCompletionType {
+                        ty: ty.clone(),
                         package,
                         file,
                         external: false,
@@ -1642,6 +1692,40 @@ fn collect_project_completion_local_types<'a>(
                 }
             }
             ast::Stmt::For(stmt) if limit <= stmt.span.end => {
+                if let ast::ForKind::Iteration { bindings, source } = &stmt.kind
+                    && (stmt.body.span.start..=stmt.body.span.end).contains(&limit)
+                {
+                    let mut resolved = project_completion_type_from_known_expr(
+                        project, package, file, source, types,
+                    );
+                    for _ in 0..16 {
+                        let Some(ty) = &resolved else { break };
+                        if !matches!(ty.ty, ast::Type::Named(_)) {
+                            break;
+                        }
+                        resolved = project_completion_named_underlying(project, ty);
+                    }
+                    let binding_types = resolved.and_then(|resolved| {
+                        crate::util::iteration_binding_types(resolved.ty.clone(), source.span())
+                            .map(|types| {
+                                types.map(|ty| ProjectCompletionType {
+                                    ty,
+                                    ..resolved.clone()
+                                })
+                            })
+                    });
+                    for (index, binding) in bindings.iter().take(2).enumerate() {
+                        if binding.name != "_" {
+                            types.insert(
+                                binding.name.clone(),
+                                ProjectLocalBinding {
+                                    scope_start: stmt.body.span.start,
+                                    ty: binding_types.as_ref().map(|types| types[index].clone()),
+                                },
+                            );
+                        }
+                    }
+                }
                 if let ast::ForKind::ThreeClause {
                     init: Some(init), ..
                 } = &stmt.kind
@@ -1929,6 +2013,31 @@ fn project_completion_method_result_for_receiver<'a>(
     }
 }
 
+fn project_completion_named_underlying<'a>(
+    project: &'a ast::Project,
+    resolved: &ProjectCompletionType<'a>,
+) -> Option<ProjectCompletionType<'a>> {
+    let ast::Type::Named(path) = &resolved.ty else {
+        return None;
+    };
+    let (name, package, external) = match path.segments.as_slice() {
+        [name] => (name, resolved.package, resolved.external),
+        [alias, name] => (
+            name,
+            completion_imported_package(project, resolved.file, &alias.name)?,
+            true,
+        ),
+        _ => return None,
+    };
+    let (ty, file) = completion_type_declaration(package, &name.name)?;
+    Some(ProjectCompletionType {
+        ty: ty.clone(),
+        package,
+        file,
+        external,
+    })
+}
+
 fn resolve_project_completion_struct_type<'a>(
     project: &'a ast::Project,
     resolved: ProjectCompletionType<'a>,
@@ -1951,38 +2060,12 @@ fn resolve_project_completion_struct_type<'a>(
         ast::Type::Struct { fields, .. } => {
             Some((fields, resolved.package, resolved.file, resolved.external))
         }
-        ast::Type::Named(path) => match path.segments.as_slice() {
-            [name] => {
-                let (ty, declaring_file) =
-                    completion_type_declaration(resolved.package, &name.name)?;
-                resolve_project_completion_struct_type(
-                    project,
-                    ProjectCompletionType {
-                        ty: ty.clone(),
-                        file: declaring_file,
-                        ..resolved
-                    },
-                    depth + 1,
-                    pointer_depth,
-                )
-            }
-            [alias, name] => {
-                let imported = completion_imported_package(project, resolved.file, &alias.name)?;
-                let (ty, declaring_file) = completion_type_declaration(imported, &name.name)?;
-                resolve_project_completion_struct_type(
-                    project,
-                    ProjectCompletionType {
-                        ty: ty.clone(),
-                        package: imported,
-                        file: declaring_file,
-                        external: true,
-                    },
-                    depth + 1,
-                    pointer_depth,
-                )
-            }
-            _ => None,
-        },
+        ast::Type::Named(_) => resolve_project_completion_struct_type(
+            project,
+            project_completion_named_underlying(project, &resolved)?,
+            depth + 1,
+            pointer_depth,
+        ),
         _ => None,
     }
 }
@@ -2004,7 +2087,7 @@ fn completion_type_spec<'a>(
     })
 }
 
-fn completion_type_declaration<'a>(
+pub(crate) fn completion_type_declaration<'a>(
     package: &'a ast::Package,
     name: &str,
 ) -> Option<(&'a ast::Type, &'a ast::File)> {
@@ -2098,11 +2181,20 @@ pub fn completion_function_signature(function: &ast::FuncDecl) -> String {
     let mut signature = format!("{}({params})", function.name.name);
     match function.signature.results.as_slice() {
         [] => {}
-        [result] => signature.push_str(&format!(" -> {}", completion_type_name(result))),
+        [result] if function.signature.result_names.is_empty() => {
+            signature.push_str(&format!(" -> {}", completion_type_name(result)));
+        }
         results => {
             let results = results
                 .iter()
-                .map(completion_type_name)
+                .enumerate()
+                .map(|(index, ty)| {
+                    let ty = completion_type_name(ty);
+                    match function.signature.result_names.get(&index) {
+                        Some(name) => format!("{}: {ty}", name.name),
+                        None => ty,
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             signature.push_str(&format!(" -> ({results})"));
@@ -2163,6 +2255,9 @@ fn completion_type_for_name(
         }
         for param in function.params() {
             locals.insert(param.name.name.clone(), param.ty.clone());
+        }
+        for (name, ty) in function.named_results() {
+            locals.insert(name.name.clone(), ty.clone());
         }
         collect_completion_local_types(package, &function.body().statements, limit, &mut locals);
         if let Some(ty) = locals.get(name) {
@@ -2268,7 +2363,19 @@ fn collect_completion_local_types(
                     collect_completion_local_types(package, &body.statements, limit, types);
                 }
             }
-            ast::Stmt::For(stmt) => {
+            ast::Stmt::For(stmt) if (stmt.span.start..=stmt.span.end).contains(&limit) => {
+                if let ast::ForKind::Iteration { bindings, source } = &stmt.kind
+                    && (stmt.body.span.start..=stmt.body.span.end).contains(&limit)
+                    && let Some(ty) = completion_type_from_known_expr(package, source, types)
+                    && let Some(binding_types) =
+                        crate::util::iteration_binding_types(ty, source.span())
+                {
+                    for (binding, ty) in bindings.iter().zip(binding_types) {
+                        if binding.name != "_" {
+                            types.insert(binding.name.clone(), ty);
+                        }
+                    }
+                }
                 if let ast::ForKind::ThreeClause {
                     init: Some(init), ..
                 } = &stmt.kind
@@ -2411,6 +2518,11 @@ pub(crate) fn completion_type_name(ty: &ast::Type) -> String {
         ast::Type::Pointer(inner, _) => format!("*{}", completion_type_name(inner)),
         ast::Type::RawPointer(inner, _) => format!("raw *{}", completion_type_name(inner)),
         ast::Type::Slice(element, _) => format!("[]{}", completion_type_name(element)),
+        ast::Type::Map { key, value, .. } => format!(
+            "map[{}]{}",
+            completion_type_name(key),
+            completion_type_name(value)
+        ),
         ast::Type::Array { element, .. } => format!("[...]{}", completion_type_name(element)),
         ast::Type::Struct { .. } => "struct".to_string(),
         ast::Type::Interface { .. } => "interface".to_string(),
@@ -2540,6 +2652,9 @@ pub fn append_local_completion_items(items: &mut Vec<Value>, file: &ast::File, o
         for param in scope.params() {
             items.push(completion_item(&param.name.name, 6, Some("param"), None));
         }
+        for (name, _) in scope.named_results() {
+            items.push(completion_item(&name.name, 6, Some("named result"), None));
+        }
         if let Some(receiver) = scope.receiver() {
             items.push(completion_item(
                 &receiver.name.name,
@@ -2613,6 +2728,11 @@ fn append_stmt_completion_items(items: &mut Vec<Value>, statements: &[ast::Stmt]
             }
             ast::Stmt::For(stmt) => {
                 if offset >= stmt.body.span.start && offset <= stmt.body.span.end {
+                    if let ast::ForKind::Iteration { bindings, .. } = &stmt.kind {
+                        for name in bindings.iter().filter(|name| name.name != "_") {
+                            items.push(completion_item(&name.name, 6, Some("var"), None));
+                        }
+                    }
                     append_stmt_completion_items(items, &stmt.body.statements, offset);
                 }
             }
@@ -2724,6 +2844,34 @@ mod tests {
     }
 
     #[test]
+    fn map_index_completion_uses_the_value_fields() {
+        let marker = "__ond_completion_member";
+        for ty in ["map[u32]struct{Field:u32}", "Table"] {
+            let text = format!(
+                "package main\ntype Entries map[u32]struct{{Field:u32}}\ntype Table Entries\nfunc main(){{var m:{ty};_=m[0].{marker}}}\n"
+            );
+            let file = compiler::parse_source_file(compiler::source::FileId(0), &text).unwrap();
+            let (base, scope) = super::find_completion_selector(&file, marker).unwrap();
+            let package = compiler::ir::ast::Package {
+                logical_path: ".".into(),
+                files: vec![file.clone()],
+            };
+            let project = compiler::ir::ast::Project {
+                packages: vec![package],
+            };
+            let fields = super::resolve_project_completion_struct_fields(
+                &project,
+                &project.packages[0],
+                &file,
+                scope,
+                &base,
+            )
+            .unwrap();
+            assert_eq!(fields[0].name.name, "Field");
+        }
+    }
+
+    #[test]
     fn extracts_the_qualifier_before_a_member_completion() {
         assert_eq!(
             completion_qualifier("    graphic.Present()", 0, 12).as_deref(),
@@ -2777,19 +2925,14 @@ mod tests {
     }
 
     #[test]
-    fn source_location_builtins_include_signatures_in_completion() {
+    fn here_includes_its_signature_in_completion() {
         let mut items = Vec::new();
         append_builtin_function_completion_items(&mut items);
-        for (name, signature) in [
-            ("thisFile", "thisFile() -> string"),
-            ("thisLine", "thisLine() -> u32"),
-        ] {
-            let item = items
-                .iter()
-                .find(|item| item["label"] == name)
-                .unwrap_or_else(|| panic!("missing {name}: {items:?}"));
-            assert_eq!(item["detail"], signature);
-        }
+        let item = items
+            .iter()
+            .find(|item| item["label"] == "here")
+            .unwrap_or_else(|| panic!("missing here: {items:?}"));
+        assert_eq!(item["detail"], "here() -> string");
     }
 
     #[test]

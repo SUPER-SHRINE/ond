@@ -47,8 +47,6 @@ fn array_layout_limit_applies_to_all_resolved_type_positions() {
         "func unused() { var items: [1073741824]u32 }",
         "const Unused = [1073741824]u32{}",
         "const Unused = len([1073741824]u32{})",
-        "const Unused = sizeof([1073741824]u32)",
-        "const Unused = alignof([1073741824]u32)",
         "func unused() { var items = &[1073741824]u32{} }",
         "type Word u32\ntype Unused [1073741824]Word",
         "type Alias [1073741824]u32\ntype Unused Alias",
@@ -187,7 +185,7 @@ fn struct_layout_limit_checks_package_constants_in_their_declared_scope() {
     let structure = "struct { first: [4294967295]u8; last: Element }";
     for main_body in ["", "Use()"] {
         let source = format!(
-            "package main\ntype Element struct {{}}\nconst Word: u32 = sizeof(*{structure})\n\
+            "package main\ntype Element struct {{}}\nconst Word: u32 = len([1]*{structure}{{}})\n\
              func Use() {{ _ = Word }}\nfunc main() {{ {main_body} }}\n"
         );
         compile(&source, None).unwrap();
@@ -206,7 +204,7 @@ fn struct_layout_limit_checks_declarations_first_reached_during_constant_replay(
     for name in ["A", "Z"] {
         let source = format!(
             "package main\ntype {name} [Word]u8\ntype TooBig {structure}\n\
-             const Word: u32 = sizeof(*TooBig)\nfunc main() {{}}\n"
+             const Word: u32 = len([1]*TooBig{{}})\nfunc main() {{}}\n"
         );
         crate::test_support::reject(&source, None, "struct layout overflow", structure);
     }

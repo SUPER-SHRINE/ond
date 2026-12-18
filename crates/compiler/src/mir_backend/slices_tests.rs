@@ -11,7 +11,6 @@ func calc() -> u32 {
     var empty: []u32
     var nilPointer: *[]u32 = nil
     if len(empty) != 0 || cap(saved) != 0 || nilPointer != nil { return 0 }
-    if sizeof([]u32) != 16 || alignof([]u32) != 4 { return 0 }
     var original = initial()
     var separate = initial()
     var part = original[1:3]
@@ -152,14 +151,12 @@ func main() {
 }
 
 #[test]
-fn named_slice_overloads_borrow_the_receiver_and_evaluate_index_once() {
+fn named_slice_compound_index_evaluates_base_and_index_once() {
     run(
         r#"
 type Buffer []u32
 var buffer: Buffer
 var evaluations:u32
-operator (p:*Buffer) [](i:u32) -> u32 { return ((*p) as []u32)[i] }
-operator (p:*Buffer) []=(i:u32, v:u32) { ((*p) as []u32)[i] = v }
 func receiver() -> *Buffer { evaluations += 1; return &buffer }
 func index() -> u32 { evaluations += 1; return 0 }
 func calc() -> u32 {

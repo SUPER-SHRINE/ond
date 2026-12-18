@@ -158,6 +158,27 @@ pub enum InstructionKind {
         to: TypeId,
         behavior: CastBehavior,
     },
+    MapMake {
+        hint: Option<ValueId>,
+    },
+    MapLookup {
+        map: ValueId,
+        key: ValueId,
+    },
+    MapLen {
+        map: ValueId,
+    },
+    // The previous entry is a managed heap base in a map-typed internal slot.
+    MapNext {
+        map: ValueId,
+        bucket: ValueId,
+        previous: ValueId,
+    },
+    MapWrite {
+        map: ValueId,
+        key: ValueId,
+        value: Option<ValueId>,
+    },
     SliceMake {
         length: ValueId,
         capacity: ValueId,
@@ -183,6 +204,10 @@ pub enum InstructionKind {
     StringConcat {
         lhs: ValueId,
         rhs: ValueId,
+    },
+    Here {
+        path: ValueId,
+        line: u32,
     },
     StringEqual {
         lhs: ValueId,
@@ -275,15 +300,26 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::SliceMake { .. }
+            Self::MapMake { .. }
+            | Self::MapWrite { value: Some(_), .. }
+            | Self::SliceMake { .. }
             | Self::SliceAppend { .. }
             | Self::StringConvert { .. }
-            | Self::StringConcat { .. } => Effects {
+            | Self::StringConcat { .. }
+            | Self::Here { .. } => Effects {
                 memory: MemoryEffect::ReadWrite,
                 may_trap: true,
                 calls: true,
             },
-            Self::StringEqual { .. } => Effects {
+            Self::MapWrite { value: None, .. } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: false,
+                calls: false,
+            },
+            Self::MapLookup { .. }
+            | Self::MapLen { .. }
+            | Self::MapNext { .. }
+            | Self::StringEqual { .. } => Effects {
                 memory: MemoryEffect::Read,
                 may_trap: false,
                 calls: false,

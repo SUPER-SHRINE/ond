@@ -14,6 +14,27 @@ pub fn deferred_lambda(stmt: &compiler::ir::ast::DeferStmt) -> Option<&compiler:
     }
 }
 
+pub(crate) fn iteration_binding_types(
+    ty: compiler::ir::ast::Type,
+    span: compiler::source::Span,
+) -> Option<[compiler::ir::ast::Type; 2]> {
+    use compiler::ir::ast::{Ident, Path, Type};
+    match ty {
+        Type::Map { key, value, .. } => Some([*key, *value]),
+        Type::Array { element, .. } | Type::Slice(element, _) => Some([
+            *element,
+            Type::Named(Path {
+                segments: vec![Ident {
+                    name: "u32".to_owned(),
+                    span,
+                }],
+                span,
+            }),
+        ]),
+        _ => None,
+    }
+}
+
 pub(crate) fn switch_body_at(
     stmt: &compiler::ir::ast::SwitchStmt,
     offset: usize,

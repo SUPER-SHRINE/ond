@@ -46,6 +46,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - `func(T1, T2) -> R`
 - `[N]T`
 - `[]T`
+- `map[K]V`
 - `struct`
 - `interface`
 
@@ -58,7 +59,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 演算は[custom優先・builtin継承の解決規則](./expressions.md#user-defined-operator)に従う
 - assignment、argument、returnは要求型との同一性を成立条件とする
   - defined typeとunderlying typeの値を渡す場合もこの条件で検査する
-- direct recursive type は compile error とし、pointerまたはsliceを介した recursive type は許可する
+- direct recursive type は compile error とし、pointer、slice、またはmapを介した recursive type は許可する
 - struct field の先頭が ASCII 大文字なら他 package から参照でき、それ以外は宣言 package 内だけから参照できる
 
 ### 型同一性
@@ -73,7 +74,8 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
   - 推論長配列も長さ確定後は同じ規則を使う
 - 関数型はparameter型の列、戻り値型の列、[可変長parameter](./declarations.md#可変長parameter)の有無がすべて一致するときに同一となる
 - 無名のinterface型の同一性は[interfaceのmethod集合](#interface)のkeyと対応するsignatureで定まる
-- 要素型・field型・参照先型・parameter型・戻り値型の比較では、defined typeの区別を維持する
+- map型はkey型とvalue型がそれぞれ同一のときに同一となる
+- 構成型の比較ではdefined typeの区別を維持する
   - 比較する各構成型に宣言固有identityを適用する
 
 [字句章](./lexical.md#source形式)の整数リテラルの既定型は `i32`、浮動小数点リテラルの既定型は `f32` とする。\
@@ -166,7 +168,7 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 managed referenceが関わる明示変換は、両型のunderlying typeが同じ`*T`である場合に成立する。\
 raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)に従う。
 
-`nil`はmanaged reference型、関数型、interface型のzero valueを表す。\
+`nil`はmanaged reference型、関数型、interface型、map型のzero valueを表す。\
 代入、引数、return、比較などで対応する型文脈を必要とし、型文脈を得ない入力はcompile errorとなる。
 
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
@@ -187,11 +189,31 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 - slice値にnil値はなく、sliceの等値演算は定義しない
 - `s[lo:hi]`はslice `s`のviewを作る。省略した`lo`は0、省略した`hi`は`len(s)`とする
 - slicingでは`0 <= lo <= hi <= len(s)`を要求し、結果のbaseは`s`と同じ、startは`s.start + lo`、lenとcapは`hi - lo`とする
-- sliceのindexとslicingは[operator解決](./expressions.md#user-defined-operator)を先に行い、builtinを選んだ場合はviewの範囲規則を適用する
+- sliceのindexとslicingはviewの範囲規則に従う
 - `s[i]`は`0 <= i < len(s)`を満たす要素へのaddressable accessとする
 - `&s[i]`はその時点のbacking storage中の要素を指し、appendがslice値を別のstorageへ移った後も保持される
 - sliceを介したindexとsliceの範囲検査は静的に決まる不成立をcompile errorとし、実行時に決まる不成立を回復不能なtrapとする
-- builtin slice indexまたはslicingをsliceへのmanaged referenceに適用する場合は、`(*p)[i]`または`(*p)[lo:hi]`のように明示的に参照外しする。named slice型のcustom operatorにはoperator解決規則を適用する
+- builtin slice indexまたはslicingをsliceへのmanaged referenceに適用する場合は、`(*p)[i]`または`(*p)[lo:hi]`のように明示的に参照外しする
+
+## Map
+<!-- ond-spec-id: type-system/maps -->
+
+`map[K]V`は型`K`のkeyと型`V`のvalueを対応づける。\
+mapの値copyは同じ対応関係を参照する。copyのいずれかを使った登録・更新・削除は、残りのcopyからも観測できる。\
+map型が持つ比較は、同じ型を文脈とする`nil` literalとの`==`、`!=`およびそれらの逆順である。`==`はmap値が`nil`の場合にtrueを返し、`!=`はその否定を返す。\
+mapの生成、読取り、更新、削除、要素数は[Map操作](./builtins.md#map操作)に従う。
+
+### Keyの型と照合
+<!-- ond-spec-id: type-system/map-key-matching -->
+
+key型`K`には[比較可能型](./expressions.md#組み込み等値比較)を指定する。\
+value型`V`には任意の成立する型を指定できる。
+
+keyを照合するときは`K`の組み込み`==`を使う。浮動小数点の`+0`と`-0`は同じkeyとして扱い、NaNは自分自身を含むどの値とも一致しない。\
+hashを使う実装は、組み込み`==`で等しい値に同じhashを割り当て、同じhashを持つ値を組み込み`==`で照合する。\
+集約値のhashの入力は、配列ならindex、structなら宣言順のfieldを再帰的にたどった末端の値とする。\
+末端にある文字列はbyte列、managed referenceはbaseとoffset、浮動小数点の`+0`と`-0`は同じzero valueを使う。\
+hash値と探索・格納方式は実装裁量とする。
 
 ## 配列とstruct
 <!-- ond-spec-id: type-system/arrays-and-structs -->
@@ -202,7 +224,7 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
   - `N = 0` の配列に有効な index はない
 - Kagura targetの配列型とstruct型のsize上限、適用箇所、paddingとゼロサイズの扱いは[Data Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う
 - 配列の長さはコンパイル時定数でなければならない
-- 配列のindex演算は[operator解決](./expressions.md#user-defined-operator)を先に行い、builtinを選んだ場合に以下の配列access規則を適用する
+- 配列のindex演算は以下のaccess規則に従う
 - builtin配列アクセスは`array[index]`とする
 - index は integer でなければならない
 - 配列長取得は[builtin len](./builtins.md#41-配列に対する-len)に従う
@@ -247,14 +269,16 @@ field名は型名の最後のidentifier `A` とし、直接field名の一意性�
 
 structのselector `x.M` はfieldまたはmethodへの経路を選択する。\
 深さ0をreceiver型の直接fieldと直接methodとし、埋め込みfieldを1段辿るごとに深さを1増やす。\
-method候補には[通常のmethod呼出し](#method)が要求するreceiver条件を適用する。
+method候補には[通常のmethod呼出し](#method)が要求するreceiver条件を適用する。\
+直接呼出しのcalleeとして使わないselectorでは、値baseのaddressabilityによって加わるpointer receiver methodを除いてmember選択を行い、fieldが一意に選ばれる場合はそのfieldを採用する。それ以外の場合は通常のmethod呼出しと同じ候補集合でmember選択を行う。\
+method値では選択した経路に[method値の成立条件](#method値)を適用する。
 
 各経路では末端memberの可視性を判定する。\
 可視な候補を持つ最小深度を採用し、その深度に経路が1本あれば選択する。\
 候補がない場合や、同じ最小深度に複数の経路がある場合はcompile errorとなる。\
 同じ宣言へ至る別々の埋め込み経路も個別の候補として数える。
 
-選択後はbaseを一度評価し、選択した埋め込み経路を辿った対象にfieldアクセスまたはmethod呼出しを適用する。\
+選択後はbaseを一度評価し、選択した埋め込み経路を辿った対象にfieldアクセス、method呼出し、またはmethod値の生成を適用する。\
 fieldのaddressabilityはそのstorageを明示的なfield選択で参照した場合と同じとする。\
 `x.A.M` のようにselectorを複数書いた場合は、記述された各selectorで独立にmember選択と可視性を検査する。
 
@@ -283,9 +307,19 @@ func (counter: *Counter) Add(amount: i32) { counter.value += amount }
 - method名の先頭がASCII大文字なら他packageから呼べる
   - 非公開named typeの値でも、公開APIから型推論で得られた値に対する公開method呼出しは許可する
 - `receiver.Method(arguments...)` はreceiverを1回評価した後、argumentsを左から右へ1回ずつ評価する
-- method selectorは上記のmethod callのcalleeとして使う
-  - callを伴わないmethod値と`Type.Method`による関数値参照はcompile errorとなる
-  - 関数値として渡す関数は[トップレベル関数](./declarations.md#関数)の規則に従う
+### Method値
+<!-- ond-spec-id: type-system/method-values -->
+
+値を表す式をbaseに取るselectorがmethodを選択すると、通常のmethod呼出しのcalleeとして直接使う場合を除き、receiverを束縛した関数値を生成する。\
+concrete methodでは[member選択](#member選択)を適用し、経路末端のreceiver式の型と宣言のreceiver型の一致を要求する。\
+埋め込み経路のfieldを辿る場合は通常のfieldアクセスを適用する。receiver型が一致しない場合はcompile errorとなり、`(&v).M`や`(*p).M`のように必要なaddress取得または参照外しを式に明示する。\
+`Type.Method`のように型名をbaseとしてmethodを参照するとcompile errorとなる。\
+interfaceをbaseとするselectorは、その型のmethod集合から要件を選択する。
+
+関数値の型は選択したconcrete methodのreceiverを除いたsignature、または選択したinterface要件のsignatureから得る。parameter型の列、戻り値型の列、可変長parameterの有無を保持する。\
+selectorの評価時にreceiverを一度評価し、結果を通常の値copyで束縛する。concrete value receiverではその値、concrete pointer receiverではmanaged reference値、interface receiverではinterface値を保持する。\
+結果は非nilの関数値となる。[関数値の呼出し](./runtime-behavior.md#関数呼出し)で準備済みのargumentsを、このreceiverとともに選択したmethodへ渡し、methodの結果を返す。\
+concrete pointer receiverのnil値は通常のmethod呼出しと同様に渡す。interface receiverは[interfaceの呼出し規則](#interface)を適用する。
 
 ## Interface
 <!-- ond-spec-id: type-system/interfaces -->
@@ -306,8 +340,8 @@ copyはこの組を保持し、同じstorageとmethod実装を使う。\
 interface値をoperandに取る比較は、片方をinterface型の式、もう片方を`nil`とする`==`と`!=`であり、結果型は`bool`とする。\
 `==`はinterface値がnilのときにtrue、`!=`はその反転を返す。
 
-interface selectorは呼出しのcalleeとして使い、指定したmethod要件のsignatureを引数と戻り値に適用する。\
-receiverと引数には[関数呼出しの評価順と受渡し](./runtime-behavior.md#関数呼出し)を適用する。\
+interface methodの呼出しでは指定したmethod要件のsignatureを引数と戻り値に適用する。\
+直接のinterface method呼出しではreceiverと引数に[関数呼出しの評価順と受渡し](./runtime-behavior.md#関数呼出し)を適用する。[method値](#method値)の呼出しでは束縛したreceiverと準備済みの引数を使う。\
 引数の準備を終えた時点で、先に評価したreceiverがnilならtrapで停止する。\
 それ以外はreceiverのstorageから選択された実装を呼び出す。
 

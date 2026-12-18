@@ -78,6 +78,7 @@ impl FunctionBuilder<'_> {
                     span,
                 },
                 epilogue: None,
+                named_results: Default::default(),
             }),
             span,
         });

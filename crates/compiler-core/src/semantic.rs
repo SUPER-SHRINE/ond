@@ -34,7 +34,6 @@ impl fmt::Display for TypeId {
 pub struct TypeTable {
     definitions: Vec<TypeDefinition>,
     struct_layout_sites: Vec<StructLayoutSite>,
-    struct_layout_queries: Vec<(TypeId, Span)>,
     records_struct_layout_sites: bool,
 }
 
@@ -71,7 +70,6 @@ impl TypeTable {
         let mut table = Self {
             definitions: Vec::new(),
             struct_layout_sites: Vec::new(),
-            struct_layout_queries: Vec::new(),
             records_struct_layout_sites: true,
         };
         for (name, kind) in [
@@ -122,18 +120,6 @@ impl TypeTable {
 
     pub(crate) fn set_struct_layout_site_recording(&mut self, enabled: bool) -> bool {
         std::mem::replace(&mut self.records_struct_layout_sites, enabled)
-    }
-
-    pub(crate) fn record_struct_layout_query(&mut self, id: TypeId, span: Span) {
-        if self.records_struct_layout_sites
-            && let Some(underlying) = self.underlying_id(id)
-        {
-            self.struct_layout_queries.push((underlying, span));
-        }
-    }
-
-    pub(crate) fn take_struct_layout_queries(&mut self) -> Vec<(TypeId, Span)> {
-        std::mem::take(&mut self.struct_layout_queries)
     }
 
     pub fn get(&self, id: TypeId) -> Option<&TypeDefinition> {
@@ -264,6 +250,38 @@ impl TypeTable {
         }
     }
 
+    pub fn is_map_key(&self, ty: TypeId) -> bool {
+        self.supports_value_equality(ty)
+    }
+
+    /// Built-in equality between arbitrary values of one exact type.
+    pub(crate) fn supports_value_equality(&self, ty: TypeId) -> bool {
+        fn visit(
+            table: &TypeTable,
+            id: TypeId,
+            seen: &mut std::collections::BTreeMap<TypeId, bool>,
+        ) -> bool {
+            if let Some(result) = seen.get(&id) {
+                return *result;
+            }
+            // A direct aggregate cycle is invalid. Pointer leaves stop traversal.
+            seen.insert(id, false);
+            let result = match table.underlying_kind(id) {
+                Some(TypeKind::Array { element, .. }) => visit(table, *element, seen),
+                Some(TypeKind::Struct(shape)) => shape
+                    .fields
+                    .iter()
+                    .all(|field| visit(table, field.ty, seen)),
+                Some(TypeKind::Bool | TypeKind::String | TypeKind::Pointer(_)) => true,
+                _ => table.is_numeric(id),
+            };
+            seen.insert(id, result);
+            result
+        }
+
+        visit(self, ty, &mut std::collections::BTreeMap::new())
+    }
+
     pub fn is_numeric(&self, id: TypeId) -> bool {
         self.is_integer(id) || self.is_float(id) || self.fixed_fraction(id).is_some()
     }
@@ -275,26 +293,14 @@ impl TypeTable {
     /// Ond v1 data layout. Kagura is a 32-bit target and every scalar has a
     /// natural alignment no greater than four bytes.
     pub fn size_align(&self, id: TypeId) -> Result<(u32, u32), &'static str> {
-        self.size_align_with_cause(id)
-            .map_err(|(_, message)| message)
-    }
-
-    pub(crate) fn size_align_with_cause(
-        &self,
-        id: TypeId,
-    ) -> Result<(u32, u32), (TypeId, &'static str)> {
         fn align(value: u32, alignment: u32) -> Option<u32> {
             value
                 .checked_add(alignment - 1)
                 .map(|value| value & !(alignment - 1))
         }
-        fn visit(
-            table: &TypeTable,
-            id: TypeId,
-            depth: usize,
-        ) -> Result<(u32, u32), (TypeId, &'static str)> {
+        fn visit(table: &TypeTable, id: TypeId, depth: usize) -> Result<(u32, u32), &'static str> {
             if depth > table.definitions.len() {
-                return Err((id, "recursive value layout"));
+                return Err("recursive value layout");
             }
             match table.underlying_kind(id) {
                 Some(TypeKind::Bool | TypeKind::U8 | TypeKind::I8) => Ok((1, 1)),
@@ -315,18 +321,18 @@ impl TypeTable {
                     | TypeKind::Function(_),
                 ) => Ok((8, 4)),
                 Some(TypeKind::Slice(_)) => Ok((16, 4)),
+                Some(TypeKind::Map { .. }) => Ok((4, 4)),
                 Some(TypeKind::String) => Ok((12, 4)),
                 Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
                     let (size, alignment) = visit(table, *element, depth + 1)?;
                     Ok((
-                        size.checked_mul(*length)
-                            .ok_or((id, "array layout overflow"))?,
+                        size.checked_mul(*length).ok_or("array layout overflow")?,
                         alignment,
                     ))
                 }
                 Some(TypeKind::Struct(structure)) => {
-                    let overflow = (id, "struct layout overflow");
+                    let overflow = "struct layout overflow";
                     let mut size = 0u32;
                     let mut structure_alignment = 1u32;
                     for field in &structure.fields {
@@ -341,7 +347,7 @@ impl TypeTable {
                     ))
                 }
                 Some(TypeKind::Pending | TypeKind::Defined { .. }) | None => {
-                    Err((id, "type layout is unavailable"))
+                    Err("type layout is unavailable")
                 }
             }
         }
@@ -392,6 +398,7 @@ pub enum TypeKind {
     Defined { underlying: TypeId },
     RawPointer(TypeId),
     Slice(TypeId),
+    Map { key: TypeId, value: TypeId },
     String,
 }
 
@@ -522,6 +529,12 @@ impl fmt::Display for TypeDisplay<'_> {
                     .join(", ");
                 write!(f, "func({parameters}) -> ({returns})")
             }
+            TypeKind::Map { key, value } => write!(
+                f,
+                "map[{}]{}",
+                self.table.display(*key),
+                self.table.display(*value)
+            ),
             TypeKind::Slice(element) => write!(f, "[]{}", self.table.display(*element)),
             TypeKind::Interface(_) => f.write_str("interface"),
             TypeKind::Array { length, element } => {

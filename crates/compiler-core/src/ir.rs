@@ -2,6 +2,7 @@ use crate::source::{FileId, Span};
 
 pub mod ast {
     use super::{FileId, Span};
+    use std::collections::BTreeMap;
 
     #[derive(Debug, Clone)]
     pub struct Project {
@@ -102,9 +103,6 @@ pub mod ast {
         Mul,
         Div,
         Rem,
-        Index,
-        IndexSet,
-        Len,
     }
 
     #[derive(Debug, Clone)]
@@ -120,6 +118,8 @@ pub mod ast {
         pub params: Vec<Field>,
         pub variadic: bool,
         pub results: Vec<Type>,
+        /// Names keyed by their position in `results`.
+        pub result_names: BTreeMap<usize, Ident>,
         pub span: Span,
     }
 
@@ -129,6 +129,8 @@ pub mod ast {
         pub params: Vec<TypeParameter>,
         pub variadic: bool,
         pub results: Vec<Type>,
+        /// Documentation names keyed by their position in `results`.
+        pub result_names: BTreeMap<usize, Ident>,
         pub span: Span,
     }
 
@@ -246,6 +248,10 @@ pub mod ast {
 
     #[derive(Debug, Clone)]
     pub enum ForKind {
+        Iteration {
+            bindings: Vec<Ident>,
+            source: Expr,
+        },
         Infinite,
         While(Expr),
         ThreeClause {
@@ -280,6 +286,11 @@ pub mod ast {
             span: Span,
         },
         Slice(Box<Type>, Span),
+        Map {
+            key: Box<Type>,
+            value: Box<Type>,
+            span: Span,
+        },
         Struct {
             fields: Vec<Field>,
             span: Span,
@@ -357,11 +368,6 @@ pub mod ast {
             base: Box<Expr>,
             lo: Box<Expr>,
             hi: Box<Expr>,
-            span: Span,
-        },
-        LayoutQuery {
-            ty: Type,
-            alignment: bool,
             span: Span,
         },
         Selector {
@@ -443,7 +449,6 @@ pub mod ast {
                 | Self::MakeSlice { span, .. }
                 | Self::Spread(_, span)
                 | Self::SliceRange { span, .. }
-                | Self::LayoutQuery { span, .. }
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }
                 | Self::Cast { span, .. }
@@ -646,6 +651,8 @@ pub mod hir {
         pub locals: Vec<Local>,
         pub block: Block,
         pub epilogue: Option<Block>,
+        /// Result positions that read local storage after the epilogue.
+        pub named_results: BTreeMap<usize, LocalId>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -686,7 +693,12 @@ pub mod hir {
             overloaded: Option<Call>,
             span: Span,
         },
-        IndexAssign(Box<IndexAssignStmt>),
+        MapWrite {
+            map: Expr,
+            key: Expr,
+            value: Option<Expr>,
+            span: Span,
+        },
         InlineAssembly {
             noreturn: bool,
             inputs: Vec<(crate::inline_asm::Register, Expr)>,
@@ -734,18 +746,6 @@ pub mod hir {
     }
 
     #[derive(Debug, Clone)]
-    pub struct IndexAssignStmt {
-        pub base: Expr,
-        pub index: Expr,
-        pub getter: Call,
-        pub values: ValueList,
-        pub op: ast::BinaryOp,
-        pub overloaded: Option<Call>,
-        pub setter: Call,
-        pub span: Span,
-    }
-
-    #[derive(Debug, Clone)]
     pub struct Expr {
         pub kind: ExprKind,
         pub ty: TypeId,
@@ -758,6 +758,14 @@ pub mod hir {
     pub enum ValueList {
         Expressions(Vec<Expr>),
         Call(Call),
+        MapLookup(Expr),
+        MapNext {
+            map: Expr,
+            bucket: Expr,
+            previous: Expr,
+            key_type: TypeId,
+            value_type: TypeId,
+        },
     }
 
     impl ValueList {
@@ -765,6 +773,15 @@ pub mod hir {
             match self {
                 Self::Expressions(values) => values.iter().map(|value| value.ty).collect(),
                 Self::Call(call) => call.signature.returns.clone(),
+                Self::MapLookup(value) => vec![value.ty, TypeId::BOOL],
+                Self::MapNext {
+                    map,
+                    key_type,
+                    value_type,
+                    ..
+                } => {
+                    vec![TypeId::U32, map.ty, *key_type, *value_type, TypeId::BOOL]
+                }
             }
         }
     }
@@ -808,6 +825,12 @@ pub mod hir {
             index: Box<Expr>,
         },
         Composite(Vec<(u32, Expr)>),
+        MapMake(Option<Box<Expr>>),
+        MapLookup {
+            map: Box<Expr>,
+            key: Box<Expr>,
+        },
+        MapLen(Box<Expr>),
         SliceMake {
             length: Box<Expr>,
             capacity: Option<Box<Expr>>,
@@ -833,7 +856,10 @@ pub mod hir {
         },
         CaptureEnvironment(Box<Expr>),
         StringBytes(Vec<u8>),
-        SourceFile(Vec<u8>),
+        Here {
+            path: Vec<u8>,
+            line: u32,
+        },
         StringConvert(Box<Expr>),
         InterfaceMethod {
             receiver: Box<Expr>,

@@ -214,6 +214,9 @@ fn lower_body_using(
     for offset in &gc_roots.local_slots {
         e.store(0, *offset);
     }
+    if let Some(head) = frame.temporary_head {
+        e.store(0, head);
+    }
     let capture = |e: &mut Emitter, arg: layout::Argument| match arg {
         layout::Argument::Register(r) => r,
         layout::Argument::Stack(o) => {
@@ -524,10 +527,20 @@ impl Context<'_> {
                 self.load(*base, 1);
                 self.e.immediate(2, 0);
             }
+            I::Here { path, line } => return self.here(i, *path, *line),
             I::StringConcat { lhs, rhs } => return self.string_concat(i, *lhs, *rhs),
             I::StringConvert { value } => return self.string_convert(i, *value),
             I::StringIndex { base, index } => self.string_index(i, *base, *index)?,
             I::StringEqual { lhs, rhs } => self.string_equal(i, *lhs, *rhs),
+            I::MapMake { .. } => return self.map_make(i),
+            I::MapLen { map } => self.map_len(i, *map),
+            I::MapNext {
+                map,
+                bucket,
+                previous,
+            } => return self.map_next(i, *map, *bucket, *previous),
+            I::MapLookup { map, key } => return self.map_lookup(i, *map, *key),
+            I::MapWrite { map, key, value } => return self.map_write(i, *map, *key, *value),
             I::SliceMake { length, capacity } => return self.slice_make(i, *length, *capacity),
             I::SliceAppend {
                 slice,
@@ -719,6 +732,7 @@ impl Context<'_> {
             }
             mir::TerminatorKind::Return(values) => {
                 self.return_values(values, t.span)?;
+                self.release_temporary_backing(t.span);
                 self.e.load(15, self.frame.ra);
                 self.unwind.push(PendingUnwindRow {
                     offset: self.e.offset(t.span)? - self.function_start,

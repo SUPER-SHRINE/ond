@@ -56,7 +56,7 @@ fn lambdas_snapshot_locals_transitively_and_call_with_standard_signatures() {
         }
         func calc()->u32 {
             var snapshot, shared = build(17)
-            if snapshot == nil || nil == shared || sizeof(func()) != 8 { return 1 }
+            if snapshot == nil || nil == shared { return 1 }
             var absent:func()
             if absent != nil { return 2 }
             var a = func(x:u32)->u32 { return x+1 }(1)
@@ -140,6 +140,13 @@ func hold()->*Node {
     defer func() { churn(); Trace=p.n }()
     return item(23)
 }
+func holdNamed()->(result:*Node) {
+    var p=item(19)
+    var resultRef=&result
+    defer func() { churn(); Trace=p.n; (*resultRef).n += 1 }()
+    result=item(22)
+    return result
+}
 func main(){
     prepare()
     churn()
@@ -147,7 +154,9 @@ func main(){
     Global=nil
     if calc(25) != 42 { return }
     var p=hold()
-    unsafe { *(4294934608 as raw *u32) = Trace+p.n }
+    if Trace+p.n != 42 { return }
+    var q=holdNamed()
+    unsafe { *(4294934608 as raw *u32) = Trace+q.n }
 }
 "#,
     );

@@ -21,7 +21,7 @@
 - `if`は式のconditionを取り、丸括弧は通常の式のグループ化として解釈する
 - `if`、`else`、`for` は必ず block を伴う
 - `if` と条件付き `for` の条件の型条件は[静的検査](./static-checking.md#文)に従う
-- `for`は[構文一覧](./syntax.md#文)で定める無条件、条件付き、3 clauseの形を持つ
+- `for`は[構文一覧](./syntax.md#文)で定める無条件、条件付き、3 clause、反復の形を持つ
 - `if`はinitがあれば1回実行してからconditionを1回評価し、trueならthen block、falseならelse節へ進み、else節の省略時は後続文へ進む
 - 条件付き`for`は各反復の前にconditionを評価し、trueならbodyへ、falseならloop後続文へ進む
 - 3 clause形式の`for`でconditionが省略された場合、conditionはtrueとして扱う
@@ -37,14 +37,24 @@
 
 - 3 clause形式でpostが省略された場合、body通常完了後と`continue`後はcondition評価へ進む
 - `break` と `continue` は最内の `for` を対象とする
-- `return` は現在の関数を終了する
+- `return` は[返却規則](#return)に従って現在の関数を終了する
 - `trap`の停止とdebug理由の記録は[builtin trap](./builtins.md#8-trap)に従う
+
+### `for ... in`
+<!-- ond-spec-id: statements/collection-iteration -->
+<a id="collection-iteration"></a>
+
+対象式は入口で一度評価する。アドレスを取得できる配列式ではその格納先を確定し、その他の配列式では得られた配列値を保持する。slice は入口で得られた参照範囲を保持し、map は入口で得られた map を保持する。
+
+配列と slice は添え字の昇順に反復する。map は保持した map の各エントリを一度ずつ反復する。空の対象および nil map では本体を実行せず後続文へ進む。各反復の開始時にその要素または key と value を読み、対応する束縛を値のコピーで初期化する。元の格納先への後続要素の書き込みは、その要素を読む時点の値に反映される。
+
+本体の通常完了と `continue` は次の要素へ進む。`break` は後続文へ進む。map の反復規則は、走査中に対象 map へエントリを追加・削除しない場合に適用する。
 
 ### `switch`
 <!-- ond-spec-id: statements/switch -->
 
 `switch`は検査式と、`case`または`default`で始まる節をsource順に持つ。\
-検査式は整数型、浮動小数点型、固定小数点型、文字列型、`bool`、managed reference型、関数型、interface型、またはそれらをunderlying型とする型の単一値を生成する。\
+検査式は[比較可能型](./expressions.md#組み込み等値比較)、関数型、interface型、または後者2種をunderlying型とするdefined typeの単一値を生成する。\
 各`case`には検査式の型を文脈とする1個以上の[定数式](./declarations.md#宣言)を記述し、各定数の確定型は検査式の型と同一とする。\
 関数型とinterface型の`case`定数には、その型の`nil`値を用いる。\
 畳み込み後に組み込みの`==`で等しい定数が複数ある場合、または`default`が複数ある場合はcompile errorとなる。
@@ -57,6 +67,18 @@
 `fallthrough`は直後に別の節がある本体の直下の末尾にだけ置くことができ、到達すると直後の節の本体を無条件で実行する。\
 各節の本体には[節のscope](./names-and-scopes.md#scopeとshadowing)を適用し、`break`、`continue`、`return`および`defer`は通常の対象と動作に従う。
 
+### `return`
+<!-- ond-spec-id: statements/return -->
+
+戻り値を持つ関数の正常終了は、戻り値を明示した `return` による。\
+[名前付き戻り値](./declarations.md#名前付き戻り値)を持つsignatureでは、宣言した各位置に1式を記述し、名前付きの位置にはその位置のbindingを指す識別子を記述する。\
+グループ化の括弧は識別子を囲める。位置の個数、bindingまたは結果型が合わないとcompile errorとなる。
+
+`return` では、無名の各位置の式を左から右へ評価して、それぞれの値を確定する。\
+次に[登録済みのcall](#defer)を実行し、すべてのcallが正常完了した時点で名前付きの各bindingの値を読む。\
+確定済みの無名の値と読み取った名前付きの値をsignatureの順序で呼出元へ返す。\
+無名の値の評価または登録済みのcallがfaultで停止した場合、呼出元への値の返却には進まない。
+
 ### `defer`
 <!-- ond-spec-id: statements/defer -->
 
@@ -64,6 +86,6 @@
 
 - 文へ到達するたび、通常の[callの評価と引数の準備](./runtime-behavior.md#関数呼出し)を行い、calleeまたは調整後のreceiverと受渡しに使うargumentsを保持する。登録する外側のcallはこの段階では起動しない。operand評価が途中で停止した場合は、登録を完了しない。
 - 同じ文への到達ごとに個別に登録する。loop bodyを反復する場合もこの規則を適用する。
-- その関数本体の末尾への到達または`return`による正常終了時に、各登録を逆順で一度ずつ実行する。`return`では戻り値の評価とその副作用を先に完了し、確定した戻り値を全登録の正常完了後に呼出元へ返す。
+- その関数本体の末尾への到達または[`return`](#return)による正常終了時に、各登録を逆順で一度ずつ実行する。
 - 保存したcalleeまたはreceiverとargumentsで呼び出し、callの戻り値を破棄する。nil検査などcallの起動に伴う検査は実行時に行う。保持中の値と確定済みの戻り値には[メモリ生存規則](./execution.md#メモリ管理)を適用する。
 - faultで停止する経路および`asm noreturn`による外部移行では、残りの登録を起動しない。

@@ -3,6 +3,7 @@
 
 適用版はOnd Language v1、target `kagura-v1`、ABI `ond-kagura-v4`、Contract revision 14である。\
 要件`COMP-01`の定義元は[structの埋め込み](../../language/v1/types.md#structの埋め込み)と[member選択](../../language/v1/types.md#member選択)、`COMP-02`の定義元は[interface](../../language/v1/types.md#interface)と[interfaceへの変換](../../language/v1/types.md#interfaceへの変換)とする。\
+要件`CALL-05`の定義元は[method値](../../language/v1/types.md#method値)とする。\
 各caseは独立projectとし、manifest、Core、診断の比較には[共通case契約](./README.md#入力と期待結果の読み方)を使う。\
 Kagura実行の配置、初期状態、出力、終了通知は[Kagura共通実行契約](./kagura-integers.md)に従う。
 
@@ -236,3 +237,110 @@ func main() {
     }
 }
 ```
+
+
+## Method値のreceiverとsignature
+<!-- ond-spec-id: conformance/composition/method-value-capture -->
+
+`CALL-05.capture`は次の`main.ond`をcompileし、Kaguraで実行する。\
+`OUTPUT`の先頭13 wordは順に`[1, 3, 3, 7, 7, 7, 9, 11, 2, 10, 7, 0, 1]`、次のwordはSENTINEL、終了通知は0となる。\
+関数を2回呼んでもreceiverは生成時の1回だけ評価される。value receiverのcopy、埋め込みfieldの選択、pointer receiverへの書込み、interfaceのcopy、可変長引数のslice共有と省略、nil concrete pointerと直接fieldの優先を照合する。
+
+```ond
+package main
+type A struct { Value:u32 }
+func (a:A) Read() -> u32 { return a.Value }
+func (a:*A) Set(value:u32) { a.Value = value }
+func (a:*A) IsNil() -> bool { return a == nil }
+func (a:A) Sum(values:...u32) -> (u32,u32) {
+    var old:u32
+    if len(values) != 0 { old = values[0]; values[0] = 10 }
+    return a.Value + old, len(values)
+}
+type Outer struct { A }
+type Shield struct { A; Read:func() -> u32 }
+type Reader interface { Read() -> u32; Sum(...u32) -> (u32,u32) }
+var evaluations:u32
+func create() -> A { evaluations += 1; return A{Value:3} }
+func escape() -> func() -> u32 { return create().Read }
+func main() {
+    var once = escape()
+    var outer = Outer{A:A{Value:7}}
+    var promoteFromPointer = (&outer).Read
+    var set = (&outer.A).Set
+    var pointer = &outer.A
+    var copy = (*pointer).Read
+    var viaInterface:Reader = outer as Reader
+    var read:func() -> u32 = viaInterface.Read
+    var sum:func(...u32) -> (u32,u32) = viaInterface.Sum
+    set(9)
+    viaInterface = outer as Reader
+    var nilPointer:*A
+    var nilCheck = nilPointer.IsNil
+    var field = Shield{Read:func() -> u32 { return 1 }}.Read
+    var spread = []u32{4,5}
+    var total, count = sum(spread...)
+    var emptyTotal, emptyCount = sum()
+    unsafe {
+        var output = 536871168 as raw *u32
+        output[1] = once()
+        output[2] = once()
+        output[3] = promoteFromPointer()
+        output[4] = copy()
+        output[5] = read()
+        output[6] = viaInterface.Read()
+        output[7] = total
+        output[8] = count
+        output[9] = spread[0]
+        output[10] = emptyTotal
+        output[11] = emptyCount
+        output[12] = 0
+        if nilCheck() { output[12] = field() }
+        output[0] = evaluations
+    }
+}
+```
+
+## Nil interfaceのmethod値
+<!-- ond-spec-id: conformance/composition/method-value-nil-interface -->
+
+`CALL-05.nil-interface`は次の`main.ond`をcompileし、Kaguraで実行する。\
+`OUTPUT`の先頭2 wordが`[1, 42]`、次のwordがSENTINELとなる時点で`InvalidInstruction` faultで停止し、終了通知はSENTINELを保持する。\
+1はnil receiverから非nilの関数値が生成されたこと、42は呼出しの引数評価がtrapより先に完了したことを示す。
+
+```ond
+package main
+type Value struct {}
+type Reader interface { Read(u32) }
+func (value:Value) Read(_:u32) {}
+var Current:Reader
+func effect() -> u32 {
+    unsafe { *(536871172 as raw *u32) = 42 }
+    return 1
+}
+func main() {
+    var f = Current.Read
+    if f == nil { return }
+    unsafe { *(536871168 as raw *u32) = 1 }
+    Current = Value{} as Reader
+    f(effect())
+}
+```
+
+## Method値の静的成立条件
+<!-- ond-spec-id: conformance/composition/method-value-static -->
+
+[静的な成立条件の共通source](#静的な成立条件)の`DECL`を空とし、各行の`BODY`を独立に置換する。\
+Coreの診断位置は不成立のselector式またはそのbaseに対応する。
+
+| Case ID | BODY | 期待 |
+| --- | --- | --- |
+| `CALL-05.exact-value` | `var a:A; _ = a.Read` | 受理 |
+| `CALL-05.exact-pointer` | `var a:A; _ = (&a).Write` | 受理 |
+| `CALL-05.explicit-deref` | `var a:*A; _ = (*a).Read` | 受理 |
+| `CALL-05.promoted-value` | `_ = (&b).Read` | 受理 |
+| `CALL-05.implicit-address` | `var a:A; _ = a.Write` | compile error |
+| `CALL-05.implicit-deref` | `var a:*A; _ = a.Read` | compile error |
+| `CALL-05.promoted-pointer` | `_ = (&b).Write` | compile error |
+| `CALL-05.ambiguous` | `_ = d.Read` | compile error |
+| `CALL-05.unbound` | `_ = A.Read` | compile error |

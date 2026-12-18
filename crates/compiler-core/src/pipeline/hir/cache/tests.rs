@@ -38,6 +38,27 @@ fn changed(cache: &SemanticCache) -> Vec<&str> {
 }
 
 #[test]
+fn here_in_a_synthetic_root_uses_only_the_filename() {
+    use crate::mir::{Constant, InstructionKind};
+
+    let mut cache = SemanticCache::default();
+    cache
+        .validate(&project(&[(
+            "main.ond",
+            "package main\nfunc main() { _ = here() }\n",
+        )]))
+        .unwrap();
+    let mut path_found = false;
+    cache.for_each_validated_mir(|_, mir, _| {
+        path_found |= mir.packages.iter().flat_map(|p| &p.functions)
+            .flat_map(|f| &f.blocks)
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(&i.kind, InstructionKind::Constant(Constant::StringBytes { bytes, .. }) if bytes == b"main.ond"));
+    });
+    assert!(path_found);
+}
+
+#[test]
 fn warm_edits_recompute_only_the_affected_package() {
     let files = [
         ("main.ond", "package main\nfunc main() {}\n"),
@@ -347,4 +368,71 @@ fn whole_project_test_import_cycles_are_checked_on_cache_hits_and_recovery() {
     files[4].1 = "package b\nfunc TestB() {}\n";
     cache.validate(&project(&files)).unwrap();
     assert_eq!(changed(&cache), ["a", "b"]);
+}
+
+#[test]
+fn operator_overloads_across_source_groups_use_resolved_rhs_identity() {
+    let mut files = [
+        (
+            "main.ond",
+            "package main\ntype N u32\ntype B u32\noperator (x:N) +(_:u32)->N{return x}\nfunc main(){}\n",
+        ),
+        (
+            "test.ond",
+            "package main\noperator (x:*N) +(_:B)->N{return *x}\nfunc TestUse(){n:=1 as N;_=n+(2 as B);_=n+(2 as u32)}\n",
+        ),
+    ];
+    let mut cache = SemanticCache::default();
+    cache.validate(&project(&files)).unwrap();
+
+    files[1].1 = "package main\noperator (x:*N) +(_:u32)->N{_=missing;return *x}\n";
+    let loaded = project(&files);
+    let warm = cache.validate(&loaded).unwrap_err();
+    let cold = crate::compile_loaded_project(loaded).unwrap_err();
+    assert_eq!(warm.diagnostics(), cold.diagnostics());
+    assert_eq!(warm.diagnostics().len(), 1);
+    assert!(
+        warm.diagnostics()[0]
+            .message
+            .contains("duplicate operator declaration")
+    );
+}
+
+#[test]
+fn malformed_operator_declarations_have_the_same_cached_and_cold_diagnostics() {
+    for (signature, message) in [
+        (
+            "(x:u32) + (_:u32)->u32",
+            "operator receiver type must be declared in the same package",
+        ),
+        ("(x:N) * ()->N", "operator has an invalid parameter count"),
+    ] {
+        let files = [
+            (
+                "main.ond",
+                format!(
+                    "package main\ntype N u32\noperator {signature}{{return x}}\nfunc main(){{}}\n"
+                ),
+            ),
+            (
+                "test.ond",
+                format!("package main\noperator {signature}{{return x}}\n"),
+            ),
+        ];
+        let loaded = project(
+            &files
+                .each_ref()
+                .map(|(name, source)| (*name, source.as_str())),
+        );
+        let cached = SemanticCache::default().validate(&loaded).unwrap_err();
+        let cold = crate::compile_loaded_project(loaded).unwrap_err();
+        assert_eq!(cached.diagnostics(), cold.diagnostics());
+        assert_eq!(cached.diagnostics().len(), 2);
+        assert!(
+            cached
+                .diagnostics()
+                .iter()
+                .all(|diagnostic| diagnostic.message.contains(message))
+        );
+    }
 }

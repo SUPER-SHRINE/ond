@@ -46,6 +46,79 @@ impl BodyLowerer<'_> {
         None
     }
 
+    pub(super) fn binary_operator_rhs_types(
+        &mut self,
+        name: ast::OperatorName,
+        receiver: &hir::Expr,
+        span: Span,
+    ) -> Vec<TypeId> {
+        let declarations = self.operator_declarations(name, receiver.ty, 2, span);
+        let mut types = Vec::new();
+        for receiver in self.operator_receivers(receiver) {
+            for (package_id, _, declaration) in &declarations {
+                if let Some(signature) = self.resolve_operator_candidate(
+                    *package_id,
+                    declaration,
+                    &[Some(receiver.ty), None],
+                ) {
+                    types.push(signature.parameters[1].ty);
+                }
+            }
+        }
+        types
+    }
+
+    pub(super) fn contextual_operator_rhs(
+        &mut self,
+        name: ast::OperatorName,
+        receiver: &hir::Expr,
+        source: Option<&ast::Expr>,
+        span: Span,
+    ) -> Option<Option<TypeId>> {
+        let types = self.binary_operator_rhs_types(name, receiver, span);
+        if let [ty] = types.as_slice() {
+            return Some(Some(*ty));
+        }
+        let mut applicable = types.into_iter().filter(|ty| {
+            source.map_or_else(
+                || self.types.is_numeric(*ty),
+                |expr| self.literal_kind_matches(expr, *ty),
+            )
+        });
+        let first = applicable.next();
+        if applicable.next().is_some() {
+            return self.fail(span, "ambiguous binary operator for untyped right operand");
+        }
+        Some(first)
+    }
+
+    fn literal_kind_matches(&self, source: &ast::Expr, ty: TypeId) -> bool {
+        match source {
+            ast::Expr::Literal(ast::Literal::Int(..)) => self.types.is_numeric(ty),
+            ast::Expr::Literal(ast::Literal::Float(..)) => {
+                self.types.is_float(ty) || self.types.fixed_fraction(ty).is_some()
+            }
+            ast::Expr::Literal(ast::Literal::Nil(..)) => matches!(
+                self.types.underlying_kind(ty),
+                Some(
+                    TypeKind::Pointer(_)
+                        | TypeKind::Function(_)
+                        | TypeKind::Interface(_)
+                        | TypeKind::Map { .. }
+                )
+            ),
+            ast::Expr::Unary { expr, .. } => self.literal_kind_matches(expr, ty),
+            ast::Expr::Binary { op, lhs, rhs, .. } => {
+                let rhs_ty = if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
+                    TypeId::U32
+                } else {
+                    ty
+                };
+                self.literal_kind_matches(lhs, ty) && self.literal_kind_matches(rhs, rhs_ty)
+            }
+            _ => false,
+        }
+    }
     fn operator_receivers(&mut self, receiver: &hir::Expr) -> Vec<hir::Expr> {
         let mut receivers = vec![receiver.clone()];
         if self.addressable(receiver) && !self.is_raw_place(receiver) {
@@ -128,18 +201,13 @@ impl BodyLowerer<'_> {
         Some(None)
     }
 
-    pub(super) fn operator_declarations(
+    fn operator_declarations(
         &self,
         name: ast::OperatorName,
         receiver: TypeId,
         arity: usize,
         span: Span,
     ) -> Vec<(PackageId, String, ast::OperatorDecl)> {
-        if matches!(name, ast::OperatorName::Index | ast::OperatorName::IndexSet)
-            && self.types.is_raw_pointer(receiver)
-        {
-            return Vec::new();
-        }
         let mut base = receiver;
         while self
             .types
@@ -361,55 +429,28 @@ impl BodyLowerer<'_> {
             None => return Some(None),
         };
         let key = self.selector_key(name);
-        if let Some(TypeKind::Interface(methods)) = self.types.underlying_kind(receiver.ty) {
-            let Some(method) = methods.iter().find(|method| method.key == key).cloned() else {
-                return Some(self.fail(span, format!("interface has no visible method `{name}`")));
+        if matches!(
+            self.types.underlying_kind(receiver.ty),
+            Some(TypeKind::Interface(_))
+        ) {
+            let Some((callee, signature)) = self.interface_method(receiver, key, span) else {
+                return Some(None);
             };
-            let receiver_type = self.types.pointer(TypeId::BOOL, span);
-            let mut abi_signature = method.signature.clone();
-            abi_signature.parameters.insert(0, receiver_type);
-            let callee = hir::Expr {
-                kind: hir::ExprKind::InterfaceMethod {
-                    receiver: Box::new(receiver),
-                    key,
-                    receiver_type,
-                },
-                ty: self.types.function(abi_signature, span),
-                span,
-            };
-            return Some(self.build_call(
-                callee,
-                method.signature,
-                Vec::new(),
-                args,
-                span,
-                "method",
-            ));
+            return Some(self.build_call(callee, signature, Vec::new(), args, span, "method"));
         }
 
-        let rooted_pointer = matches!(self.types.kind(receiver.ty), Some(TypeKind::Pointer(_)));
         let pointee = match self.types.underlying_kind(receiver.ty) {
             Some(TypeKind::Pointer(pointee)) => Some(*pointee),
             _ => None,
         };
-        // A package-qualified field call already accepts a stored function
-        // value. Extend that path to embedded members and interface methods.
-        if imported
-            && !matches!(self.types.underlying_kind(pointee.unwrap_or(receiver.ty)),
-            Some(TypeKind::Struct(structure)) if structure.fields.iter().any(|field| field.embedded))
-        {
-            return None;
-        }
         let addressable = self.addressable(&receiver) && !self.is_raw_place(&receiver);
-        let root = pointee.filter(|_| rooted_pointer).unwrap_or(receiver.ty);
-        let mut dereference = rooted_pointer;
-        let mut selected = self.select_member(root, &key, rooted_pointer || addressable, span);
-        if matches!(selected, Selection::Missing)
-            && let Some(pointee) = pointee.filter(|_| !rooted_pointer)
-        {
-            selected = self.select_member(pointee, &key, false, span);
-            dereference = true;
-        }
+        let prefer_pointee_fields = imported
+            && !matches!(
+                self.types.underlying_kind(pointee.unwrap_or(receiver.ty)),
+                Some(TypeKind::Struct(structure)) if structure.fields.iter().any(|field| field.embedded)
+            );
+        let (selected, dereference) =
+            self.select_method_member(receiver.ty, &key, addressable, prefer_pointee_fields, span);
         let (path, candidate) = match selected {
             Selection::Found(path, Member::Method(candidate)) => (path, candidate),
             Selection::Found(_, Member::Field) => return None,
@@ -417,24 +458,8 @@ impl BodyLowerer<'_> {
                 return Some(self.fail(span, format!("ambiguous promoted member `{name}`")));
             }
             Selection::Missing => {
-                if key.private_owner.is_some() {
-                    let packages = self
-                        .universe
-                        .iter()
-                        .filter(|package| package.id != self.package_id)
-                        .map(|package| package.method_owner.clone())
-                        .collect::<Vec<_>>();
-                    for package in packages {
-                        let private = crate::semantic::MethodKey::new(name, &package);
-                        if matches!(
-                            self.select_member(root, &private, rooted_pointer || addressable, span),
-                            Selection::Found(_, Member::Method(_))
-                        ) {
-                            return Some(
-                                self.fail(span, format!("method `{name}` is not exported")),
-                            );
-                        }
-                    }
+                if self.private_method_exists(receiver.ty, &key, addressable, span) {
+                    return Some(self.fail(span, format!("method `{name}` is not exported")));
                 }
                 return None;
             }
@@ -476,6 +501,104 @@ impl BodyLowerer<'_> {
             span,
         };
         Some(self.build_call(callee, signature, vec![receiver], args, span, "method"))
+    }
+
+    pub(super) fn select_method_member(
+        &mut self,
+        receiver: TypeId,
+        key: &crate::semantic::MethodKey,
+        addressable: bool,
+        prefer_pointee_fields: bool,
+        span: Span,
+    ) -> (Selection, bool) {
+        let rooted_pointer = matches!(self.types.kind(receiver), Some(TypeKind::Pointer(_)));
+        let pointee = match self.types.underlying_kind(receiver) {
+            Some(TypeKind::Pointer(pointee)) => Some(*pointee),
+            _ => None,
+        };
+        // A defined pointer's field selectors operate on its pointee. Keep
+        // those existing selectors when also considering its declared methods.
+        if prefer_pointee_fields
+            && !rooted_pointer
+            && let Some(pointee) = pointee
+        {
+            let fields = self.select_member(pointee, key, true, span);
+            if matches!(
+                fields,
+                Selection::Found(_, Member::Field) | Selection::Ambiguous
+            ) {
+                return (fields, true);
+            }
+        }
+        let root = pointee.filter(|_| rooted_pointer).unwrap_or(receiver);
+        let mut dereference = rooted_pointer;
+        let mut selected = self.select_member(root, key, rooted_pointer || addressable, span);
+        if matches!(selected, Selection::Missing)
+            && let Some(pointee) = pointee.filter(|_| !rooted_pointer)
+        {
+            selected = self.select_member(pointee, key, false, span);
+            dereference = true;
+        }
+        (selected, dereference)
+    }
+
+    pub(super) fn private_method_exists(
+        &mut self,
+        receiver: TypeId,
+        key: &crate::semantic::MethodKey,
+        addressable: bool,
+        span: Span,
+    ) -> bool {
+        if key.private_owner.is_none() {
+            return false;
+        }
+        let (root, pointer) = match self.types.kind(receiver) {
+            Some(TypeKind::Pointer(pointee)) => (*pointee, true),
+            _ => (receiver, false),
+        };
+        let owners = self
+            .universe
+            .iter()
+            .filter(|package| package.id != self.package_id)
+            .map(|package| package.method_owner.clone())
+            .collect::<Vec<_>>();
+        owners.iter().any(|owner| {
+            let private = crate::semantic::MethodKey::new(&key.name, owner);
+            matches!(
+                self.select_member(root, &private, pointer || addressable, span),
+                Selection::Found(_, Member::Method(_))
+            )
+        })
+    }
+
+    pub(super) fn interface_method(
+        &mut self,
+        receiver: hir::Expr,
+        key: crate::semantic::MethodKey,
+        span: Span,
+    ) -> Option<(hir::Expr, FunctionType)> {
+        let Some(TypeKind::Interface(methods)) = self.types.underlying_kind(receiver.ty) else {
+            return None;
+        };
+        let Some(method) = methods.iter().find(|method| method.key == key).cloned() else {
+            return self.fail(
+                span,
+                format!("interface has no visible method `{}`", key.name),
+            );
+        };
+        let receiver_type = self.types.pointer(TypeId::BOOL, span);
+        let mut abi_signature = method.signature.clone();
+        abi_signature.parameters.insert(0, receiver_type);
+        let callee = hir::Expr {
+            kind: hir::ExprKind::InterfaceMethod {
+                receiver: Box::new(receiver),
+                key,
+                receiver_type,
+            },
+            ty: self.types.function(abi_signature, span),
+            span,
+        };
+        Some((callee, method.signature))
     }
 
     fn build_call(
@@ -611,6 +734,26 @@ impl BodyLowerer<'_> {
         span: Span,
         context: &str,
     ) -> Option<hir::ValueList> {
+        if let [index @ ast::Expr::Index { .. }] = source
+            && matches!(expected, [_, _])
+            && matches!(context, "declaration" | "assignment")
+        {
+            let lookup = self.lower_value(index, None)?;
+            if !matches!(lookup.kind, hir::ExprKind::MapLookup { .. }) {
+                return self.fail(
+                    span,
+                    format!("{context} value count mismatch: expected 2, found 1"),
+                );
+            }
+            for (expected, actual) in expected.iter().zip([lookup.ty, TypeId::BOOL]) {
+                if let Some(expected) = expected
+                    && *expected != actual
+                {
+                    return self.type_mismatch(span, *expected, actual);
+                }
+            }
+            return Some(hir::ValueList::MapLookup(lookup));
+        }
         if let [call @ ast::Expr::Call { .. }] = source {
             if !self.value_builtin(call) {
                 let call = self.lower_call(call)?;

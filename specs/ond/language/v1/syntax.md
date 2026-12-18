@@ -8,7 +8,7 @@
 
 ```ebnf
 TopLevelDecl  = ConstDecl | VarDecl | TypeDecl | FuncDecl | OperatorDecl .
-OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" | "[" "]" [ "=" ] | "len" ) FixedSignature Block .
+OperatorDecl  = "operator" Receiver ( "+" | "-" | "*" | "/" | "%" ) FixedSignature Block .
 ConstDecl     = "const" ConstSpec | "const" "(" { ConstSpec ";" } ")" .
 ConstSpec     = IdentifierList [ ":" Type ] "=" ExpressionList .
 VarDecl       = "var" VarSpec | "var" "(" { VarSpec ";" } ")" .
@@ -21,7 +21,8 @@ Receiver      = "(" identifier ":" ReceiverType ")" .
 ReceiverType  = [ "*" ] NamedType .
 Signature     = "(" [ ParameterList ] ")" [ Result ] .
 FixedSignature= "(" [ FixedParameterList [ "," ] ] ")" [ Result ] .
-Result        = "->" Type | "->" "(" TypeList [ "," ] ")" .
+Result        = "->" Type | "->" "(" ResultSlot { "," ResultSlot } [ "," ] ")" .
+ResultSlot    = [ identifier ":" ] Type .
 ParameterList = ( FixedParameterList [ "," VariadicParameterDecl ] | VariadicParameterDecl ) [ "," ] .
 FixedParameterList = ParameterDecl { "," ParameterDecl } .
 ParameterDecl = identifier ":" Type .
@@ -53,9 +54,9 @@ ArgumentList  = Argument { "," Argument } [ "," ] .
 Argument      = Expression | Spread .
 Spread        = Expression "..." .
 Conversion    = "as" Type .
-Operand       = Literal | FuncLit | LayoutExpr | identifier | QualifiedIdent | "(" Expression ")" .
+Operand       = Literal | FuncLit | MakeExpr | identifier | QualifiedIdent | "(" Expression ")" .
+MakeExpr      = "make" "(" Type { "," Expression } [ "," ] ")" .
 FuncLit       = "func" Signature Block .
-LayoutExpr    = ( "sizeof" | "alignof" ) "(" Type ")" .
 Literal       = BasicLit | CompositeLit .
 BasicLit      = int_lit | float_lit | string_lit | "true" | "false" | "nil" .
 CompositeLit  = LiteralType "{" [ ElementList [ "," ] ] "}" .
@@ -108,7 +109,8 @@ BreakStmt     = "break" .
 ContinueStmt  = "continue" .
 FallthroughStmt = "fallthrough" .
 IfStmt        = "if" [ SimpleStmt ";" ] Expression Block [ "else" ( IfStmt | Block ) ] .
-ForStmt       = "for" ( Block | ConditionBlock | ForClauseBlock ) .
+ForStmt       = "for" ( Block | ConditionBlock | ForClauseBlock | IterationBlock ) .
+IterationBlock= Identifier [ "," Identifier ] "in" Expression Block .
 ConditionBlock= Expression Block .
 ForClauseBlock= [ SimpleStmt ] ";" [ Expression ] ";" [ SimpleStmt ] Block .
 SwitchStmt    = "switch" Expression "{" { ";" } { SwitchClause } "}" .
@@ -119,7 +121,8 @@ SwitchClause  = ( "case" ExpressionList | "default" ) ":" { Statement ";" } .
 <!-- ond-spec-id: language/v1-types-grammar -->
 
 ```ebnf
-Type          = NamedType | PointerType | ArrayType | SliceType | StructType | InterfaceType | FuncType .
+Type          = NamedType | PointerType | ArrayType | SliceType | MapType | StructType | InterfaceType | FuncType .
+MapType       = "map" "[" Type "]" Type .
 SliceType     = "[" "]" Type .
 NamedType     = identifier | QualifiedIdent .
 PointerType   = [ "raw" ] "*" Type .
@@ -134,7 +137,6 @@ FuncTypeParameterList = ( FixedFuncTypeParameterList [ "," VariadicFuncTypeParam
 FixedFuncTypeParameterList = FuncTypeParameter { "," FuncTypeParameter } .
 FuncTypeParameter = [ identifier ":" ] Type .
 VariadicFuncTypeParameter = [ identifier ":" ] "..." Type .
-TypeList      = Type { "," Type } .
 ```
 
 

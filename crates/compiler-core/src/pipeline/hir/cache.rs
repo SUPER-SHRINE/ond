@@ -20,6 +20,7 @@ pub struct SemanticCache {
 #[derive(Debug, PartialEq, Eq)]
 struct Inputs {
     root: PathBuf,
+    root_name: Option<String>,
     ignored_paths: Vec<String>,
     packages: Vec<PackageInput>,
     dependencies: crate::roles::DependencyInputs,
@@ -52,13 +53,14 @@ impl SemanticCache {
         #[cfg(test)]
         self.recomputed.clear();
         let ast = crate::ond::parse_project(loaded)?;
+        let root_name = crate::project::project_name(&loaded.manifest_path).ok();
         let mut diagnostics = super::validation::import_cycles(&ast).into_vec();
         let mut current = BTreeSet::new();
         let mut changed = false;
         for package in &ast.packages {
             let key = package.logical_path.clone();
             current.insert(key.clone());
-            let inputs = collect_inputs(loaded, &ast, &package.logical_path);
+            let inputs = collect_inputs(loaded, &ast, &package.logical_path, root_name.as_deref());
             if self
                 .entries
                 .get(&key)
@@ -111,10 +113,17 @@ impl SemanticCache {
         if self.entries.len() != ast.packages.len() {
             return false;
         }
+        let root_name = crate::project::project_name(&loaded.manifest_path).ok();
         let mut expected_files = BTreeMap::new();
         for (owner, entry) in &self.entries {
             if entry.result.is_err()
                 || entry.inputs.root != loaded.root
+                || (entry
+                    .inputs
+                    .packages
+                    .iter()
+                    .any(|package| package.logical == ".")
+                    && entry.inputs.root_name != root_name)
                 || entry.inputs.ignored_paths != loaded.ignored_paths
                 || entry.inputs.dependencies != *loaded.sources.dependency_inputs()
                 || !ast
@@ -199,7 +208,12 @@ impl SemanticCache {
     }
 }
 
-fn collect_inputs(loaded: &LoadedProject, ast: &ast::Project, owner: &str) -> Inputs {
+fn collect_inputs(
+    loaded: &LoadedProject,
+    ast: &ast::Project,
+    owner: &str,
+    root_name: Option<&str>,
+) -> Inputs {
     let mut pending = vec![owner.to_string()];
     let mut visited = BTreeSet::new();
     let mut packages = Vec::new();
@@ -246,6 +260,9 @@ fn collect_inputs(loaded: &LoadedProject, ast: &ast::Project, owner: &str) -> In
     packages.sort_by(|a, b| a.logical.cmp(&b.logical));
     Inputs {
         root: loaded.root.clone(),
+        root_name: root_name
+            .filter(|_| visited.contains("."))
+            .map(str::to_owned),
         ignored_paths: loaded.ignored_paths.clone(),
         packages,
         dependencies: loaded.sources.dependency_inputs().clone(),
@@ -298,7 +315,8 @@ fn validate_entry(inputs: Inputs, owner: &str) -> Entry {
         });
     }
     let result = crate::ond::parse_project(&loaded).and_then(|ast| {
-        let hir = lower_context_to_hir(&loaded, &ast, Some(&selected))?;
+        let hir =
+            lower_context_to_hir(&loaded, &ast, Some(&selected), inputs.root_name.as_deref())?;
         let mir = crate::pipeline::lower_to_mir(&hir, false)?;
         // Package validation has external function/global references;
         // whole-project linkage checks belong to compile_loaded_project.

@@ -314,6 +314,10 @@ fn collect_indexed_type(ty: &ast::Type, styles: &mut HashMap<String, Option<Sema
         ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
             collect_indexed_type(element, styles)
         }
+        ast::Type::Map { key, value, .. } => {
+            collect_indexed_type(key, styles);
+            collect_indexed_type(value, styles);
+        }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
                 if !field.embedded {
@@ -483,6 +487,9 @@ fn collect_top_level_decl(
                 declarations.insert(param.name.span, SemanticStyle::Parameter);
                 collect_type(&param.ty, declarations);
             }
+            for name in decl.signature.result_names.values() {
+                declarations.insert(name.span, SemanticStyle::Variable);
+            }
             for result in &decl.signature.results {
                 collect_type(result, declarations);
             }
@@ -496,6 +503,9 @@ fn collect_top_level_decl(
             for param in decl.signature.params.iter().skip(1) {
                 declarations.insert(param.name.span, SemanticStyle::Parameter);
                 collect_type(&param.ty, declarations);
+            }
+            for name in decl.signature.result_names.values() {
+                declarations.insert(name.span, SemanticStyle::Variable);
             }
             for result in &decl.signature.results {
                 collect_type(result, declarations);
@@ -524,6 +534,10 @@ fn collect_type(ty: &ast::Type, declarations: &mut HashMap<Span, SemanticStyle>)
         }
         ast::Type::Array { element, .. } | ast::Type::Slice(element, _) => {
             collect_type(element, declarations)
+        }
+        ast::Type::Map { key, value, .. } => {
+            collect_type(key, declarations);
+            collect_type(value, declarations);
         }
         ast::Type::Struct { fields, .. } => {
             for field in fields {
@@ -554,6 +568,9 @@ fn collect_signature(
             declarations.insert(name.span, SemanticStyle::Parameter);
         }
         collect_type(&param.ty, declarations);
+    }
+    for name in signature.result_names.values() {
+        declarations.insert(name.span, SemanticStyle::Parameter);
     }
     for result in &signature.results {
         collect_type(result, declarations);
@@ -613,6 +630,11 @@ fn collect_stmt(stmt: &ast::Stmt, declarations: &mut HashMap<Span, SemanticStyle
                 }
                 if let Some(post) = post.as_deref() {
                     collect_stmt(post, declarations);
+                }
+            }
+            if let ast::ForKind::Iteration { bindings, .. } = &stmt.kind {
+                for name in bindings.iter().filter(|name| name.name != "_") {
+                    declarations.insert(name.span, SemanticStyle::Variable);
                 }
             }
             collect_block(&stmt.body, declarations);
@@ -891,7 +913,7 @@ mod tests {
 
     #[test]
     fn distinguishes_methods_parameters_variables_and_types() {
-        let source = "package main\ntype Box struct { value: u32 }\nfunc (box: *Box) Read(fallback: u32) -> u32 { local := fallback; _ = box; return local }\noperator (box: *Box) [](index: u32) -> *u32 { _ = index; return &box.value }\n";
+        let source = "package main\ntype Box struct { value: u32 }\nfunc (box: *Box) Read(fallback: u32) -> u32 { local := fallback; _ = box; return local }\noperator (box: *Box) +(index: u32) -> *u32 { _ = index; return &box.value }\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,
@@ -913,16 +935,15 @@ mod tests {
     }
 
     #[test]
-    fn leaves_source_location_builtins_to_textmate_highlighting() {
-        let source = "package main\nfunc main(){var file=thisFile();var line=thisLine()}\n";
+    fn leaves_here_to_textmate_highlighting() {
+        let source = "package main\nfunc main(){var location=here()}\n";
         let (project, package, file) = single_file_project(source);
         let decoded = decode(
             source,
             &project_semantic_tokens(source, &project, &package, &file),
         );
 
-        assert!(!decoded.iter().any(|(name, _, _)| name == &"thisFile"));
-        assert!(!decoded.iter().any(|(name, _, _)| name == &"thisLine"));
+        assert!(!decoded.iter().any(|(name, _, _)| name == &"here"));
     }
 
     #[test]

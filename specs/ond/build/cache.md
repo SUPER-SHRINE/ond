@@ -72,6 +72,7 @@ primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`�
 | `{"RawPointer":TypeExpr}` | raw pointerの参照先型 |
 | `{"Array":{"length":u32,"element":TypeExpr}}` | 長さと要素型 |
 | `{"Slice":TypeExpr}` | slice要素型 |
+| `{"Map":{"key":TypeExpr,"value":TypeExpr}}` | mapのkey型とvalue型 |
 | `{"Function":NormalizedSignature}` | source-visible signature |
 | `{"Struct":NormalizedField[]}` | 宣言順field列 |
 | `{"Interface":NormalizedInterfaceMethod[]}` | 合成後のinterface method集合を[公開interface](../artifacts.md#公開interface)と同じkey順に並べた列 |
@@ -96,14 +97,15 @@ packageは論理package path、nameとreceiverはsource宣言名とする。
 | --- | --- |
 | Function | `package: string`, `name: string` |
 | Method | `package: string`, `receiver: string`, `name: string`, `pointer_receiver: bool` |
-| Operator | `package: string`, `receiver: string`, `token: string`, `operand_count: u32`, `pointer_receiver: bool` |
+| Operator | `package: string`, `receiver: string`, `token: string`, `operand_count: u32`, `pointer_receiver: bool`, 二項の場合は `right_operand_type: TypeExpr` |
 | Global、Constant | `package: string`, `name: string` |
 
+二項operatorのright_operand_typeは宣言した右parameter型を表す。\
 operator tokenとreceiverを含むoperand_countは[operator宣言](../language/v1/expressions.md#user-defined-operator)に従う。\
 NormalizedSignatureは[公開interfaceのSignature](../artifacts.md#公開interface)と同じparameter型列、戻り値型列、可変長parameterの有無を保ち、型参照をTypeExprで表す。
 
 Generation.typesの母集団は当該packageの全宣言とし、その宣言型、function signature自体のFunction型、parameter/result、receiver、field、local宣言、各source式に確定した型を集合として収録する。\
-この集合をPointer/RawPointerの参照先、Array/Sliceの要素、FunctionおよびInterface methodのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
+この集合をPointer/RawPointerの参照先、Array/Sliceの要素、Mapのkeyとvalue、FunctionおよびInterface methodのparameter/result、Structのfield、Definedのunderlyingの構成型へ再帰的に閉じる。\
 言語の明示変換とreceiver調整後の型も含める。\
 型構文内の配列長式は確定したArray.lengthにだけ反映し、その式のoperand/演算結果型は独立したtypes要素へ加えない。\
 NominalIdを参照する位置ではunderlyingを展開せず、Generation.nominalsへsignature、本体型、公開interfaceから到達するnominalの閉包を各identityにつき1個収録する。\
@@ -156,6 +158,7 @@ source読込、構文解析、依存graph収集はcompileごとに行う。\
 [登録依存graphの成立条件](./roles.md#登録依存graphの成立条件)はcacheの一致によらず検証する。\
 全package artifactの一致を検証できた場合は型付きfrontendとObject生成を省略できる。\
 一つでも不一致ならproject全体に型付きfrontendを実行し、Object生成は再計算したpackage build_idの変化に応じて行う。\
+`PackageArtifact`を再利用する依存packageの引数借用情報は[Escape summary](../artifacts.md#escape-summary)に従って取得する。\
 `frontend_ran`は型付きfrontendを実行したことを示す。
 
 検査はcold/warm、diamond依存、実装だけの変更、sourceの追加・削除・rename、manifest/compiler変更、仮想sourceとの衝突を入力として再利用範囲を照合する。\

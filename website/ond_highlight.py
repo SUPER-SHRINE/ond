@@ -35,11 +35,11 @@ class OndLexer(RegexLexer):
             (r"[1-9][0-9]*(?:_?[0-9])*|0", Number.Integer),
             (r"(?:package|import)\b", Keyword.Namespace),
             (r"(?:const|func|struct|type|var)\b", Keyword.Declaration),
-            (r"(?:break|continue|defer|else|for|if|return|trap)\b", Keyword),
+            (r"(?:break|continue|defer|else|for|if|in|return|trap)\b", Keyword),
             (r"(?:as|role|operator|asm|noreturn)\b", Keyword),
             (r"(?:bool|u8|i8|u16|i16|u32|i32|f32)\b", Keyword.Type),
             (r"(?:true|false|nil)\b", Name.Constant),
-            (r"(?:alignof|alloc|free|len|new|sizeof|thisFile|thisLine)\b", Name.Builtin),
+            (r"(?:alloc|free|len|new|here)\b", Name.Builtin),
             (r"[^\W\d][\w]*", Name),
             (r"<->|<<=|>>=|&\^=|\[\]=|\[\]|:=|\+=|-=|\*=|/=|%=|&=|\|=|\^=|\+\+|--|==|!=|<=|>=|<<|>>|&&|\|\||&\^|->|<-|\.\.\.|[+*/%&|^=!<>~-]", Operator),
             (r"[()\[\]{}.,:;]", Punctuation),
@@ -68,13 +68,14 @@ if __name__ == "__main__":
     from pygments.token import Comment, Keyword, Number, String
 
     lexed = list(OndLexer().get_tokens(
-        'package café\nvar x:u32=0b_10; var y=0o_77; var z=0x_ff; '
+        'package café\nfor item in input {}\nvar x:u32=0b_10; var y=0o_77; var z=0x_ff; '
         'var a=0_600; var f=1.; var g=.5; var h=1.e2; var j=1e-2; len(x); '
         'var k=1E+2; var m=0.15e+0_2; var n=08.5; var o=0x1p0; '
         'var p=0X_1.Fp+2; var q=0x.8p-0; var r=0x1.p0; var i=0x1_2.3_4P-1_0; '
         'var s="escaped \\" quote"; var raw=`line\nraw`; /* block\ncomment */ // line'
     ))
     assert any(token is Keyword.Namespace and value == "package" for token, value in lexed)
+    assert (Keyword, "in") in lexed and (Name, "input") in lexed
     assert any(token is Keyword.Type and value == "u32" for token, value in lexed)
     assert any(token is Name.Builtin and value == "len" for token, value in lexed)
     assert any(token is Name and value == "café" for token, value in lexed)

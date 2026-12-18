@@ -59,22 +59,38 @@ fn run_observation(source: &str, main_body: &str, expected: &[u8]) {
 }
 
 #[test]
-fn source_line_information_uses_runtime_wrapping_and_narrowing() {
+fn here_uses_all_digits_of_its_source_line() {
     let source = format!(
-        "package main\n{}func observe()->(u8,u32){{return thisLine() as u8,thisLine()+4294967295}}\nfunc main(){{}}\n",
+        "package main\n{}func observe()->string{{return here()}}\nfunc main(){{}}\n",
         "\n".repeat(260)
     );
-    let line = source[..source.find("thisLine()").unwrap()]
-        .bytes()
-        .filter(|byte| *byte == b'\n')
-        .count() as u32
-        + 1;
-    let mut expected = vec![line as u8];
-    expected.extend(line.wrapping_sub(1).to_le_bytes());
     run_observation(
         &source,
-        "a,b:=observe();writeByte(a);writeWord(b)",
-        &expected,
+        "if observe()==\"test/main.ond [262]\"{writeByte(1)}",
+        &[1],
+    );
+}
+
+#[test]
+fn here_uses_its_formatted_source_position() {
+    use ond_compiler_core::{ond::format_source, source::FileId};
+
+    let source = "package main\nfunc locate()->string{return here()}\nfunc main(){}\n";
+    run_observation(
+        source,
+        "if locate()==\"test/main.ond [2]\"{writeByte(1)}",
+        &[1],
+    );
+
+    let formatted = format_source(FileId(0), source).unwrap();
+    let line = formatted[..formatted.find("here()").unwrap()]
+        .lines()
+        .count();
+    assert!(line > 2, "{formatted}");
+    run_observation(
+        &formatted,
+        &format!("if locate()==\"test/main.ond [{line}]\"{{writeByte(1)}}"),
+        &[1],
     );
 }
 
@@ -88,15 +104,12 @@ fn num02_u8_runtime_add_reduced_kagura_observation() {
 }
 
 #[test]
-fn source_line_information_is_stable_in_functions_defer_and_short_circuit() {
-    let source = "package main\nfunc readLine(x:u8)->u32{_=x;return thisLine()}\nfunc delayed(){defer writeWord(thisLine())}\nfunc main(){}\n";
-    let mut expected = Vec::new();
-    expected.extend(2u32.to_le_bytes());
-    expected.extend(3u32.to_le_bytes());
+fn here_reports_the_lexical_line_in_functions_defer_and_short_circuit() {
+    let source = "package main\nfunc locate(x:u8)->string{_=x;return here()}\nfunc delayed(){defer check(here())}\nfunc check(location:string){if location==\"test/main.ond [3]\"{writeByte(2)}}\nfunc main(){}\n";
     run_observation(
         source,
-        "writeWord(readLine(1));delayed();_=false&&(thisLine()==0)",
-        &expected,
+        "if locate(1)==\"test/main.ond [2]\"{writeByte(1)};delayed();_=false&&(here()==\"\")",
+        &[1, 2],
     );
 }
 
@@ -106,19 +119,6 @@ fn scalar_compound_custom_operators_preserve_operand_order_and_single_evaluation
     let mut expected = Vec::new();
     expected.extend(25u32.to_le_bytes());
     expected.extend(123123u32.to_le_bytes());
-    run_observation(
-        source,
-        "value,trace:=observe();writeWord(value);writeWord(trace)",
-        &expected,
-    );
-}
-
-#[test]
-fn simple_setter_uses_typed_builtin_fallback_and_custom_literal_context() {
-    let source = "package main\ntype B [1]u32\nvar Trace:u32\noperator(b:*B) []=(i:u16,x:u16){Trace+=1;(*b)[i as u64]=x as u32}\nfunc observe()->(u32,u32){var b:B;var i:u8;var x:u32=5;b[i]=1;b[0 as u8]=2;b[0 as u16]=x;b[0]=3;return b[0],Trace}\nfunc main(){}\n";
-    let mut expected = Vec::new();
-    expected.extend(3u32.to_le_bytes());
-    expected.extend(1u32.to_le_bytes());
     run_observation(
         source,
         "value,trace:=observe();writeWord(value);writeWord(trace)",
@@ -146,62 +146,6 @@ func main() {}
 "###,
         r###"if observe(){writeByte(1)}else{writeByte(0)}"###,
         &[1],
-    );
-}
-
-#[test]
-fn bi_02_custom_array_len_priority_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [2]u8
-operator (self: Buffer) len() -> u32 { return 99 }
-func observe() -> u32 { var b: Buffer; return len(b) }
-func main() {}
-"###,
-        r###"writeWord(observe() as u32)"###,
-        &[99, 0, 0, 0],
-    );
-}
-
-#[test]
-fn eval_02_setter_only_simple_assignment_kagura_observation() {
-    run_observation(
-        r###"package main
-type Table struct { value: u32 }
-var T: Table
-var Trace: u32
-func base() -> *Table { Trace = Trace * 10 + 1; return &T }
-func index() -> u32 { Trace = Trace * 10 + 2; return 1 }
-func rhs() -> u32 { Trace = Trace * 10 + 3; return 9 }
-operator (self: *Table) []=(i: u32, value: u32) { Trace = Trace * 10 + 4; self.value = value + i }
-func observe() -> (u32, u32) { base()[index()] = rhs(); return Trace, T.value }
-func main() {}
-"###,
-        r###"var a,b=observe();writeWord(a);writeWord(b)"###,
-        &[210, 4, 0, 0, 10, 0, 0, 0],
-    );
-}
-
-#[test]
-fn eval_02_custom_compound_stage_order_kagura_observation() {
-    run_observation(
-        r###"package main
-type Table struct { value: u32 }
-type Getter u32
-type Written struct { value: u32 }
-var T: Table
-var Trace: u32
-func base() -> *Table { Trace = Trace * 10 + 1; return &T }
-func index() -> u32 { Trace = Trace * 10 + 2; return 0 }
-operator (self: *Table) [](_: u32) -> Getter { Trace = Trace * 10 + 3; return self.value as Getter }
-func rhs() -> u32 { Trace = Trace * 10 + 4; return 4 }
-operator (self: Getter) +(rhs: u32) -> Written { Trace = Trace * 10 + 5; return Written{value: (self as u32) + rhs} }
-operator (self: *Table) []=(_: u32, value: Written) { Trace = Trace * 10 + 6; self.value = value.value }
-func observe() -> (u32, u32) { base()[index()] += rhs(); return Trace, T.value }
-func main() {}
-"###,
-        r###"var a,b=observe();writeWord(a);writeWord(b)"###,
-        &[64, 226, 1, 0, 4, 0, 0, 0],
     );
 }
 
@@ -290,158 +234,6 @@ func main(){}
 }
 
 #[test]
-fn eval_02_custom_read_builtin_write_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [1]u32
-var Trace:u32
-operator (self:*Buffer) [](_:u32)->u32{Trace=Trace*10+1;return 100}
-func rhs()->u32{Trace=Trace*10+2;return 1}
-func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,(b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"var a,b=observe(0);writeWord(a);writeWord(b)"###,
-        &[12, 0, 0, 0, 101, 0, 0, 0],
-    );
-}
-
-#[test]
-fn eval_02_custom_read_write_bounds_kagura_observation() {
-    let root = Fixture::new(
-        r###"package main
-type Buffer [1]u32
-var Trace:u32
-operator (self:*Buffer) [](_:u32)->u32{Trace=Trace*10+1;return 100}
-func rhs()->u32{Trace=Trace*10+2;return 1}
-func observe(i:u32)->(u32,u32){var b:Buffer;b[i]+=rhs();return Trace,(b as [1]u32)[0]}
-func main(){}
-"###
-        .replace("func main(){}", "func main(){observe(1)}"),
-    );
-    let image = compile_image(&root.0).unwrap();
-    let mut machine = LinkedMachine::from_image(&image).unwrap();
-    assert!(
-        matches!(
-            machine.run_steps(2_000_000),
-            Err(kagura::Fault::InvalidInstruction { .. })
-        ),
-        "EVAL-02.custom-read-write-bounds"
-    );
-    assert_eq!(
-        machine.read_word(image.symbols["main.Trace"]),
-        12,
-        "EVAL-02.custom-read-write-bounds"
-    );
-    assert_eq!(machine.status(), MachineStatus::Running);
-}
-
-#[test]
-fn eval_02_builtin_read_custom_write_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [1]u32
-var Trace:u32
-operator (self:*Buffer) []=(i:u32,value:u32){Trace=Trace*10+2;(*self)[i as u64]=value+10}
-func rhs()->u32{Trace=Trace*10+1;return 1}
-func observe()->(u32,u32){var b:Buffer;b[0 as u64]=7;b[0]+=rhs();return Trace,(b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"var a,b=observe();writeWord(a);writeWord(b)"###,
-        &[12, 0, 0, 0, 18, 0, 0, 0],
-    );
-}
-
-#[test]
-fn op_01_typed_index_independent_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [1]u32
-operator (self:*Buffer) [](_:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
-func observe()->u32{var b:Buffer;b[0 as u8]+=1;return (b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"writeWord(observe() as u32)"###,
-        &[101, 0, 0, 0],
-    );
-}
-
-#[test]
-fn op_01_typed_index_expression_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [1]u32
-operator (self:*Buffer) [](_:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
-func observe()->u32{var b:Buffer;var i:u8=0;b[i+0]+=1;return (b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"writeWord(observe() as u32)"###,
-        &[101, 0, 0, 0],
-    );
-}
-
-#[test]
-fn op_01_call_index_expression_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [1]u32
-operator (self:*Buffer) [](_:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
-func index()->u8{return 0}
-func observe()->u32{var b:Buffer;var _:u8=0;b[index()+0]+=1;return (b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"writeWord(observe() as u32)"###,
-        &[101, 0, 0, 0],
-    );
-}
-
-#[test]
-fn op_01_cast_index_expression_kagura_observation() {
-    run_observation(
-        r###"package main
-type Buffer [1]u32
-operator (self:*Buffer) [](_:u8)->u32{return 100}
-operator (self:*Buffer) []=(i:u16,value:u32){(*self)[i as u64]=value+10}
-func observe()->u32{var b:Buffer;var i:u8=0;b[(i+0) as u8]+=1;return (b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"writeWord(observe() as u32)"###,
-        &[101, 0, 0, 0],
-    );
-}
-
-#[test]
-fn compound_index_updates_preserve_effect_order_and_fallback() {
-    run_observation(
-        r###"package main
-var Trace:u32
-type B struct{Value:u32}
-operator(b:*B) [](_:u8)->u32{Trace=Trace*10+2;return b.Value}
-operator(b:*B) []=(_:u8,v:u32){Trace=Trace*10+4;b.Value=v}
-func index()->u8{Trace=Trace*10+1;return 0}
-func rhs()->u32{Trace=Trace*10+3;return 1}
-func observe()->(u32,u32){var b:B;b[index()]+=rhs();b[0]++;b[0]--;return Trace,b.Value}
-func main(){}
-"###,
-        r###"var t,v=observe();writeWord(t);writeWord(v)"###,
-        &[152, 84, 188, 0, 1, 0, 0, 0],
-    );
-    run_observation(
-        r###"package main
-type B [1]u32
-operator(b:*B) [](_:u8)->u32{return 7}
-operator(b:*B) []=(_:u16,_:bool){}
-func observe()->u32{var b:B;b[0]+=1;return (b as [1]u32)[0]}
-func main(){}
-"###,
-        r###"writeWord(observe())"###,
-        &[8, 0, 0, 0],
-    );
-}
-
-#[test]
 fn indexed_float_updates_preserve_value_and_effect_counts() {
     run_observation(
         r###"package main
@@ -461,15 +253,13 @@ var Trace:u32
 type F f32
 operator(n:F)+(v:u8)->F{return ((n as f32)+(v as f32)) as F}
 operator(n:F)-(v:u8)->F{return ((n as f32)-(v as f32)) as F}
-type B struct{Value:F}
-operator(b:*B) [](_:u8)->F{Trace=Trace*10+2;return b.Value}
-operator(b:*B) []=(_:u8,v:F){Trace=Trace*10+3;b.Value=v}
+type B [1]F
 func index()->u8{Trace=Trace*10+1;return 0}
-func observe()->(u32,u32){var b:B;b.Value=2.0 as F;b[index()]++;b[index()]--;return b.Value as u32,Trace}
+func observe()->(u32,u32){var b:B;b[0]=2.0 as F;b[index()]++;b[index()]--;return b[0] as u32,Trace}
 func main(){}
 "###,
         r###"var v,t=observe();writeWord(v);writeWord(t)"###,
-        &[2, 0, 0, 0, 243, 224, 1, 0],
+        &[2, 0, 0, 0, 11, 0, 0, 0],
     );
 }
 
@@ -493,32 +283,13 @@ func main(){}
     run_observation(
         r###"package main
 type N struct{Value:u32}
-operator(n:N)+(v:u32)->N{return N{Value:n.Value+v}}
-type B struct{Value:N}
-operator(b:*B) [](_:u32)->*N{return &b.Value}
-operator(b:*B) []=(_:u32,v:N){b.Value=v}
-func observe()->u32{var b:B;b.Value.Value=2;b[0]+=1;return b.Value.Value}
+operator(n:*N)+(v:u32)->N{return N{Value:n.Value+v}}
+type B [1]N
+func observe()->u32{var b:B;b[0].Value=2;b[0]+=1;return b[0].Value}
 func main(){}
 "###,
         r###"writeWord(observe())"###,
         &[3, 0, 0, 0],
-    );
-}
-
-#[test]
-fn compound_index_array_value_base_is_captured_once() {
-    run_observation(
-        r###"package main
-var Bases:u32
-var Written:u32
-type B [1]u32
-func base()->B{Bases+=1;return B{2}}
-operator(b:B) []=(_:u32,v:u32){Written=v}
-func observe()->(u32,u32){base()[0]+=1;return Bases,Written}
-func main(){}
-"###,
-        r###"var b,w=observe();writeWord(b);writeWord(w)"###,
-        &[1, 0, 0, 0, 3, 0, 0, 0],
     );
 }
 

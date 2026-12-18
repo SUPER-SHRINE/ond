@@ -45,6 +45,11 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
             output.push('x');
             encode(output, *pointee, types, universe);
         }
+        TypeKind::Map { key, value } => {
+            output.push('y');
+            encode(output, *key, types, universe);
+            encode(output, *value, types, universe);
+        }
         TypeKind::Slice(element) => {
             output.push('t');
             encode(output, *element, types, universe);

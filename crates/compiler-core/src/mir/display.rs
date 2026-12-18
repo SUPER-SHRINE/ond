@@ -87,11 +87,17 @@ fn format_instruction(kind: &InstructionKind) -> String {
     match kind {
         InstructionKind::PackClosure { .. }
         | InstructionKind::CaptureEnvironment { .. }
+        | InstructionKind::MapMake { .. }
+        | InstructionKind::MapLen { .. }
+        | InstructionKind::MapNext { .. }
+        | InstructionKind::MapLookup { .. }
+        | InstructionKind::MapWrite { .. }
         | InstructionKind::SliceMake { .. }
         | InstructionKind::SliceAppend { .. }
         | InstructionKind::SliceRange { .. }
         | InstructionKind::SliceMeasure { .. }
         | InstructionKind::StringIndex { .. }
+        | InstructionKind::Here { .. }
         | InstructionKind::StringConcat { .. }
         | InstructionKind::StringEqual { .. }
         | InstructionKind::StringConvert { .. }

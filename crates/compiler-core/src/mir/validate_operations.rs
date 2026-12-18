@@ -55,6 +55,10 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                 Some(TypeKind::Slice(element)) => Some(*element),
                 _ => None,
             };
+            let map_types = |id| match types.underlying_kind(id) {
+                Some(TypeKind::Map { key, value }) => Some((*key, *value)),
+                _ => None,
+            };
             let is_string = |id| matches!(types.underlying_kind(id), Some(TypeKind::String));
             let u32_value = |value| ty(value) == Some(TypeId::U32);
             let valid = match &i.kind {
@@ -83,7 +87,7 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     Constant::StringBytes { bytes, ty } => is_string(*ty) && u32::try_from(bytes.len()).is_ok(),
                     Constant::Nil(ty) => matches!(
                         types.underlying_kind(*ty),
-                        Some(TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_))
+                        Some(TypeKind::Pointer(_) | TypeKind::Function(_) | TypeKind::Interface(_) | TypeKind::Map { .. })
                     ),
                     Constant::Function { ty, signature, .. } => {
                         matches!(types.underlying_kind(*ty), Some(TypeKind::Function(actual)) if actual == signature)
@@ -124,7 +128,9 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                                 types.underlying_kind(ty),
                                 Some(TypeKind::Bool | TypeKind::Pointer(_) | TypeKind::Interface(_))
                             )
-                            || (matches!(types.underlying_kind(ty), Some(TypeKind::Function(_)))
+                            || (matches!(types.underlying_kind(ty), Some(TypeKind::Array { .. } | TypeKind::Struct(_)))
+                                && types.supports_value_equality(ty))
+                            || (matches!(types.underlying_kind(ty), Some(TypeKind::Function(_) | TypeKind::Map { .. }))
                                 && (nil_values.contains(lhs) || nil_values.contains(rhs)))
                     }
                     BinaryOp::LessSigned
@@ -159,6 +165,31 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                         && (cast_behavior(types, from, *to) != CastBehavior::Checked
                             || *behavior == CastBehavior::Checked)
                 }),
+                InstructionKind::MapMake { hint } => {
+                    result.and_then(map_types).is_some() && hint.is_none_or(u32_value)
+                }
+                InstructionKind::MapLen { map } => {
+                    ty(*map).and_then(map_types).is_some() && result == Some(TypeId::U32)
+                }
+                InstructionKind::MapNext { map, bucket, previous } => {
+                    ty(*map).and_then(map_types).is_some_and(|(key, value)| {
+                        u32_value(*bucket) && ty(*previous) == ty(*map)
+                            && i.results.iter().map(|id| ty(*id)).eq([
+                                Some(TypeId::U32), ty(*map), Some(key), Some(value), Some(TypeId::BOOL),
+                            ])
+                    })
+                }
+                InstructionKind::MapLookup { map, key } => {
+                    ty(*map).and_then(map_types).is_some_and(|(k, v)| {
+                        ty(*key) == Some(k) && result == Some(v)
+                            && i.results.get(1).is_none_or(|ok| ty(*ok) == Some(TypeId::BOOL))
+                    })
+                }
+                InstructionKind::MapWrite { map, key, value } => {
+                    ty(*map).and_then(map_types).is_some_and(|(k, v)| {
+                        ty(*key) == Some(k) && value.is_none_or(|value| ty(value) == Some(v))
+                    })
+                }
                 InstructionKind::SliceMake { length, capacity } => {
                     result.and_then(element).is_some() && u32_value(*length) && u32_value(*capacity)
                 }
@@ -182,6 +213,9 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                 InstructionKind::StringIndex { base, index } => {
                     ty(*base).is_some_and(is_string) && u32_value(*index)
                         && result == Some(TypeId::U8)
+                }
+                InstructionKind::Here { path, line } => {
+                    ty(*path) == Some(TypeId::STRING) && result == Some(TypeId::STRING) && *line != 0
                 }
                 InstructionKind::StringConcat { lhs, rhs } => {
                     ty(*lhs) == ty(*rhs) && ty(*lhs) == result && result.is_some_and(is_string)

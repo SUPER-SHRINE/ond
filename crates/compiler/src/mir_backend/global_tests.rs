@@ -6,21 +6,21 @@ use super::{
 use std::fs;
 
 #[test]
-fn source_paths_distinguish_own_packages_from_nested_external_roots() {
+fn here_reports_own_and_external_package_paths_without_changing_debug_paths() {
     let fixture = Fixture::new(
-        "package main\nimport own \"test/shared\"\nimport external \"shared\"\nfunc main(){own.File();external.File()}",
+        "package main\nimport own \"test/shared\"\nimport external \"shared\"\nfunc main(){if own.File()==\"test/shared/shared.ond [2]\" && external.File()==\"shared/lib.ond [2]\"{unsafe{*(4294934608 as raw *u32)=1}}}",
     );
     fs::create_dir(fixture.0.join("shared")).unwrap();
     fs::write(
         fixture.0.join("shared/shared.ond"),
-        "package shared\nfunc File()->string{return thisFile()}",
+        "package shared\nfunc File()->string{return here()}",
     )
     .unwrap();
     let external = ond_compiler_core::ExternalSources::from([(
         "shared/lib.ond".to_string(),
         ond_compiler_core::ExternalSource {
-            path: fixture.0.join("vendor/shared/lib.ond"),
-            text: "package shared\nfunc File()->string{return thisFile()}".to_string(),
+            path: fixture.0.join("vendor/shared/physical.ond"),
+            text: "package shared\nfunc File()->string{return here()}".to_string(),
         },
     )]);
     let loaded = ond_compiler_core::load_project_with_inputs(
@@ -32,10 +32,12 @@ fn source_paths_distinguish_own_packages_from_nested_external_roots() {
     )
     .unwrap();
     let compilation = crate::pipeline::compile_loaded_project(loaded).unwrap();
+    let image = crate::test_support::build_compilation(&compilation).unwrap();
+    assert_eq!(execute(&image), 1);
     for (package, path, debug_path) in [
         (
             "test/shared",
-            b"shared/shared.ond".as_slice(),
+            b"test/shared/shared.ond".as_slice(),
             "shared/shared.ond",
         ),
         ("shared", b"shared/lib.ond".as_slice(), "shared/lib.ond"),
@@ -117,49 +119,27 @@ fn aggregate_constants_keep_stable_rodata_addresses() {
 }
 
 #[test]
-fn source_location_builtins_use_shared_logical_paths_and_one_based_lines() {
-    run("func line()->u32{\nreturn thisLine()\n}", "line()", 3);
+fn here_uses_one_based_lexical_lines_and_a_shared_path_literal() {
     run(
-        "func file()->string{return thisFile()}\nfunc calc()->u32{return file()[0] as u32}",
+        "func locate()->string{\nreturn here()\n}\nfunc calc()->u32{if locate()==\"test/main.ond [3]\" {return 1};return 0}",
         "calc()",
-        u32::from(b'm'),
+        1,
     );
 
     let fixture = Fixture::new(
-        "package main\nfunc first()->string{return thisFile()}\nfunc second()->string{return thisFile()}\nfunc main(){_ = first; _ = second }",
+        "package main\nfunc first()->string{return here()}\nfunc second()->string{return here()}\nfunc main(){_ = first; _ = second }",
     );
     let objects = codegen_objects(&fixture.core()).unwrap();
     let object = objects.iter().find(|object| object.name == ".").unwrap();
     let paths = object
         .symbols
         .iter()
-        .filter(|symbol| symbol.name.starts_with("\u{1}ond.string.") && symbol.size == 8)
-        .collect::<Vec<_>>();
-    assert_eq!(paths.len(), 1);
-
-    let fixture = Fixture::new("package main\nimport \"test/shared\"\nfunc main(){shared.File()}");
-    fs::create_dir(fixture.0.join("shared")).unwrap();
-    fs::write(
-        fixture.0.join("shared/shared.ond"),
-        "package shared\nfunc File()->string{return thisFile()}",
-    )
-    .unwrap();
-    let objects = codegen_objects(&fixture.core()).unwrap();
-    let object = objects
-        .iter()
-        .find(|object| object.name == "test/shared")
-        .unwrap();
-    let rodata = object
-        .sections
-        .iter()
-        .find(|section| section.kind == SectionKind::Rodata)
-        .unwrap();
-    assert!(
-        rodata
-            .data
-            .windows(b"shared/shared.ond".len())
-            .any(|bytes| bytes == b"shared/shared.ond")
-    );
+        .filter(|symbol| {
+            symbol.name.starts_with("\u{1}ond.string.")
+                && symbol.size == b"test/main.ond".len() as u32
+        })
+        .count();
+    assert_eq!(paths, 1);
 }
 
 #[test]

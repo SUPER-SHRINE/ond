@@ -35,8 +35,8 @@ const Width: u32 = 320
 - 空slice literal `[]T{}`はzero slice値を定数として生成する。要素を持つslice literalと`make`、`append`は定数値を生成しない
   - 型付き aggregate 内の `nil` は field・要素型を型文脈として使用できる
 - 定数の field・index 参照も compile-time に評価できる
-  - 定数値をoperandとする演算・変換・field/index参照、型layout query、および定数配列または定数文字列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
-  - 通常call、allocation、外部memory read、非`nil`のpointer、functionおよびinterface値を含むconst initializerはcompile errorとなる
+  - 定数値をoperandとする演算・変換・field/index参照と、定数配列または定数文字列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
+  - 通常call、allocation、外部memory read、非`nil`のpointer、function、interfaceおよびmap値を含むconst initializerはcompile errorとなる
 - 定数の文字列operand 2個による組み込み`+`は、[連結規則](./types.md#文字列型)で得た`string`値を定数として生成する。package-level `var`の初期化にも使用できる
 - `:=` は関数内でのみ使える `var` 宣言の短縮形とする
 - `:=` の左辺には未宣言の名前が少なくとも 1 個必要である
@@ -84,6 +84,19 @@ var namedCallback: func(value: i32) -> i32 = update
   - 上記の `callback` と `namedCallback` は同じ型である
 - 戻り値がない型は arrow を省略し、複数戻り値は `-> (R1, R2)` と書く
 - assignment と引数渡しでは signature が完全に一致しなければならない
+
+### 名前付き戻り値
+<!-- ond-spec-id: functions/named-results -->
+
+括弧付きの戻り値リストでは、各位置を型だけ、または `name: Type` で指定する。\
+例えば、名前付きと無名を混在させる場合は `-> (value: u32, bool)`、名前付きが1個の場合は `-> (value: u32)` と書く。
+
+本体を持つsignatureで指定した戻り値名は、対応する戻り値型の書込み可能な局所変数を導入する。\
+その変数は呼出しごとに、関数本体の実行に先立って宣言型のzero valueで初期化される。\
+名前の成立条件と使用の判定は[scopeとshadowing](./names-and-scopes.md#scopeとshadowing)と[宣言の使用](./names-and-scopes.md#宣言の使用)、返却時の読取りは[return](./statements.md#return)に従う。
+
+関数型とinterfaceのmethod要件に書く戻り値名は説明用とし、本体のbindingを導入しない。\
+戻り値の個数と各位置の型を[関数型の同一性](./types.md#型同一性)と[targetの戻り値ABI](../../targets/kagura-v1/abi.md#5-return-values)に用いる。
 
 ### 可変長parameter
 <!-- ond-spec-id: functions/variadic-parameters -->

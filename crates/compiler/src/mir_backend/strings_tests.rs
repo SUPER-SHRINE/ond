@@ -10,8 +10,8 @@ const Range = Mixed[1:3]
 const Count = len(Mixed)
 const Equal = Range == "\000\xe9"
 var Global = Mixed
-func memory(input:string) -> (string, u32, u32) {
-    return input[1:3], len(input), sizeof(string)
+func memory(input:string) -> (string, u32) {
+    return input[1:3], len(input)
 }
 func calc() -> u32 {
     var empty:string
@@ -23,9 +23,9 @@ func calc() -> u32 {
     var saved = bytes[1:4] as string
     bytes[index] = 1
     var converted = bytes as string
-    var part, total, size = memory(direct)
+    var part, total = memory(direct)
     if empty != "" || len(empty) != 0 || len(empty as []u8) != 0 { return 1 }
-    if !Equal || Last != 179 || Count != 5 || total != 6 || size != 12 { return 2 }
+    if !Equal || Last != 179 || Count != 5 || total != 6 { return 2 }
     if part != Range || part[0] != 0 || part[1] != 233 { return 3 }
     if saved != "\000\xe9\x9f" || converted == direct || len(converted) != 6 { return 4 }
     if direct[index] != 233 || bytes[index] != 1 || converted[index] != 1 { return 5 }

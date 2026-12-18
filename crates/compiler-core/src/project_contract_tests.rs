@@ -74,6 +74,65 @@ fn application_imports_its_qualified_subpackage_only() {
 }
 
 #[test]
+fn here_uses_current_project_name_and_source_lines_in_semantic_cache() {
+    use crate::mir::{Constant, InstructionKind};
+
+    let fixture = Fixture::new("game");
+    let source = "package main\nfunc main(){_=here()}";
+    fixture.write("main.ond", source);
+    let mut cache = SemanticCache::default();
+    let assert_location = |cache: &SemanticCache, expected_path: &[u8], expected_line| {
+        let mut observed = false;
+        cache.for_each_validated_mir(|owner, mir, _| {
+            assert_eq!(owner, ".");
+            let instructions = mir.packages.iter().flat_map(|package| {
+                package.functions.iter().flat_map(|function| {
+                    function.blocks.iter().flat_map(|block| &block.instructions)
+                })
+            });
+            let mut matching_path = None;
+            for i in instructions {
+                match &i.kind {
+                    InstructionKind::Constant(Constant::StringBytes { bytes, .. })
+                        if bytes == expected_path =>
+                    {
+                        matching_path = i.results.first().copied();
+                    }
+                    InstructionKind::Here { path, line } => {
+                        assert_eq!(Some(*path), matching_path);
+                        assert_eq!(*line, expected_line);
+                        observed = true;
+                    }
+                    _ => {}
+                }
+            }
+        });
+        assert!(observed);
+    };
+    cache
+        .validate(&load_project(fixture.root()).unwrap())
+        .unwrap();
+    assert_location(&cache, b"game/main.ond", 2);
+
+    fixture.write("ond.toml", "[project]\nname = \"renamed\"\n");
+    let loaded = load_project(fixture.root()).unwrap();
+    let ast = crate::ond::parse_project(&loaded).unwrap();
+    assert!(!cache.matches_project(&loaded, &ast));
+    cache.validate(&loaded).unwrap();
+    assert!(cache.matches_project(&loaded, &ast));
+    assert_location(&cache, b"renamed/main.ond", 2);
+
+    fixture.write(
+        "main.ond",
+        &source.replace('\n', "\r\n// Location shifts.\r\n"),
+    );
+    cache
+        .validate(&load_project(fixture.root()).unwrap())
+        .unwrap();
+    assert_location(&cache, b"renamed/main.ond", 3);
+}
+
+#[test]
 fn every_manifest_needs_a_valid_ond_project_name() {
     let fixture = Fixture::new("game");
     for (manifest, message) in [

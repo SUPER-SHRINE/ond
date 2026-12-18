@@ -1,12 +1,33 @@
 //! Outer component framing is required even when nested type nodes are framed.
 use super::{identity, operators};
 use crate::{
-    semantic::{TypeId, TypeTable},
+    semantic::{FunctionType, TypeId, TypeKind, TypeTable},
     source::Span,
 };
 
 fn named(types: &mut TypeTable, name: &str) -> TypeId {
     types.reserve_defined(name.into(), Span::synthetic())
+}
+
+#[test]
+fn operator_argument_identity_distinguishes_maps_from_float_leaves() {
+    let mut types = TypeTable::new();
+    let map = types.intern(
+        TypeKind::Map {
+            key: TypeId::F64,
+            value: TypeId::F64,
+        },
+        Span::synthetic(),
+    );
+    let signature = |parameters| FunctionType {
+        parameters,
+        returns: vec![],
+        variadic: false,
+    };
+    let first = types.function(signature(vec![map, TypeId::F64]), Span::synthetic());
+    let second = types.function(signature(vec![TypeId::F64, map]), Span::synthetic());
+    assert_eq!(identity::arguments(&[first], &types, &[]), "1:f2:ymmm0:");
+    assert_eq!(identity::arguments(&[second], &types, &[]), "1:f2:mymm0:");
 }
 
 #[test]

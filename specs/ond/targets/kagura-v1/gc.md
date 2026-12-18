@@ -20,6 +20,19 @@ registerに保持するrootも、そのcall前に対応するstack slotへ格納
 中断中のcallerのframeは、保存したreturn addressとframe sizeで順に辿る。\
 間接returnのcopyのsafepoint制約は[ABIの戻り値](./abi.md#5-return-values)に従う。
 
+## 関数の一時領域
+<!-- ond-spec-id: targets/kagura-v1/gc-function-temporary-storage -->
+
+`make`、要素を持つslice literal、容量を超える`append`が確保するslice backing storageのうち、要素がmanaged referenceを含まないものと、連結で生成する文字列のbacking storageを一時領域の候補とする。\
+実装は確保箇所が同じ関数呼出し中に高々一度実行され、storageとその参照がその呼出しの存続中だけ使われると証明できる候補を一時領域にできる。\
+候補の選択は実装の裁量とし、[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)の保証を保つ。
+
+一時領域は通常のmanaged allocationと同じheap容量を使う。\
+選んだ領域は所有する呼出しが存続する間、同じアドレスで保持する。\
+一時領域の内容にはmanaged referenceが含まれないため、collectionでは領域の内容を走査せずに保持する。\
+所有する呼出しが正常に戻るときは、登録した`defer`の実行とnamed resultの最終値の読出しを終えてから、callerに制御を渡すまでにその呼出しの一時領域を再利用可能にする。\
+他の呼出しが所有する一時領域には、その所有する呼出しの生存条件を適用する。
+
 ## ディレクトリとpackage table
 <!-- ond-spec-id: targets/kagura-v1/gc-tables -->
 
@@ -51,10 +64,10 @@ global rootではglobal storage address、frame rootではslot address、heap st
 
 | Tag | 後続word | 起点address `A`での走査 |
 | --- | --- | --- |
-| `1` | 0個 | `A`からmanaged reference、slice、文字列またはinterface値の先頭wordをbase addressとして読む |
+| `1` | 0個 | `A`からmanaged reference、slice、文字列、mapまたはinterface値の先頭wordをbase addressとして読む |
 | `2` | 要素数`N`、stride`D`、要素の型記述子address | `0 <= i < N`の各`A + i × D`を要素の型記述子で走査する |
 | `3` | field数`F`、`F`組のfield offsetと型記述子address | 各fieldについて`A + offset`をその型記述子で走査する |
-| `4` | element stride`D`、要素の型記述子address | heapのslice backing payload `A`からcapacity `N`を読み、`0 <= i < N`の各`A + 4 + i × D`を要素の型記述子で走査する |
+| `4` | element stride`D`、要素の型記述子address | heap payload `A`の先頭wordから要素数 `N`を読み、`0 <= i < N`の各`A + 4 + i × D`を要素の型記述子で走査する |
 
 strideとfield offsetは[Data Layout](./machine.md#5-data-layout)のbyte単位の値とする。\
 fieldの列には、直接または配列・structを介してmanaged referenceを含むfieldを宣言順に置く。\
@@ -75,7 +88,8 @@ package tableと型記述子のsymbol参照は、addend 0のAbs32 relocationで�
 記述子が読むbyte範囲は、tag 1では4 byte、配列では最後の要素が読む範囲の末尾、structでは最後の対象fieldが読む範囲の末尾で定まる。\
 配列の要素数とstructの対象field数は正とする。\
 配列strideとstruct field offsetは4の倍数とし、隣接する走査範囲は互いに分離する。\
-tag 4はheapのslice backing storageにだけ用いる。起点`A`の先頭wordがcapacity、その後にcapacity個の要素cellを置く。strideは`sizeof(T)`であり、各cellは[Data Layout](./machine.md#5-data-layout)のslice backing layoutに従う。strideと子記述子はtag 4の後続wordに格納する。\
+tag 4はheap payloadに用いる。slice backing storageでは`N`をcapacity、strideを要素型`T`のbyte単位のサイズとし、各cellは[Data Layout](./machine.md#5-data-layout)のslice backing layoutに従う。\
+受け渡したmap handleから到達可能なentryのkeyとvalueには、生存中の他の値と同じ走査を適用する。\
 走査の範囲端はu32の表現範囲に収める。
 
 global rootのsymbolは`Data`または`Bss`にある4-byte alignedなObjectであり、記述子が読む範囲を含む。\

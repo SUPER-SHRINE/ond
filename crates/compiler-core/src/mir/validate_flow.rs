@@ -29,6 +29,20 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         InstructionKind::Binary { lhs, rhs, .. }
         | InstructionKind::StringConcat { lhs, rhs }
         | InstructionKind::StringEqual { lhs, rhs } => values.extend([*lhs, *rhs]),
+        InstructionKind::MapMake { hint } => values.extend(*hint),
+        InstructionKind::MapLen { map } => values.push(*map),
+        InstructionKind::MapNext {
+            map,
+            bucket,
+            previous,
+        } => {
+            values.extend([*map, *bucket, *previous]);
+        }
+        InstructionKind::MapLookup { map, key } => values.extend([*map, *key]),
+        InstructionKind::MapWrite { map, key, value } => {
+            values.extend([*map, *key]);
+            values.extend(*value);
+        }
         InstructionKind::SliceMake { length, capacity } => values.extend([*length, *capacity]),
         InstructionKind::SliceAppend {
             slice,
@@ -41,6 +55,7 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         InstructionKind::SliceRange { slice, lo, hi } => values.extend([*slice, *lo, *hi]),
         InstructionKind::SliceMeasure { slice, .. } => values.push(*slice),
         InstructionKind::StringIndex { base, index } => values.extend([*base, *index]),
+        InstructionKind::Here { path, .. } => values.push(*path),
         InstructionKind::StringConvert { value }
         | InstructionKind::InterfacePack { value, .. }
         | InstructionKind::InterfaceNarrow { value }

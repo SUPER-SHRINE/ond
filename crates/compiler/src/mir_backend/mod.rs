@@ -1,4 +1,7 @@
 //! O0 MIR-only Kagura backend, with demand-driven MIR runtime helpers. No AST fallback.
+mod aggregate_values;
+#[cfg(test)]
+mod aggregate_values_tests;
 mod bounds;
 #[cfg(test)]
 mod bounds_tests;
@@ -33,6 +36,9 @@ pub mod layout;
 mod local_aggregate;
 #[cfg(test)]
 mod local_aggregate_tests;
+mod maps;
+#[cfg(test)]
+mod maps_tests;
 mod memory;
 #[cfg(test)]
 mod memory_tests;
@@ -92,11 +98,34 @@ pub enum LocalPlacement {
     GcHeap,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackingPlacement {
+    Temporary,
+    GcHeap,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalStoragePlacement {
+    pub binding: LocalPlacement,
+    pub backing: Option<BackingPlacement>,
+}
+
 /// Compute the backend's actual placement for source locals in validated owner snapshots.
 /// This plans frames but does not lower functions or emit code.
 pub fn local_placements(
     cache: &ond_compiler_core::SemanticCache,
 ) -> BTreeMap<(std::path::PathBuf, usize), LocalPlacement> {
+    local_storage_placements(cache)
+        .into_iter()
+        .map(|(location, placement)| (location, placement.binding))
+        .collect()
+}
+
+/// Report binding placement and, for descriptors, the placement of their backing storage.
+pub fn local_storage_placements(
+    cache: &ond_compiler_core::SemanticCache,
+) -> BTreeMap<(std::path::PathBuf, usize), LocalStoragePlacement> {
     let mut summaries: BTreeMap<String, ond_protocol::EscapeSummary> = BTreeMap::new();
     let mut placements = BTreeMap::new();
     cache.for_each_validated_mir(|owner, project, sources| {
@@ -156,13 +185,18 @@ pub fn local_placements(
                     {
                         continue;
                     }
-                    let placement = if frame.promoted.contains(&local.id) {
+                    let binding = if frame.promoted.contains(&local.id) {
                         LocalPlacement::GcHeap
                     } else {
                         LocalPlacement::Stack
                     };
+                    let backing = gc::backing::is_view(&project.types, local.ty)
+                        .then(|| frame.backing.placement(local.id));
                     let source = sources.file(local.span.file);
-                    placements.insert((source.path().to_path_buf(), local.span.start), placement);
+                    placements.insert(
+                        (source.path().to_path_buf(), local.span.start),
+                        LocalStoragePlacement { binding, backing },
+                    );
                 }
             }
         }

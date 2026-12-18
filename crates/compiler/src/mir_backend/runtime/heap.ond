@@ -1,5 +1,7 @@
 // Compiler-owned exact non-moving collector. A block starts with size and flags,
-// followed by its descriptor address, then its payload. Free blocks only use size.
+// followed by its descriptor address, then its payload. For temporary blocks the
+// second word instead holds the next block address with its low bit set.
+// Free blocks only use size.
 func __gc_try(need:u32, descriptor:u32, state:u32) -> u32 {
     unsafe {
         var storage = state as raw *u32
@@ -36,9 +38,9 @@ func __gc_mark(base:u32, state:u32) -> bool {
     unsafe {
         var storage = state as raw *u32
         if base < storage[1] || base >= storage[0] || base - storage[1] < 8 { return false }
-        var flags = (base - 8) as raw *u32
-        if (*flags & 3) != 1 { return false }
-        *flags = *flags | 2
+        var block = (base - 8) as raw *u32
+        if (block[0] & 3) != 1 || (block[1] & 1) != 0 { return false }
+        block[0] = block[0] | 2
         return true
     }
 }
@@ -164,7 +166,7 @@ func __gc_collect(directory:u32, state:u32, sp:u32, pc:u32) {
             var block = at as raw *u32
             var header = block[0]
             var size = header & 4294967292
-            if (header & 3) == 3 {
+            if (header & 3) == 3 || ((header & 1) != 0 && (block[1] & 1) != 0) {
                 if freeStart != 0 {
                     *(freeStart as raw *u32) = at - freeStart
                     freeStart = 0
@@ -190,6 +192,13 @@ func __ond_gc_alloc(size:u32, descriptor:u32, sp:u32, pc:u32, directory:u32, sta
         if result == 0 { trap "managed allocation failed" }
     }
     unsafe {
+        if (descriptor & 1) != 0 {
+            // A tagged descriptor argument supplies the address of the owning frame's head.
+            var head = (descriptor - 1) as raw *u32
+            var block = (result - 8) as raw *u32
+            block[1] = *head | 1
+            *head = result - 8
+        }
         var at = result
         var end = result + need - 8
         for at < end {
@@ -217,5 +226,34 @@ func __ond_slice_copy(destination:u32, source:u32, count:u32) {
                 i = i + 1
             }
         }
+    }
+}
+
+// Write a source location's suffix into 13 bytes allocated by the caller.
+func __ond_here_suffix(destination:u32, line:u32) -> u32 {
+    unsafe {
+        var dst = destination as raw *u8
+        dst[0] = 32
+        dst[1] = 91
+        // Emit decimal digits from least to most significant, then reverse.
+        var end:u32 = 2
+        for {
+            var quotient,remainder = __ond_udivrem(line,10)
+            dst[end] = (48 + remainder) as u8
+            end = end + 1
+            line = quotient
+            if line == 0 { break }
+        }
+        var lo:u32 = 2
+        var hi = end - 1
+        for lo < hi {
+            var digit = dst[lo]
+            dst[lo] = dst[hi]
+            dst[hi] = digit
+            lo = lo + 1
+            hi = hi - 1
+        }
+        dst[end] = 93
+        return end + 1
     }
 }

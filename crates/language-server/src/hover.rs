@@ -2,7 +2,10 @@ use compiler::ir::ast;
 use compiler::source::{SourceDb, SourceFile, Span};
 use serde_json::{Value, json};
 
-use crate::completion::{completion_type_name, project_value_type_for_name};
+use crate::completion::{
+    completion_imported_package, completion_type_declaration, completion_type_name,
+    project_value_type_for_name,
+};
 use crate::hover_reference::resolve_field_reference;
 use crate::hover_reference::{
     ResolvedTarget, resolve_local_binding_declaration, resolve_local_value_reference,
@@ -41,7 +44,7 @@ pub fn hover_for_project_with_placements(
     sources: &SourceDb,
     position: &Position,
     placements: Option<
-        &std::collections::BTreeMap<(std::path::PathBuf, usize), ond_cli::LocalPlacement>,
+        &std::collections::BTreeMap<(std::path::PathBuf, usize), ond_cli::LocalStoragePlacement>,
     >,
 ) -> Option<Value> {
     let source = sources.file(file.file_id);
@@ -68,6 +71,11 @@ pub fn hover_for_project_with_placements(
                 placements
                     .get(&(source.path().to_path_buf(), target.name_start))
                     .copied(),
+                file.decls.iter().any(|decl| {
+                    matches!(decl, ast::TopLevelDecl::Func(decl) if decl.receiver.as_ref()
+                        .is_some_and(|r| r.name.span.start == target.name_start
+                            && is_backing_view(project, package, file, &r.ty)))
+                }),
             );
         }
         return Some(hover);
@@ -84,7 +92,11 @@ pub fn hover_for_project_with_placements(
                     resolve_local_binding_declaration(file, offset).and_then(|declaration| {
                         placements.get(&(source.path().to_path_buf(), declaration.start))
                     });
-                append_placement(&mut hover, placement.copied());
+                append_placement(
+                    &mut hover,
+                    placement.copied(),
+                    is_backing_view(project, package, file, &ty),
+                );
             }
             return Some(hover);
         }
@@ -237,8 +249,46 @@ fn render_value_hover(name: &str, ty: &ast::Type, range: Span, source: &SourceFi
     })
 }
 
-fn append_placement(hover: &mut Value, placement: Option<ond_cli::LocalPlacement>) {
-    let label = match placement {
+fn is_backing_view<'a>(
+    project: &'a ast::Project,
+    mut package: &'a ast::Package,
+    mut file: &'a ast::File,
+    mut ty: &'a ast::Type,
+) -> bool {
+    let mut visited = std::collections::BTreeSet::new();
+    loop {
+        let ast::Type::Named(path) = ty else {
+            return matches!(ty, ast::Type::Slice(..));
+        };
+        let name = match path.segments.as_slice() {
+            [name] => name,
+            [alias, name] => {
+                let Some(imported) = completion_imported_package(project, file, &alias.name) else {
+                    return false;
+                };
+                package = imported;
+                name
+            }
+            _ => return false,
+        };
+        if !visited.insert((&package.logical_path, &name.name)) {
+            return false;
+        }
+        let Some((underlying, declaring_file)) = completion_type_declaration(package, &name.name)
+        else {
+            return path.segments.len() == 1 && name.name == "string";
+        };
+        ty = underlying;
+        file = declaring_file;
+    }
+}
+
+fn append_placement(
+    hover: &mut Value,
+    placement: Option<ond_cli::LocalStoragePlacement>,
+    is_view: bool,
+) {
+    let label = match placement.map(|p| p.binding) {
         Some(ond_cli::LocalPlacement::Stack) => "stack",
         Some(ond_cli::LocalPlacement::GcHeap) => "GC heap",
         None => "ー",
@@ -249,7 +299,19 @@ fn append_placement(hover: &mut Value, placement: Option<ond_cli::LocalPlacement
             .and_then(Value::as_str)
             .map(str::to_owned);
         if let Some(value) = value {
-            contents["value"] = format!("{value}\n\nエスケープ解析: {label}").into();
+            let mut value = format!("{value}\n\nエスケープ解析: {label}");
+            if let Some(backing) = placement
+                .and_then(|p| p.backing)
+                .or(is_view.then_some(ond_cli::BackingPlacement::Unknown))
+            {
+                let label = match backing {
+                    ond_cli::BackingPlacement::Temporary => "一時領域（関数終了時に解放）",
+                    ond_cli::BackingPlacement::GcHeap => "GC heap",
+                    ond_cli::BackingPlacement::Unknown => "ー",
+                };
+                value.push_str(&format!("\n\n参照先の領域: {label}"));
+            }
+            contents["value"] = value.into();
         }
     }
 }
@@ -640,7 +702,7 @@ fn format_type(ty: &ast::Type, source: &SourceFile) -> String {
         ast::Type::Named(path) => source.slice(path.span).to_string(),
         ast::Type::Pointer(inner, _) => format!("*{}", format_type(inner, source)),
         ast::Type::RawPointer(inner, _) => format!("raw *{}", format_type(inner, source)),
-        ast::Type::Array { span, .. } | ast::Type::Slice(_, span) => {
+        ast::Type::Array { span, .. } | ast::Type::Map { span, .. } | ast::Type::Slice(_, span) => {
             source.slice(*span).trim().to_string()
         }
         ast::Type::Struct { fields, .. } => {
@@ -1108,7 +1170,7 @@ mod tests {
 
     #[test]
     fn displays_operator_parameter_types_at_declarations_and_uses() {
-        let text = "package main\ntype List struct {}\noperator (list: *List) [](index: u32) -> *u32 { _ = index; trap \"unused\" }\n";
+        let text = "package main\ntype List struct {}\noperator (list: *List) +(index: u32) -> *u32 { _ = index; trap \"unused\" }\n";
 
         for occurrence in [0, 1] {
             let index = hover_at(text, "index", occurrence).expect("operator parameter hover");
@@ -1703,27 +1765,19 @@ mod tests {
     }
 
     #[test]
-    fn source_location_builtins_have_hover_and_respect_source_context() {
-        let text = "package main\nfunc main(){var file=thisFile();var line=thisLine()}\n";
-        let file = hover_at(text, "thisFile", 0).expect("thisFile hover");
-        let line = hover_at(text, "thisLine", 0).expect("thisLine hover");
+    fn here_has_hover_and_respects_source_context() {
+        let text = "package main\nfunc main(){var location=here()}\n";
+        let hover = hover_at(text, "here", 0).expect("here hover");
         assert!(
-            file["contents"]["value"]
+            hover["contents"]["value"]
                 .as_str()
                 .unwrap()
-                .contains("thisFile() -> string")
+                .contains("here() -> string")
         );
-        assert!(
-            line["contents"]["value"]
-                .as_str()
-                .unwrap()
-                .contains("thisLine() -> u32")
-        );
-
         assert!(
             hover_at(
-                "package main\nfunc main(){var text=\"thisLine()\"}\n",
-                "thisLine",
+                "package main\nfunc main(){var text=\"here()\"}\n",
+                "here",
                 0
             )
             .is_none()

@@ -8,7 +8,7 @@
 
 | Family | 登録case数 | 入力・期待値表 |
 | --- | ---: | --- |
-| boundaries-builtins | 67 | [boundaries-builtins](./boundaries-builtins.md) |
+| boundaries-builtins | 24（表23、Kagura実行1） | [boundaries-builtins](./boundaries-builtins.md) |
 | boundaries-conversions | 866 | [boundaries-conversions](./boundaries-conversions.md) |
 | boundaries-declarations | 60 | [boundaries-declarations](./boundaries-declarations.md) |
 | boundaries-operators | 322 | [boundaries-operators](./boundaries-operators.md) |
@@ -26,7 +26,6 @@
 | static-precedence | 2 | [static-precedence](./static-precedence.md) |
 | static-scope | 32 | [static-scope](./static-scope.md) |
 | static-seed | 5 | [static-seed](./static-seed.md) |
-| layout-operators | 4 | [layout-operators](./layout-operators.md) |
 | slices | 6 | [slices](./slices.md) |
 
 ## 入力と期待結果の読み方
@@ -87,12 +86,14 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 - [Structの埋め込みとInterface](./composition.md)
 - [文字列、ラムダ、defer](./string-lambda-defer.md)
 - [可変長呼出しとswitch](./variadic-and-switch.md)
+- [コレクション反復](./collection-iteration.md)
 - [cacheとlink](./build-observations.md)
 - [Roleの設定・選択・可視性・補完・cache](./roles.md)
 
 ## Kagura backendの実行入力
 <!-- ond-spec-id: conformance/kagura-case-inventory -->
 
+- [hereの論理位置](./boundaries-builtins.md#hereの論理位置)
 - [64 bit数値と固定小数点](./numeric-wide.md)
 - [整数336件](./kagura-integers.md)
 - [数値変換93件](./kagura-casts.md)と[実行時往復変換の全値](./kagura-casts.md#実行時往復変換)

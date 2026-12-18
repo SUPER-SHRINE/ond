@@ -40,7 +40,7 @@ variant名は大文字・小文字を含め以下の綴りと完全一致し、�
 | SymbolKind | `"Function"`, `"Object"`, `"Section"`, `"Runtime"` |
 | RelocationKind | `"Abs32"`, `"Call16"`, `"Jump16"`, `"CallSlot"`, `"JumpSlot"` |
 | Kind unit | `"Bool"`, `"U8"`, `"I8"`, `"U16"`, `"I16"`, `"U32"`, `"I32"`, `"U64"`, `"I64"`, `"F32"`, `"F64"`, `"Q16"`, `"Q32"` |
-| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Interface":InterfaceMethod[]}`, `{"Defined":TypeRef}` |
+| Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Map":{"key":TypeRef,"value":TypeRef}}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Interface":InterfaceMethod[]}`, `{"Defined":TypeRef}` |
 | Export | `{"Type":TypeRef}`, `{"Constant":Value}`, `{"Global":TypeRef}`, `{"Function":Signature}` |
 | ValueKind unit | `"Zero"`, `"Nil"` |
 | ValueKind payload | `{"Integer":u64}`, `{"Float32":u32}`, `{"Float64":u64}`, `{"Fixed16":u32}`, `{"Fixed32":u64}`, `{"Bool":bool}`, `{"Composite":[[u32,Value],...]}` |
@@ -67,7 +67,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | Interface | `package: string`, `types: Type[]`, `exports: map<string,Export>` | 論理package path、型配列、ASCII大文字で始まる公開名からExportへのmap |
 | Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、宣言されたconcrete method |
 | Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32`, `String` | primitive型 |
-| Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)` | 参照先型、raw address参照先型、配列長と要素型、slice要素型 |
+| Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)`, `Map {key: TypeRef, value: TypeRef}` | 参照先型、raw address参照先型、配列長と要素型、slice要素型、mapのkey型とvalue型 |
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]`, `variadic: bool` | receiverを除くparameter型列、戻り値型列、[可変長parameter](./language/v1/declarations.md#可変長parameter)の有無 |
 | Field | `name: string`, `ty: TypeRef`, `private_owner: string or null`, `embedded: bool` | field名と型、非公開fieldの所有package path、埋め込みfieldかどうか |
@@ -78,9 +78,10 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | ValueKind | `Zero`, `Integer(u64)`, `Float32(u32)`, `Float64(u64)`, `Fixed16(u32)`, `Fixed32(u64)`, `Bool(bool)`, `Nil`, `String(u8[])`, `Composite((u32, Value)[])` | zero、整数bits、浮動小数点bits、固定小数点bits、bool、型付きnil、文字列のbyte列、疎なindex/field値列 |
 
 TypeRefはこのinterfaceのtypes配列indexをu32で表す。\
+`Map`の`key`が参照する型は[Keyの型と照合](./language/v1/types.md#keyの型と照合)の型条件を満たす。\
 `Signature.variadic`が`true`なら`parameters`は1個以上とし、末尾のTypeRefは`Slice` kindを直接参照する。\
 公開宣言から到達する型を再帰的に保存し、公開戻り値などから到達する非公開のnamed typeもtypesへ含める。\
-pointerによる循環型参照も成立する。\
+[型の再帰規則](./language/v1/types.md#型)を満たす循環型参照も成立する。\
 `Interface`のmethod要件は1件以上で、method名順、同名なら`private_owner`順に並べ、keyは一意とする。\
 method名は空文字や`_`以外とし、type参照にはこの成果物の有効なTypeRefを使う。\
 成果物のmethod keyは`(name, private_owner)`とする。\
@@ -153,8 +154,8 @@ fieldの名前と意味を次の表で定義する。
 | PackageArtifact | `dependencies: map<string,string>` | 直接依存package pathからbuild_idへの対応 |
 | PackageArtifact | `imports: string[]`, `initializer: string or null` | source順のimport path、global初期化関数symbol |
 | PackageArtifact | `interface: Interface`, `object: Object`, `debug: DebugObject` | 公開interface、Object、link前debug情報 |
-| PackageArtifact | `escape_summary: EscapeSummary or null`（省略可） | managed reference引数のescape情報 |
-| EscapeSummary（version 1） | `version: u32`、`noescape: map<string,u32[]>` | 独立したsummary版と関数symbolから引数index列への対応 |
+| PackageArtifact | `escape_summary: EscapeSummary or null`（省略可） | managed storageの借用情報 |
+| EscapeSummary（version 1、2） | `version: u32`、`noescape: map<string,u32[]>` | 独立したsummary版と関数symbolから引数index列への対応 |
 | CompilationManifest | `contract: Contract`, `compiler_id: string` | 外層契約と生成元 |
 | CompilationManifest | `packages: ArtifactRef[]`, `program: ProgramMetadata` | 決定的なObject入力順のartifact列、実行計画 |
 | ArtifactRef | `package: string`, `build_id: string`, `path: string`, `content_hash: string` | package path、内容識別、artifact file path、file bytesのSHA-256 |
@@ -168,14 +169,22 @@ build_idとcache keyの生成は[cache契約](./build/cache.md)、debug schema�
 <!-- ond-spec-id: artifacts/escape-summary -->
 
 `escape_summary`は[成果物の外層契約](#版識別と互換条件)を満たすPackageArtifactに記録し、summary自身の`version`を判定する。\
-version `1`のobjectは`version`と`noescape`の両fieldを必須とする。\
-`noescape`の各keyはそのpackageが定義する関数の空でないObject symbol名とし、値は呼出し中だけ借用できるmanaged reference型parameterのindexを重複なく昇順に並べた列とする。\
-indexは宣言された引数列の先頭から0で数え、methodやoperatorのreceiverがある場合はreceiverをindex 0に置く。\
-列にあるparameterから到達するstorageへの参照は、その呼出しの完了後までcalleeに保持されない。
+version `1`と`2`のobjectは`version`と`noescape`の両fieldを必須とし、この2 fieldで構成する。\
+`noescape`の各keyはそのpackageが定義する関数の空でないObject symbol名とし、値は呼出し中だけ借用できるparameterのindexを重複なく昇順に並べた列とする。\
+indexは宣言された引数列の先頭から0で数え、methodやoperatorのreceiverがある場合はreceiverをindex 0に置く。
+
+| Version | 借用情報を適用できるparameter型 |
+| --- | --- |
+| `1` | managed reference |
+| `2` | managed reference、managed referenceを含まない要素型のslice、文字列 |
+
+借用の対象は、適用できる型のparameterが指すstorageとする。\
+同じstorageを指す参照、内側を指す参照、sliceや文字列のviewは、呼出しの存続中だけ利用できる。\
+calleeの戻り値や副作用を通じて、呼出しの後からもこれらの参照へ到達できる場合は、このparameterを列に記録できない。
 
 未対応版のsummaryは`version`に`u32`を持つJSON objectとして受理し、そのほかのfieldを読み飛ばす。\
-compilerは対応版のsummaryからborrow情報を得る。\
-summaryが省略・null・未対応版である場合と、対応するsymbolまたはparameter indexが記録されていない場合には、その引数がescapeし得るものとしてplacementを決める。\
+compilerは対応版のsummaryから、その版に対応する型のborrow情報を得る。\
+summaryの省略・null・未対応版、symbolまたはindexの欠落、または版の適用型との不一致は、その引数がescapeし得る場合として扱う。\
 保存したsummaryのbytesには[PackageArtifact全体のcontent_hash](./build/cache.md#公開識別子)を適用する。
 
 ## Manifest読出しと参照整合
@@ -225,7 +234,8 @@ patchの成立条件、symbol解決とbranch slot形式は[linking](./linking.md
 通常のfunction/globalのlink名は`namespace.source_name`とし、namespaceは論理package path、実行projectのroot packageに限り`main`とする。\
 実行rootの論理package名とsymbol namespaceは別の識別であり、sourceの公開範囲は[名前規則](./language/v1/names-and-scopes.md)を適用する。\
 Type/Constantの公開binding自体に独立したlink storageを要求しない。\
-concrete methodとinitializerのlink名はConcreteMethod.symbol、PackageArtifact.initializerの明示fieldを正とする。
+concrete methodとinitializerのlink名はConcreteMethod.symbol、PackageArtifact.initializerの明示fieldを正とする。\
+operatorのlink名で型を識別する際は[型同一性](./language/v1/types.md#型同一性)の区別を保つ。構造的なmap型の場合はmapの型構成子、key型、value型の順に区別する。
 
 通常entry `main.main`とstartupが呼ぶinitializerは、対応ObjectのExported Functionとして参照可能であることを要求する。\
 CLIが生成するstartupのentryは`__ond.entry`、heap境界は`__ond_heap_base`、stack下端は`__ond_stack_bottom`を使う。\

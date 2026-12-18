@@ -45,17 +45,16 @@ Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targe
 <!-- ond-spec-id: statements/runtime-assignment-evaluation -->
 
 - 単純代入`=`は最初に全左辺のbase、index、pointer operandを左から右へ各1回評価して保持し、次に全右辺を左から右へ各1回評価して保持する
-  - custom index書込みではgetterを要求せず、receiver調整後の値とindexを保持する
-- その後、左辺への書き込みを左から右へ行い、builtin配列格納先のbounds checkは各書込み直前、custom indexは当該setterを1回呼ぶ時点で書込みを行う
+- その後、左辺への書き込みを左から右へ行い、配列とsliceの格納先のbounds checkは各書込みの直前に行う
 - 後続の格納先で bounds check が失敗しても、それ以前の書き込みは保持する
 - 左辺の operand 内で行う配列読み取り（`*P[i]` の `P[i]` など）、`&A[i]` のアドレス取得、および右辺の配列読み取りは、その評価時に bounds check を行う
 
 - compound assignmentは[静的成立条件](./static-checking.md#文)に従って評価する
-  - 変数・参照外し・struct fieldではbaseとpointer operandを1回評価し、現在値を1回読んだ後に右辺を1回評価する
-  - 対応二項演算を1回行い、その結果を書き込む
-  - index代入先ではbaseとindexを各1回評価し、getterとsetterそれぞれのreceiver調整後の値とindexを保持する
-  - getter1回、右辺1回、対応二項演算1回、setter1回の順で実行し、custom/builtinの各組合せに同じ順序を適用する
-  - builtin配列getterのbounds checkは読取り時、builtin配列setterのbounds checkは書込み時に行う
+  - `++`と`--`は数値literal `1` を右operandとする加算と減算をそれぞれ使い、同じ評価順で代入する
+  - 左辺のbase、index、pointer operandを左から右へ各1回評価し、代入先を保持する
+  - 配列またはsliceの要素を代入先とする場合は、左辺の評価時にbounds checkを行う
+  - 対応二項演算の左operandを確定してから、右辺を1回評価する。index要素を指す暗黙参照化では、要素の値を読む代わりに検査済みの参照を渡す
+  - 対応二項演算を1回行い、その結果を同じ代入先へ書き込む
 - 各代入段階でfaultした場合は後続段階を実行せず、完了済みwriteと他のeffectを保持して停止する
 
 ## Managed reference
@@ -67,7 +66,7 @@ composite literalの参照取得は[メモリ管理](./execution.md#メモリ管
 
 `*p`の参照外しは、`p`が指すstorageを読み書きまたは参照取得の対象とする。\
 structへの参照のbuiltin selector `p.field`は`(*p).field`と同じ操作とする。\
-[operator解決](./expressions.md#user-defined-operator)がbuiltinを選んだとき、配列への参照`p: *[N]T`の`p[i]`は`(*p)[i]`と同じ操作とする。\
+配列への参照`p: *[N]T`の`p[i]`は`(*p)[i]`と同じ操作とする。\
 その要素の読取り、代入、`&p[i]`による参照取得には[配列要素の条件](./types.md#配列とstruct)を適用する。\
 nilのmanaged referenceを参照外ししようとするとtrapで停止する。
 
@@ -207,4 +206,4 @@ Infへ丸められるリテラルはcompile errorとし、underflowによるzero
 単項算術、`+`、`-`、`*`、`/`の正確値と固定小数点型のリテラルには量子化を適用する。\
 部分式ごとに結果を確定して後続のoperandとし、定数評価でも各primitiveに同じ規則を適用する。\
 量子化した格納整数が範囲外の場合または `/` と `%` の除数がzeroの場合は、定数評価ではcompile error、実行時には[targetのfault](../../targets/kagura-v1/machine.md#faultと観測結果)となる。\
-compound assignmentは対応する演算、`++` と `--` は値1（格納整数S）の加算と減算を使い、[代入順序](./statements.md#静的成立条件)を守る。
+compound assignmentと更新文の評価は[代入評価](#代入評価)に従う。

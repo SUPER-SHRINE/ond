@@ -148,6 +148,32 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(lhs);
             visit(rhs);
         }
+        InstructionKind::MapMake { hint } => {
+            if let Some(hint) = hint {
+                visit(hint);
+            }
+        }
+        InstructionKind::MapLen { map } => visit(map),
+        InstructionKind::MapNext {
+            map,
+            bucket,
+            previous,
+        } => {
+            visit(map);
+            visit(bucket);
+            visit(previous);
+        }
+        InstructionKind::MapLookup { map, key } => {
+            visit(map);
+            visit(key);
+        }
+        InstructionKind::MapWrite { map, key, value } => {
+            visit(map);
+            visit(key);
+            if let Some(value) = value {
+                visit(value);
+            }
+        }
         InstructionKind::SliceMake { length, capacity } => {
             visit(length);
             visit(capacity);
@@ -166,7 +192,8 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(base);
             visit(index);
         }
-        InstructionKind::StringConvert { value }
+        InstructionKind::Here { path: value, .. }
+        | InstructionKind::StringConvert { value }
         | InstructionKind::InterfacePack { value, .. }
         | InstructionKind::InterfaceNarrow { value }
         | InstructionKind::InterfaceReceiver { value }
