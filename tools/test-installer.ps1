@@ -68,6 +68,9 @@ function Assert-Installed([string]$Directory, [bool]$OnPath = $true) {
     foreach ($file in @('ond.exe', 'ond-lsp.exe', 'ond-unit.exe', 'LICENSE.md', 'THIRD-PARTY-NOTICES.txt', 'COPYRIGHT-library.html')) {
         if (-not (Test-Path -LiteralPath (Join-Path $Directory $file))) { throw "Missing installed file: $file" }
     }
+    $sourceReadmeHash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../.github/README.md')).Hash
+    $installedReadmeHash = (Get-FileHash -LiteralPath (Join-Path $Directory 'README.md')).Hash
+    if ($installedReadmeHash -cne $sourceReadmeHash) { throw 'Installed README differs from the user README.' }
     $registration = $registry.OpenSubKey($uninstallKey)
     try {
         if ($registration.GetValue('InstallLocation').TrimEnd('\') -ine $Directory) { throw 'Installation location mismatch.' }

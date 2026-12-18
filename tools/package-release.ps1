@@ -43,7 +43,8 @@ try {
     foreach ($document in @($paths | Where-Object { $_ -cnotin @("ond$suffix", "ond-lsp$suffix", "ond-unit$suffix") })) {
         $destination = Join-Path $staging $document
         New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
-        Copy-Item -LiteralPath (Join-Path $repoRoot $document) -Destination $destination
+        $source = if ($document -ceq 'README.md') { '.github/README.md' } else { $document }
+        Copy-Item -LiteralPath (Join-Path $repoRoot $source) -Destination $destination
     }
     if ($IsWindows) {
         # directory entryを追加せず、元の相対pathを持つ通常fileだけを収録する。
