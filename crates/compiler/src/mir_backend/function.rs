@@ -278,6 +278,7 @@ fn lower_body_using(
     // and records matching operation/source information for those transfers.
     let return_relay = return_relay::Plan::new(p, f, &abi);
     let discarded_call_results = discarded_call_results::Plan::new(p, f, &abi);
+    let fixed_constants = fixed::Constants::new(&p.types, f);
     let mut cx = Context {
         p,
         f,
@@ -296,6 +297,7 @@ fn lower_body_using(
         emit_return_relay: variant.emit_return_relay(),
         discarded_call_results: discarded_call_results.as_ref(),
         omit_discarded_call_results: variant.omit_discarded_call_results(),
+        fixed_constants,
     };
     let proven_bounds = super::bounds::proven_checks(&p.types, f);
     for b in &f.blocks {
@@ -321,7 +323,7 @@ fn lower_body_using(
                 cx.instruction(i, quotients.get(&i.id).copied())?;
             }
             let end = cx.e.offset(i.span)?;
-            let operation = instruction_operation(i, cx.e.has_call_since(start));
+            let operation = instruction_operation(i, cx.e.has_call_since(start), f, &p.types);
             let aggregate_transfer = match &i.kind {
                 mir::InstructionKind::Load { place, .. }
                 | mir::InstructionKind::Store { place, .. } => {
@@ -376,6 +378,7 @@ pub(super) struct Context<'a> {
     pub(super) emit_return_relay: bool,
     pub(super) discarded_call_results: Option<&'a discarded_call_results::Plan>,
     pub(super) omit_discarded_call_results: bool,
+    pub(super) fixed_constants: fixed::Constants,
 }
 impl Context<'_> {
     pub(super) fn record_aggregate_accesses(
@@ -626,12 +629,7 @@ impl Context<'_> {
                 if *op == mir::UnaryOp::FloatPlus {
                     self.float_positive(ty, i.span);
                 } else if let Some(fraction) = self.p.types.fixed_fraction(ty) {
-                    self.load_wide_operand(*operand, 3, i.span)?;
-                    self.e.emit(0, 1, 0, 0, 0);
-                    self.e.emit(0, 2, 0, 0, 0);
-                    self.e.immediate(5, fraction);
-                    self.e.immediate(6, 1);
-                    self.e.call(&runtime::Helper::Fixed.symbol(), i.span)?;
+                    fixed::negate_loaded(self.e, fraction, i.span);
                 } else if self.p.types.underlying_id(ty) == Some(mir::TypeId::F64) {
                     self.e.call(&runtime::Helper::Neg64.symbol(), i.span)?;
                 } else if self.float(ty) {
@@ -758,7 +756,12 @@ impl Context<'_> {
     }
 }
 
-fn instruction_operation(instruction: &mir::Instruction, emitted_call: bool) -> DebugOperation {
+fn instruction_operation(
+    instruction: &mir::Instruction,
+    emitted_call: bool,
+    function: &mir::Function,
+    types: &mir::TypeTable,
+) -> DebugOperation {
     match &instruction.kind {
         mir::InstructionKind::Load { .. } => DebugOperation::MemoryRead,
         mir::InstructionKind::Store { .. } | mir::InstructionKind::AggregateCopy { .. } => {
@@ -770,6 +773,22 @@ fn instruction_operation(instruction: &mir::Instruction, emitted_call: bool) -> 
         mir::InstructionKind::Check(mir::Check::NonZero { .. }) => DebugOperation::DivisionByZero,
         mir::InstructionKind::Check(mir::Check::SignedDivisionOverflow { .. }) => {
             DebugOperation::SignedDivisionOverflow
+        }
+        mir::InstructionKind::Unary {
+            op: mir::UnaryOp::FixedNegate,
+            ..
+        } if !emitted_call => DebugOperation::FixedPointOverflow,
+        mir::InstructionKind::Binary { op, lhs, .. }
+            if !emitted_call
+                && matches!(
+                    op,
+                    mir::BinaryOp::Add | mir::BinaryOp::Subtract | mir::BinaryOp::Multiply
+                )
+                && types
+                    .fixed_fraction(function.values[lhs.0 as usize].ty)
+                    .is_some() =>
+        {
+            DebugOperation::FixedPointOverflow
         }
         mir::InstructionKind::Cast {
             behavior: mir::CastBehavior::Checked,

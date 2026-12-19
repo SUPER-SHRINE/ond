@@ -94,7 +94,7 @@ pub(super) fn negate(e: &mut Emitter) {
     e.emit(0, 2, 2, 5, 0);
 }
 
-fn add(e: &mut Emitter) {
+pub(super) fn add(e: &mut Emitter) {
     e.emit(0, 5, 1, 3, 0);
     e.emit(13, 6, 5, 1, 2);
     e.emit(0, 2, 2, 4, 0);
@@ -102,7 +102,7 @@ fn add(e: &mut Emitter) {
     e.emit(0, 1, 5, 0, 0);
 }
 
-fn subtract(e: &mut Emitter) {
+pub(super) fn subtract(e: &mut Emitter) {
     e.emit(13, 6, 1, 3, 2);
     e.emit(1, 3, 3, 3, 0);
     e.emit(1, 4, 4, 4, 0);

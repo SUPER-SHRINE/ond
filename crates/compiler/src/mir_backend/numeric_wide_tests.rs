@@ -49,6 +49,46 @@ fn image(name: &str) -> LinkedImage {
     compile_image(&fixture.0).unwrap_or_else(|e| panic!("WIDE.{name}: {e:?}"))
 }
 
+fn assert_numeric_fault(source: &str, expected: &str) {
+    let fixture_source = if source.starts_with("package main\n") {
+        source.to_string()
+    } else {
+        format!("package main\n{source}")
+    };
+    let fixture = Fixture::new(&fixture_source);
+    let compiled = crate::pipeline::compile_project(&fixture.0).unwrap();
+    let mut objects = vec![startup_object(&[], "main.main")];
+    objects.extend(compiled.objects);
+    let linked = link_objects_with_debug(
+        &objects,
+        &compiled.debug_objects,
+        &LinkPlan {
+            read_only: None,
+            memory_base: 0x1000,
+            memory_size: 0x10000,
+            stack_size: 0x2000,
+            entry_symbol: "__ond.entry".into(),
+            heap_base_symbol: "__ond_heap_base".into(),
+            stack_bottom_symbol: "__ond_stack_bottom".into(),
+        },
+    )
+    .unwrap();
+    let (mut cpu, mut bus, _) = machine(&linked.image);
+    let fault = (0..STEP_LIMIT)
+        .find_map(|_| cpu.step(&mut bus).err())
+        .expect("expected numerical fault");
+    assert_eq!(fault.code(), FaultCode::InvalidInstruction);
+    let pc = fault.faulting_pc();
+    assert!(
+        linked.debug.ranges.iter().any(|range| {
+            range.start <= pc && pc < range.end && format!("{:?}", range.operation) == expected
+        }),
+        "expected {expected} at {pc:#x}: {source}"
+    );
+    assert_eq!(bus.read32(OUTPUT).unwrap(), 1, "{source}");
+    assert_eq!(bus.read32(EXIT).unwrap(), 0xdeadbeef, "{source}");
+}
+
 #[test]
 fn wide_case_inputs_are_available() {
     let crlf = CASES.replace('\n', "\r\n");
@@ -100,39 +140,7 @@ fn wide_fixed_rounding_remainder_and_casts() {
 fn wide_numeric_faults_keep_committed_output() {
     for (operation, expected) in tables(case(&CASES, "fault")) {
         let source = source("fault").replace("OPERATION", operation);
-        let fixture = Fixture::new(&source);
-        let compiled = crate::pipeline::compile_project(&fixture.0)
-            .unwrap_or_else(|e| panic!("{operation}: {e:?}"));
-        let mut objects = vec![startup_object(&[], "main.main")];
-        objects.extend(compiled.objects);
-        let linked = link_objects_with_debug(
-            &objects,
-            &compiled.debug_objects,
-            &LinkPlan {
-                read_only: None,
-                memory_base: 0x1000,
-                memory_size: 0x10000,
-                stack_size: 0x2000,
-                entry_symbol: "__ond.entry".into(),
-                heap_base_symbol: "__ond_heap_base".into(),
-                stack_bottom_symbol: "__ond_stack_bottom".into(),
-            },
-        )
-        .unwrap();
-        let (mut cpu, mut bus, _) = machine(&linked.image);
-        let fault = (0..STEP_LIMIT)
-            .find_map(|_| cpu.step(&mut bus).err())
-            .unwrap_or_else(|| panic!("{operation}: expected fault"));
-        assert_eq!(fault.code(), FaultCode::InvalidInstruction, "{operation}");
-        let pc = fault.faulting_pc();
-        assert!(
-            linked.debug.ranges.iter().any(|r| {
-                r.start <= pc && pc < r.end && format!("{:?}", r.operation) == expected
-            }),
-            "{operation}: expected {expected} at {pc:#x}"
-        );
-        assert_eq!(bus.read32(OUTPUT).unwrap(), 1, "{operation}");
-        assert_eq!(bus.read32(EXIT).unwrap(), 0xdeadbeef, "{operation}");
+        assert_numeric_fault(&source, expected);
     }
 }
 
@@ -266,6 +274,184 @@ fn binary_vectors(ty: &str, op: &str, vectors: &[(u64, u64)], expected: impl Fn(
             | (u64::from(bus.read32(address + 4).unwrap()) << 32);
         assert_eq!(actual, expected(a, b), "{ty} {a:016x} {op} {b:016x}");
     }
+}
+
+fn fixed16_vectors(op: &str, vectors: &[(i32, i32)], expected: impl Fn(i32, i32) -> u32) {
+    let source = format!(
+        "package main\nvar InputA:q16\nvar InputB:q16\n\
+         func bits(value:q16)->u32{{var result:u32;unsafe{{asm (r1 <- value,r2 -> result) {{ ADD r2,r1,r0,0 }}}};return result}}\n\
+         func main(){{unsafe{{*(4294934608 as u32 as raw *u32)=bits(InputA {op} InputB)}}}}"
+    );
+    let fixture = Fixture::new(&source);
+    let image = compile_image(&fixture.0).unwrap_or_else(|e| panic!("q16 {op}: {e:?}"));
+    for &(a, b) in vectors {
+        let (mut cpu, mut bus, _) = machine(&image);
+        bus.write32(image.symbols["main.InputA"], a as u32).unwrap();
+        bus.write32(image.symbols["main.InputB"], b as u32).unwrap();
+        let finished = (0..STEP_LIMIT).any(|_| {
+            cpu.step(&mut bus).unwrap();
+            bus.read32(EXIT).unwrap() != 0xdeadbeef
+        });
+        assert!(finished, "q16 {a:#010x} {op} {b:#010x}");
+        assert_eq!(
+            bus.read32(OUTPUT).unwrap(),
+            expected(a, b),
+            "q16 {a:#010x} {op} {b:#010x}"
+        );
+    }
+}
+
+fn q16_division_expected(a: i32, b: i32) -> u32 {
+    let numerator = i128::from(a) * 65536;
+    let divisor = i128::from(b);
+    let negative = (numerator < 0) != (divisor < 0);
+    let (n, d) = (numerator.abs(), divisor.abs());
+    let quotient = n / d;
+    let remainder = n % d;
+    let rounded = quotient
+        + i128::from(
+            remainder > d - remainder || (remainder == d - remainder && quotient & 1 != 0),
+        );
+    let result = if negative { -rounded } else { rounded };
+    result as i32 as u32
+}
+
+#[test]
+fn fixed_direct_lowering_keeps_exact_results_for_constants_and_ties() {
+    super::tests::run(
+        r#"func bits16(value:q16)->u32 { var b:u32; unsafe { asm (r1 <- value, r2 -> b) { ADD r2,r1,r0,0 } }; return b }
+func product(a:q16,b:q16)->q16 { return a*b }
+func scaleRight(a:q16)->q16 { return a*1024 }
+func scaleLeft(a:q16)->q16 { return 3*a }
+func divide16(a:q16)->q16 { return a/2 }
+func remainder16(a:q16)->q16 { return a%1 }
+func divide32(a:q32)->q32 { return a/65536 }
+func remainder32(a:q32)->q32 { return a%1 }
+func check()->u32 {
+    if bits16(product(0x3p-16,0.5)) != 2 || bits16(product(-0x3p-16,0.5)) != 0xfffffffe { return 0 }
+    if bits16(product(0x1p-16,0.5)) != 0 || bits16(product(-0x1p-16,0.5)) != 0 { return 0 }
+    if bits16(scaleRight(0x1p-16)) != 1024 || bits16(scaleLeft(0x1p-16)) != 3 { return 0 }
+    if bits16(divide16(0x3p-16)) != 2 || bits16(divide16(-0x3p-16)) != 0xfffffffe { return 0 }
+    if bits16(remainder16(1.5)) != 0x8000 || bits16(remainder16(-1.5)) != 0xffff8000 { return 0 }
+    if divide32(0x3p-17) != 0x2p-32 || divide32(-0x3p-17) != -0x2p-32 { return 0 }
+    if remainder32(1.5) != 0.5 || remainder32(-1.5) != -0.5 { return 0 }
+    return 1
+}"#,
+        "check()",
+        1,
+    );
+}
+
+#[test]
+fn q16_arithmetic_fast_paths_do_not_link_u64_fixed_helpers() {
+    let fixture = Fixture::new(
+        "package main\n\
+         func add(a:q16,b:q16)->q16{return a+b}\n\
+         func subtract(a:q16,b:q16)->q16{return a-b}\n\
+         func multiply(a:q16,b:q16)->q16{return a*b}\n\
+         func scale(a:q16)->q16{return a*3}\n\
+         func divide(a:q16)->q16{return a/2}\n\
+         func remainder(a:q16)->q16{return a%1}\n\
+         func integer(a:q16)->i32{return a as i32}\n\
+         func main(){_=add(0,0);_=subtract(0,0);_=multiply(0,0);\
+         _=scale(0);_=divide(0);_=remainder(0);_=integer(0)}",
+    );
+    let image = compile_image(&fixture.0).unwrap();
+    for helper in ["__ond_fixed", "__ond_mul64", "__ond_irem64"] {
+        assert!(
+            image.symbols.keys().all(|symbol| !symbol.ends_with(helper)),
+            "unexpected runtime helper {helper}"
+        );
+    }
+}
+
+#[test]
+fn q16_division_uses_exact_signed_rounding_for_dynamic_divisors() {
+    let vectors = [
+        (1, 131072),
+        (3, 131072),
+        (-1, 131072),
+        (-3, 131072),
+        (3, -131072),
+        (i32::MIN, 0x7fff0000),
+        (0x7fff0000, i32::MIN),
+        (i32::MIN, 65536),
+        (0x7fff0000, 65536),
+    ];
+    fixed16_vectors("/", &vectors, q16_division_expected);
+}
+
+#[test]
+fn q16_remainder_uses_32_bit_signed_runtime_helper() {
+    let vectors = [
+        (i32::MIN, -1),
+        (i32::MIN, i32::MAX),
+        (-1, 3),
+        (i32::MAX, -7),
+        (-123456789, 97),
+    ];
+    fixed16_vectors("%", &vectors, |a, b| {
+        (i64::from(a) % i64::from(b)) as i32 as u32
+    });
+}
+
+#[test]
+fn fixed_direct_arithmetic_faults_report_fixed_point_overflow() {
+    let cases = [
+        (
+            "func calc(a:q16,b:q16)->q16{return a-b}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(-32768,1)}",
+            "FixedPointOverflow",
+        ),
+        (
+            "func calc(a:q16,b:q16)->q16{return a*b}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(16384,2)}",
+            "FixedPointOverflow",
+        ),
+        (
+            "func calc(a:q32,b:q32)->q32{return a+b}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(-2147483648,-1)}",
+            "FixedPointOverflow",
+        ),
+        (
+            "func calc(a:q16)->q16{return -a}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(-32768)}",
+            "FixedPointOverflow",
+        ),
+        (
+            "func calc(a:q32)->q32{return -a}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(-2147483648)}",
+            "FixedPointOverflow",
+        ),
+        (
+            "func calc(a:q16,b:q16)->q16{return a/b}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(32767,0x1p-16)}",
+            "FixedPointOverflow",
+        ),
+        (
+            "func calc(a:q16)->u32{return a as u32}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(-1)}",
+            "InvalidConversion",
+        ),
+        (
+            "func calc(a:i32)->q16{return a as q16}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(32768)}",
+            "InvalidConversion",
+        ),
+        (
+            "func calc(a:q32)->q16{return a as q16}\nfunc main(){unsafe{*(4294934608 as u32 as raw *u32)=1};_=calc(32768)}",
+            "InvalidConversion",
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_numeric_fault(source, expected);
+    }
+}
+
+#[test]
+fn fixed_casts_truncate_toward_zero_before_unsigned_checks() {
+    super::tests::run(
+        "func from16(v:q16)->u32{return v as u32}\n\
+         func from32(v:q32)->u32{return v as u32}\n\
+         func from16i(v:q16)->i32{return v as i32}\n\
+         func from32i(v:q32)->i32{return v as i32}\n\
+         func to16(v:i32)->q16{return v as q16}\n\
+         func bits(v:q16)->u32{var b:u32;unsafe{asm (r1 <- v,r2 -> b) { ADD r2,r1,r0,0 }};return b}",
+        "from16(-0.5)+from32(-0.5)+from16i(-0.5) as u32+from32i(-0.5) as u32+bits(to16(-32768)) as u32",
+        0x80000000,
+    );
 }
 
 #[test]
