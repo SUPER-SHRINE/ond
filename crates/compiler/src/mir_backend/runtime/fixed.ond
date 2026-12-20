@@ -53,6 +53,18 @@ func __ond_fixed(a:u64,b:u64,fraction:u32,op:u32) -> u64 {
         if high >> fraction != 0 { __fixed_overflow() }
         var d = 1 as u64 << fraction
         magnitude = __fixed_round((high << (64-fraction)) | (low >> fraction),low & (d-1),d)
+    } else if fraction == 16 {
+        // r<d<=2^31, so the shifted partial remainder fits in 32 bits.
+        var q = (a as u32) << 16
+        var r = (a as u32) >> 16
+        var d = b as u32
+        if r >= d { __fixed_overflow() }
+        for bit := 32 as u32; bit != 0; bit-- {
+            r = (r << 1) | (q >> 31)
+            q <<= 1
+            if r >= d { r -= d; q |= 1 }
+        }
+        magnitude = __fixed_round(q as u64, r as u64, b)
     } else {
         var high = a >> (64-fraction)
         if high >= b { __fixed_overflow() }

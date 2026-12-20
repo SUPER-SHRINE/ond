@@ -21,6 +21,7 @@ mod discarded_call_results_tests;
 #[cfg(test)]
 mod dispatch_tests;
 mod emit;
+mod fixed;
 mod frame;
 #[cfg(test)]
 mod frame_tests;

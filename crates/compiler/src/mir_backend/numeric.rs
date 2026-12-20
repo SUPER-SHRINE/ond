@@ -94,6 +94,15 @@ impl Context<'_> {
                 _ => None,
             }
         {
+            if fixed::lower_binary(self, op, lhs, rhs, fraction, span) {
+                return Ok(());
+            }
+            if fraction == 16 && op == Remainder {
+                self.load_first(lhs, 1);
+                self.load(rhs, 2);
+                self.e.call(&Helper::IRem.symbol(), span)?;
+                return Ok(());
+            }
             self.load_wide_operand(lhs, 1, span)?;
             self.load_wide_operand(rhs, 3, span)?;
             self.e.immediate(5, fraction);
@@ -154,6 +163,9 @@ impl Context<'_> {
         let from = self.ty(value);
         if self.p.types.underlying_id(from) == self.p.types.underlying_id(to) {
             self.load_first(value, layout::words(&self.p.types, to));
+            return Ok(());
+        }
+        if fixed::lower_cast(self, value, to) {
             return Ok(());
         }
         let special = |ty| {
