@@ -9,7 +9,8 @@
 初期値がない`var`には型注釈が必要である。定数のfield・要素はaddressableであり、定数を根とする代入はcompile errorとなる。
 
 - `VarSpec` の `IdentifierList "=" ExpressionList` は初期値から型推論する
-- `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
+- 関数内の `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
+- package-level `VarSpec`の初期値は[パッケージレベルの初期値の規則](./execution.md#パッケージレベルの変数の初期値)に従う
 - 関数宣言の `Signature` では parameter 名を必須とする
   - 関数型の `TypeSignature` では各 parameter 名を省略しても記載してもよい
   - parameter名の解釈は[関数の宣言と型](./declarations.md#関数)に従う
@@ -47,7 +48,7 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 - 文法上 `Expression` は任意の式を許すが、型検査で `if` と条件付き `for` の条件は `bool` に制限する
 - `switch`と`fallthrough`は[switchの成立条件](./statements.md#switch)に従う
 - `break`と`continue`は現在の関数内の`for`に囲まれる位置で成立する
-- multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
+- multi-value function call は関数内の `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
 - map indexの読取り、2結果形式、代入の静的条件は[Map操作](./builtins.md#map操作)に従う
 - assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するindex・struct fieldとする

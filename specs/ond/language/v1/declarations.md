@@ -20,6 +20,8 @@
 
 静的成立条件は[静的検査](./static-checking.md#宣言)に従い、zero value初期化と値copyは[実行時動作](./runtime-behavior.md#宣言値の初期化とcopy)に従う。
 
+package-level `var`は[初期値の成立条件と評価規則](./execution.md#パッケージレベルの変数の初期値)に従う。
+
 ```ond
 var count: i32 = 0
 var limit = 10
@@ -37,7 +39,7 @@ const Width: u32 = 320
 - 定数の field・index 参照も compile-time に評価できる
   - 定数値をoperandとする演算・変換・field/index参照と、定数配列または定数文字列を引数とする組み込み`len`のcallから定数式を構成する。call式のconst適格性はこの組み込み`len`に限る
   - 通常call、allocation、外部memory read、非`nil`のpointer、function、interfaceおよびmap値を含むconst initializerはcompile errorとなる
-- 定数の文字列operand 2個による組み込み`+`は、[連結規則](./types.md#文字列型)で得た`string`値を定数として生成する。package-level `var`の初期化にも使用できる
+- 定数の文字列operand 2個による組み込み`+`は、[連結規則](./types.md#文字列型)で得た`string`値を定数として生成する
 - `:=` は関数内でのみ使える `var` 宣言の短縮形とする
 - `:=` の左辺には未宣言の名前が少なくとも 1 個必要である
   - 既存の名前には代入する

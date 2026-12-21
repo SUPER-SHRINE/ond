@@ -51,6 +51,20 @@ project rootをcwdとして`ond compile .`、`ond link`を行い、正常linkは
 この入力での観測はcache再利用時のimageと依存整合性である。\
 各packageのinitializerの存在と内部表現は[初期化の許容規則](../../language/v1/execution.md#初期化とエントリ)に従い、初期化順全体の区別に必要な観測はこのcaseの比較項目に含まれない。
 
+## 初期化関数を持つ成果物の再利用
+<!-- ond-spec-id: conformance/build-observations/runtime-initializers-cache -->
+
+要件は`INIT-01`、`INIT-02`とし、[共有project入力](#project入力と初期状態)の`main.ond`と`leaf/leaf.ond`を次の内容に置換する。
+
+| File | 全source |
+| --- | --- |
+| `main.ond` | <code>package main<br>import "test/leaf"<br>var Data = &amp;leaf.Data[1]<br>var Slice = &amp;leaf.Slice<br>func main() { _ = *Data + (*Slice)[0] }<br></code> |
+| `leaf/leaf.ond` | <code>package leaf<br>var Data = [2]u32{7, 13}<br>var Slice = []u32{19, 23}<br>func Value() -&gt; i32 { return 1 }<br></code> |
+
+cold compileとlinkの後、同じ入力でwarm compileとlinkを行う。\
+両方のmanifestのinitializer列を`test/leaf`と`test`の順に各artifactのinitializer symbolと照合し、warm compileの`frontend_ran`はfalseとする。\
+linkしたimageの内容を比較し、coldとwarmの一致を確認する。
+
 ## Source file集合とpackage scope
 <!-- ond-spec-id: conformance/build-observations/source-files -->
 
