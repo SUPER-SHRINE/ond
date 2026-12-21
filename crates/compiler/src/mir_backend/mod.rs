@@ -32,6 +32,7 @@ mod global_tests;
 mod globals;
 #[cfg(test)]
 mod heap_tests;
+mod initialization;
 mod inline_asm;
 pub mod layout;
 mod local_aggregate;
@@ -174,7 +175,7 @@ pub fn local_storage_placements(
                     private_array_copy::Plan::default()
                 };
                 let Ok(frame) =
-                    frame::Frame::new(function, &project.types, &abi, &copies, &noescape)
+                    frame::Frame::new(function, &project.types, &abi, &copies, &noescape, false)
                 else {
                     continue;
                 };

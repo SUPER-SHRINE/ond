@@ -9,6 +9,7 @@ pub(super) struct Frame {
     pub size: u32,
     locals: Vec<Option<u32>>,
     pub promoted: std::collections::BTreeSet<mir::LocalId>,
+    pub initializer: initialization::Plan,
     pub backing: gc::backing::Plan,
     pub temporary_head: Option<u32>,
     pub values: Vec<u32>,
@@ -23,6 +24,7 @@ impl Frame {
         self.locals[id.0 as usize].expect("materialized local")
     }
     pub fn value(&self, id: mir::ValueId) -> u32 {
+        debug_assert!(!self.initializer.inlined(id));
         self.values[id.0 as usize]
     }
     pub fn new(
@@ -31,8 +33,14 @@ impl Frame {
         abi: &layout::AbiPlan,
         private_copies: &private_array_copy::Plan,
         noescape: &gc::escape::NoEscape,
+        package_initializer: bool,
     ) -> Result<Self, Diagnostic> {
-        let promoted = gc::promoted(types, f, noescape);
+        let promoted = gc::promoted(types, f, noescape, package_initializer);
+        let initializer = if package_initializer {
+            initialization::Plan::new(types, f, &promoted)
+        } else {
+            initialization::Plan::default()
+        };
         let backing = gc::backing::Plan::new(types, f, noescape);
         let mut cursor = 0;
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
@@ -80,7 +88,9 @@ impl Frame {
             .values
             .iter()
             .map(|v| {
-                if let Some(local) = private_copies.direct_loads.get(&v.id) {
+                if initializer.inlined(v.id) {
+                    Ok(0)
+                } else if let Some(local) = private_copies.direct_loads.get(&v.id) {
                     Ok(locals[local.0 as usize].expect("materialized direct load destination"))
                 } else {
                     slot(v.ty, v.span)
@@ -93,7 +103,7 @@ impl Frame {
             .map(|v| {
                 // Edges use slots only for block parameters. A forwarded load
                 // result cannot be a block parameter.
-                if private_copies.direct_loads.contains_key(&v.id) {
+                if initializer.inlined(v.id) || private_copies.direct_loads.contains_key(&v.id) {
                     Ok(values[v.id.0 as usize])
                 } else {
                     slot(v.ty, v.span)
@@ -168,6 +178,7 @@ impl Frame {
             size,
             locals,
             promoted,
+            initializer,
             backing,
             temporary_head,
             values,

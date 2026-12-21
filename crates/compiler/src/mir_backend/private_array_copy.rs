@@ -135,7 +135,7 @@ fn is_readonly_static(project: &mir::Project, symbol: &str) -> bool {
         .any(|package| package.statics.iter().any(|item| item.symbol == symbol))
 }
 
-fn value_uses(f: &mir::Function) -> Vec<usize> {
+pub(super) fn value_uses(f: &mir::Function) -> Vec<usize> {
     let mut uses = vec![0; f.values.len()];
     let mut count = |value: mir::ValueId| uses[value.0 as usize] += 1;
     for block in &f.blocks {

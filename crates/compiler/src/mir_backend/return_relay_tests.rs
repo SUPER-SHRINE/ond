@@ -94,6 +94,7 @@ fn layout(frontend: &Compilation) -> RelayFrame {
         &abi,
         &private_array_copy::Plan::default(),
         &Default::default(),
+        false,
     )
     .unwrap();
     let returns = frame.calls[&call.id].returns;

@@ -1,7 +1,7 @@
 //! Test-only interpreter for by-value aggregates and aliased memory.
 use super::mir::*;
 type Globals = std::collections::BTreeMap<String, Rc<RefCell<Value>>>;
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 #[derive(Clone, Debug)]
 enum Value {
@@ -154,13 +154,7 @@ fn execute_observed(
                 .map(|global| {
                     (
                         global.symbol.clone(),
-                        Rc::new(RefCell::new(
-                            global
-                                .initializer
-                                .as_ref()
-                                .map(|value| static_value(&project.types, value))
-                                .unwrap_or_else(|| zero(&project.types, global.ty)),
-                        )),
+                        Rc::new(RefCell::new(zero(&project.types, global.ty))),
                     )
                 })
                 .chain(package.statics.iter().map(|item| {
@@ -172,11 +166,13 @@ fn execute_observed(
         })
         .collect();
     let mut budget = 10000;
-    for id in &project.initialization_order {
-        let package = project.packages.iter().find(|p| p.id == *id).unwrap();
-        if let Some(init) = &package.initializer {
-            run(project, &init.name, Vec::new(), &globals, &mut budget)?;
-        }
+    if let Some(root) = project.packages.iter().find(|package| {
+        package
+            .functions
+            .iter()
+            .any(|function| function.name == "main.main")
+    }) {
+        initialize(project, root, &globals, &mut BTreeSet::new(), &mut budget)?;
     }
     let values = run(project, name, args, &globals, &mut budget)?;
     if let Some(global) = global {
@@ -184,6 +180,36 @@ fn execute_observed(
     } else {
         Ok(values.iter().map(Value::number).collect())
     }
+}
+
+fn initialize(
+    project: &Project,
+    package: &Package,
+    globals: &Globals,
+    seen: &mut BTreeSet<usize>,
+    budget: &mut usize,
+) -> Result<(), &'static str> {
+    if !seen.insert(package.id.0) {
+        return Ok(());
+    }
+    let mut imports = project
+        .packages
+        .iter()
+        .filter(|p| package.imports.contains(&p.id))
+        .collect::<Vec<_>>();
+    imports.sort_unstable_by_key(|p| p.logical_path.as_str());
+    for dependency in imports {
+        initialize(project, dependency, globals, seen, budget)?;
+    }
+    for global in &package.globals {
+        if let Some(value) = &global.initializer {
+            *globals[&global.symbol].borrow_mut() = static_value(&project.types, value);
+        }
+    }
+    if let Some(init) = &package.initializer {
+        run(project, &init.name, Vec::new(), globals, budget)?;
+    }
+    Ok(())
 }
 
 fn run(

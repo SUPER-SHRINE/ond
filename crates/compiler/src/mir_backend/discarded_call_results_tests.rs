@@ -239,6 +239,7 @@ fn discarded_call_results_preserve_abi_debug_and_stack() {
         &abi,
         &Default::default(),
         &Default::default(),
+        false,
     )
     .unwrap();
     let call = main

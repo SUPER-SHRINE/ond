@@ -565,7 +565,7 @@ fn compare(case: Case, benchmark: bool) {
     } else {
         private_array_copy::Plan::new(&compiled.mir, f, &abi)
     };
-    let frame = Frame::new(f, types, &abi, &plan, &Default::default()).unwrap();
+    let frame = Frame::new(f, types, &abi, &plan, &Default::default(), false).unwrap();
     if case.selected {
         assert_eq!(case.snapshot, small);
         assert_eq!(case.snapshot, plan.copies.is_empty());

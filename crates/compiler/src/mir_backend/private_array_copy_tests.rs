@@ -99,7 +99,8 @@ impl Comparison {
         assert!(super::local_aggregate::LocalAggregates::new(types, f, &abi).is_none());
         let after = private_array_copy::Plan::new(&self.mir, f, &abi);
         (
-            [&before, &after].map(|p| Frame::new(f, types, &abi, p, &Default::default()).unwrap()),
+            [&before, &after]
+                .map(|p| Frame::new(f, types, &abi, p, &Default::default(), false).unwrap()),
             after,
         )
     }

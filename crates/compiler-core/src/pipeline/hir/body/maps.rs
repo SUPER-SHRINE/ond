@@ -19,10 +19,11 @@ impl BodyLowerer<'_> {
         ty: TypeId,
         args: &[ast::Expr],
         span: Span,
+        lower_size: fn(&mut Self, &ast::Expr, Option<TypeId>) -> Option<hir::Expr>,
     ) -> Option<hir::Expr> {
         let hint = match args {
             [] => None,
-            [hint] => Some(Box::new(self.lower_value(hint, Some(TypeId::U32))?)),
+            [hint] => Some(Box::new(lower_size(self, hint, Some(TypeId::U32))?)),
             _ => {
                 return self.fail(
                     span,

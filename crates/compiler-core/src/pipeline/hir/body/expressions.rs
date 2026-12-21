@@ -710,7 +710,7 @@ impl BodyLowerer<'_> {
                 return self.constant_use(value, expected, *span);
             }
             ast::Expr::MakeSlice { ty, args, span } => {
-                let value = self.lower_slice_make(ty, args, *span)?;
+                let value = self.lower_slice_make(ty, args, *span, Self::lower_value)?;
                 return self.constant_use(value, expected, *span);
             }
             ast::Expr::SliceRange { base, lo, hi, span } => {
@@ -724,7 +724,7 @@ impl BodyLowerer<'_> {
                 );
             }
             ast::Expr::Composite { ty, elements, span } => {
-                let value = self.lower_composite(ty, elements, *span)?;
+                let value = self.lower_composite(ty, elements, *span, Self::lower_value)?;
                 return self.constant_use(value, expected, *span);
             }
         };
