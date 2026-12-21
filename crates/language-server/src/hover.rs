@@ -81,15 +81,15 @@ pub fn hover_for_project_with_placements(
         return Some(hover);
     }
 
-    if let Some(reference) = resolve_local_value_reference(file, offset) {
+    if let Some(reference) = resolve_local_value_reference(project, package, file, offset) {
         let ty = reference.ty.or_else(|| {
             project_value_type_for_name(project, package, file, &reference.name, offset)
         });
         if let Some(ty) = ty {
             let mut hover = render_value_hover(&reference.name, &ty, reference.reference, source);
             if let Some(placements) = placements {
-                let placement =
-                    resolve_local_binding_declaration(file, offset).and_then(|declaration| {
+                let placement = resolve_local_binding_declaration(project, package, file, offset)
+                    .and_then(|declaration| {
                         placements.get(&(source.path().to_path_buf(), declaration.start))
                     });
                 append_placement(

@@ -278,6 +278,18 @@ fn role_04_references_and_rename_keep_disjoint_bindings_separate() {
 }
 
 #[test]
+fn role_04_rename_uses_the_visible_map_literal_type_for_capture_checks() {
+    let fixture = Fixture::new();
+    let source = "package main\nconst K: u32 = 7\nrole Debug { type Table struct { K: u32 } }\nrole Release {\n    type Table map[u32]u32\n    func Result() -> (out: u32) { _ = Table{K: 1}; return out }\n}\nfunc main() {}\n";
+    let mut state = ServerState::default();
+    let uri = fixture.open(&mut state, "main.ond", source);
+    let column = source.lines().nth(5).unwrap().find("(out").unwrap() as u32 + 1;
+    let error = state.rename(&uri, 5, column, "K").unwrap_err();
+    assert!(error.contains("would change a binding captured"), "{error}");
+    state.rename(&uri, 5, column, "answer").unwrap();
+}
+
+#[test]
 fn role_04_roleless_caller_resolves_only_explicit_dependency_api() {
     let fixture = Fixture::new();
     fixture.put(

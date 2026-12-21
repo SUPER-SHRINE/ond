@@ -34,12 +34,24 @@ pub(crate) fn resolve_reference(
     file: &ast::File,
     offset: usize,
 ) -> Option<ResolvedReference> {
+    with_reference_context(project, sources, file, offset, |project, package, file| {
+        crate::hover_reference::resolve_reference(project, package, file, offset)
+    })
+}
+
+pub(crate) fn with_reference_context<T>(
+    project: &ast::Project,
+    sources: &SourceDb,
+    file: &ast::File,
+    offset: usize,
+    resolve: impl FnOnce(&ast::Project, &ast::Package, &ast::File) -> Option<T>,
+) -> Option<T> {
     if sources.files().iter().enumerate().all(|(index, _)| {
         sources
             .roles(compiler::source::FileId(index))
             .is_none_or(|roles| roles.configuration.is_none())
     }) {
-        return crate::hover_reference::resolve_reference(
+        return resolve(
             project,
             project.packages.iter().find(|package| {
                 package
@@ -48,7 +60,6 @@ pub(crate) fn resolve_reference(
                     .any(|candidate| candidate.file_id == file.file_id)
             })?,
             file,
-            offset,
         );
     }
     let project = project_at(project, sources, Span::new(file.file_id, offset, offset));
@@ -59,5 +70,5 @@ pub(crate) fn resolve_reference(
             .find(|candidate| candidate.file_id == file.file_id)
             .map(|file| (package, file))
     })?;
-    crate::hover_reference::resolve_reference(&project, package, file, offset)
+    resolve(&project, package, file)
 }
