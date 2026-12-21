@@ -60,7 +60,7 @@ FuncLit       = "func" Signature Block .
 Literal       = BasicLit | CompositeLit .
 BasicLit      = int_lit | float_lit | string_lit | "true" | "false" | "nil" .
 CompositeLit  = LiteralType "{" [ ElementList [ "," ] ] "}" .
-LiteralType   = ArrayType | InferredArrayType | SliceType | NamedType .
+LiteralType   = ArrayType | InferredArrayType | SliceType | MapType | NamedType .
 InferredArrayType = "[" "..." "]" Type .
 ElementList   = Element { "," Element } .
 Element       = [ Key ":" ] Expression .
@@ -69,6 +69,11 @@ ExpressionList= Expression { "," Expression } .
 ConstExpression = Expression .
 CallExpr      = PrimaryExpr Arguments .
 ```
+
+operand位置で`map`から始まる`MapType`の直後に`{`がある場合は、`CompositeLit`として構文解析する。\
+制御構文のheaderで`MapType`または`NamedType`に続く`{`を文の本体と区別するには、最初の要素が`Key ":"`から始まるか、空の`{}`の直後に式の続きや本体の`{`があることを要求する。\
+この区別は、headerで括弧や引数リストなどに囲まれた部分式には適用しない。\
+その他の`map`は[型の条件](./static-checking.md#型)に従って扱う。
 
 ## 文
 <!-- ond-spec-id: language/v1-statements-grammar -->
