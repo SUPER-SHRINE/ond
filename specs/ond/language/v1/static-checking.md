@@ -101,7 +101,7 @@ const適格性は式全体を検査し、通常callを含むconst initializerは
 
 v1 は次の式を持つ。
 
-- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、structおよび[関数](./expressions.md#関数リテラル)のliteral
+- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、struct、[slice](./types.md#slice)、[map](./types.md#mapリテラル)および[関数](./expressions.md#関数リテラル)のliteral
 - 関数 call、method call、配列・sliceおよび配列へのmanaged referenceのindex、raw pointer index、struct field access
 - `&value`はaddressableな型`T`のstorageを対象とし、結果型を`*T`とする
   - addressableなstorageには変数、managed referenceの指し先、addressableな配列の要素とstruct fieldを含む

@@ -825,6 +825,7 @@ pub mod hir {
             index: Box<Expr>,
         },
         Composite(Vec<(u32, Expr)>),
+        MapLiteral(Vec<(Expr, Expr)>),
         MapMake(Option<Box<Expr>>),
         MapLookup {
             map: Box<Expr>,

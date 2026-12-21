@@ -201,7 +201,24 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 `map[K]V`は型`K`のkeyと型`V`のvalueを対応づける。\
 mapの値copyは同じ対応関係を参照する。copyのいずれかを使った登録・更新・削除は、残りのcopyからも観測できる。\
 map型が持つ比較は、同じ型を文脈とする`nil` literalとの`==`、`!=`およびそれらの逆順である。`==`はmap値が`nil`の場合にtrueを返し、`!=`はその否定を返す。\
-mapの生成、読取り、更新、削除、要素数は[Map操作](./builtins.md#map操作)に従う。
+mapのリテラルは[Mapリテラル](#mapリテラル)、組み込みの生成、読取り、更新、削除、要素数は[Map操作](./builtins.md#map操作)に従う。
+
+### Mapリテラル
+<!-- ond-spec-id: type-system/map-literals -->
+
+underlying型が`map[K]V`である型`M`を[CompositeLit](./syntax.md#式)の型に指定すると、型`M`のmap値を生成する。\
+要素を持つ場合は各要素を`key: value`で記述し、各式に[mapの書込み](./builtins.md#map操作)と同じ型文脈と型の同一性条件を適用する。\
+入れ子のリテラルも、各リテラルの型を明示する。
+
+2つのkey式がともに[定数式](./declarations.md#宣言)であり、型`K`の値として[キー照合](#keyの型と照合)で一致する場合はcompile errorとする。\
+要素の他のkey式やvalue式が実行時に値を生じる場合にも、この条件を適用する。\
+mapリテラル自体の値は、[定数値](./declarations.md#宣言)の成立条件を満たさない。
+
+要素数を`N`とし、`N`が`u32`で表現できない場合はcompile errorとする。\
+各評価では[make(M, N)](./builtins.md#map操作)と同じ規則で独立した空の非nil mapを生成する。\
+次に要素をsource順に処理し、各要素のkey、valueをこの順に一度ずつ評価した直後、そのmapに[書込み](./builtins.md#map操作)を行う。\
+実行時に複数のkeyが一致する場合も各評価と書込みを行うため、最後に書き込まれた値が残る。\
+全要素の処理が完了すると生成したmapを返し、確保と書込みの失敗には参照先のtrap規則を適用する。
 
 ### Keyの型と照合
 <!-- ond-spec-id: type-system/map-key-matching -->

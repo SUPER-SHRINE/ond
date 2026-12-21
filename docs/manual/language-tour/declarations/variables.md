@@ -97,7 +97,7 @@ func main() {
 
 ## グローバル変数の初期化
 
-Ond 0.8.0では、パッケージレベルの`var`の初期値に、定数、配列・構造体・スライスのリテラル、長さなどを定数で指定した`make`、グローバル変数や配列・構造体リテラルのアドレスを使えます。\
+Ond 0.8.0では、パッケージレベルの`var`の初期値に、定数、配列・構造体・スライス・マップのリテラル、長さなどを定数で指定した`make`、グローバル変数や配列・構造体リテラルのアドレスを使えます。\
 下の例では`selected`が、後で宣言する配列`table`の2番目の要素を指します。
 
 ```ond title="main.ond"
@@ -110,7 +110,7 @@ var table = [2]u32{5, 8}
 var settings = &Settings{Limit: 10}
 var samples = []u32{1, 2, 3}
 var buffer = make([]u32, 2, 4)
-var counts = make(map[u32]u32)
+var counts = map[u32]u32{0: 1}
 
 func main() {
     counts[*selected] = settings.Limit + samples[0] + buffer[0]

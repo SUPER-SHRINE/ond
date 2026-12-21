@@ -1,9 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use compiler::ir::ast;
 use compiler::source::Span;
 
-use crate::completion::CompletionScope;
+use crate::completion::{
+    CompletionScope, completion_imported_package, completion_type_declaration,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedReference {
@@ -61,7 +63,7 @@ pub fn resolve_field_reference(
             resolve_expr_type(project, package, file, function, base, offset)?,
             field,
         ),
-        Reference::CompositeField { ty, field } => (ty.clone(), field),
+        Reference::CompositeKey { ty, path, .. } => (ty.clone(), &path.segments[0]),
         _ => return None,
     };
     let declaration = resolve_composite_field(project, package, file, &ty, &field.name, 0)?;
@@ -75,6 +77,8 @@ pub fn resolve_field_reference(
 }
 
 pub fn resolve_local_value_reference(
+    project: &ast::Project,
+    package: &ast::Package,
     file: &ast::File,
     offset: usize,
 ) -> Option<LocalValueReference> {
@@ -93,7 +97,7 @@ pub fn resolve_local_value_reference(
                 .and_then(|binding| binding.ty),
         });
     }
-    let (function, name) = match find_reference(file, offset)? {
+    let (function, name) = match reference_with_literal_key(project, package, file, offset)? {
         Reference::LocalDeclaration { name, function, .. } => (function, name),
         Reference::Name {
             path,
@@ -111,7 +115,12 @@ pub fn resolve_local_value_reference(
     })
 }
 
-pub fn resolve_local_binding_declaration(file: &ast::File, offset: usize) -> Option<Span> {
+pub fn resolve_local_binding_declaration(
+    project: &ast::Project,
+    package: &ast::Package,
+    file: &ast::File,
+    offset: usize,
+) -> Option<Span> {
     if let Some((function, declaration, name, scope_depth)) = find_short_declaration(file, offset) {
         return Some(
             local_binding_info(Some(function), &name.name, declaration.span.start)
@@ -122,7 +131,7 @@ pub fn resolve_local_binding_declaration(file: &ast::File, offset: usize) -> Opt
     if let Some((_function, name)) = find_local_declaration(file, offset) {
         return Some(name.span);
     }
-    match find_reference(file, offset)? {
+    match reference_with_literal_key(project, package, file, offset)? {
         Reference::LocalDeclaration { name, .. } => Some(name.span),
         Reference::Name {
             path,
@@ -150,7 +159,7 @@ pub fn resolve_reference(
             reference: name.span,
         });
     }
-    let reference = find_reference(file, offset)?;
+    let reference = reference_with_literal_key(project, package, file, offset)?;
     match reference {
         Reference::LocalDeclaration { name, function, .. } => {
             let target = if let Some((_, decl, _, depth)) =
@@ -200,7 +209,8 @@ pub fn resolve_reference(
                 reference: field.span,
             })
         }
-        Reference::CompositeField { ty, field } => {
+        Reference::CompositeKey { ty, path, .. } => {
+            let field = &path.segments[0];
             let declaration = resolve_composite_field(project, package, file, ty, &field.name, 0)?;
             Some(ResolvedReference {
                 target: ResolvedTarget::Declaration(declaration),
@@ -569,10 +579,63 @@ enum Reference<'a> {
         field: &'a ast::Ident,
         function: Option<CompletionScope<'a>>,
     },
-    CompositeField {
+    CompositeKey {
         ty: &'a ast::Type,
-        field: &'a ast::Ident,
+        path: &'a ast::Path,
+        function: Option<CompletionScope<'a>>,
     },
+}
+
+fn reference_with_literal_key<'a>(
+    project: &'a ast::Project,
+    package: &'a ast::Package,
+    file: &'a ast::File,
+    offset: usize,
+) -> Option<Reference<'a>> {
+    let reference = find_reference(file, offset)?;
+    if let Reference::CompositeKey { ty, path, function } = reference
+        && is_map_literal_type(project, package, file, ty)
+    {
+        return Some(Reference::Name {
+            path,
+            segment: 0,
+            function,
+            type_position: false,
+        });
+    }
+    Some(reference)
+}
+
+fn is_map_literal_type<'a>(
+    project: &'a ast::Project,
+    mut package: &'a ast::Package,
+    mut file: &'a ast::File,
+    mut ty: &'a ast::Type,
+) -> bool {
+    let mut visited = HashSet::new();
+    loop {
+        let ast::Type::Named(path) = ty else {
+            return matches!(ty, ast::Type::Map { .. });
+        };
+        let name = match path.segments.as_slice() {
+            [name] => name,
+            [alias, name] if is_exported(&name.name) => {
+                let Some(imported) = completion_imported_package(project, file, &alias.name) else {
+                    return false;
+                };
+                package = imported;
+                name
+            }
+            _ => return false,
+        };
+        let Some(declaration) = completion_type_declaration(package, &name.name) else {
+            return false;
+        };
+        if !visited.insert((package.logical_path.as_str(), name.name.as_str())) {
+            return false;
+        }
+        (ty, file) = declaration;
+    }
 }
 
 pub(crate) fn callable_declaration_at(file: &ast::File, offset: usize) -> Option<(Span, bool)> {
@@ -587,9 +650,14 @@ pub(crate) fn callable_declaration_at(file: &ast::File, offset: usize) -> Option
     Some((function.body().span, named_result))
 }
 
-pub(crate) fn is_value_name_reference(file: &ast::File, span: Span) -> bool {
+pub(crate) fn is_value_name_reference(
+    project: &ast::Project,
+    package: &ast::Package,
+    file: &ast::File,
+    span: Span,
+) -> bool {
     matches!(
-        find_reference(file, span.start),
+        reference_with_literal_key(project, package, file, span.start),
         Some(Reference::Name { path, segment: 0, type_position: false, .. })
             if path.segments[0].span == span
     )
@@ -972,6 +1040,11 @@ fn find_in_expr<'a>(
                         function: current,
                         type_position: false,
                         ..
+                    }
+                    | Reference::CompositeKey {
+                        path,
+                        function: current,
+                        ..
                     } => path.segments.first().map(|name| (name, current)),
                     Reference::Field {
                         base,
@@ -1039,10 +1112,7 @@ fn find_in_expr<'a>(
                 elements.iter().find_map(|element| {
                     if let Some(ast::Expr::Name(path)) = element.key.as_ref() {
                         if path.segments.len() == 1 && contains(path.segments[0].span, offset) {
-                            return Some(Reference::CompositeField {
-                                ty,
-                                field: &path.segments[0],
-                            });
+                            return Some(Reference::CompositeKey { ty, path, function });
                         }
                     }
                     element

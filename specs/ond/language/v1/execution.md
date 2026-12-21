@@ -11,7 +11,7 @@ package-level variableのstorageはstartup segmentに置く。\
 local variableやcomposite literalのstorageは、そこを指すmanaged referenceから有効な参照として到達できる間、同じ値を読み書きできる状態を保つ。\
 内側の要素やfieldへの参照にも同じ生存条件を適用する。
 
-`&T{...}`は[composite literal](./types.md#配列とstruct)を一度評価し、その結果を保持する型`T`の新しいstorageを確保する。\
+`&T{...}`は[composite literal](./syntax.md#式)を一度評価し、その結果を保持する型`T`の新しいstorageを確保する。\
 初期化が完了したstorageを指す`*T`を返す。\
 size 0の型でも確保に成功するとnon-nilの参照を返す。\
 確保に失敗した場合はtrapで停止する。
@@ -61,6 +61,7 @@ package-level `var`では、型注釈を付けて初期値を省略すると、�
 | --- | --- |
 | 定数式 | [定数式と定数値の規則](./declarations.md#宣言)に従う |
 | 配列、struct、sliceの型付きliteral | 各要素またはfieldの初期値に本表を再帰的に適用し、[配列とstruct](./types.md#配列とstruct)および[slice](./types.md#slice)の規則で値を作る |
+| mapの型付きliteral | 各要素のkey式とvalue式に本表を再帰的に適用し、[mapリテラル](./types.md#mapリテラル)の規則で値を作る |
 | 配列またはstruct literalのアドレス `&T{...}` | literalを本表に従って評価し、[メモリ管理](#メモリ管理)に従って新しいstorageをheapに確保する |
 | sliceまたはmapの`make` | [sliceの`make`](./builtins.md#51-make)または[map操作](./builtins.md#map操作)の規則で値を作る。指定したlength、capacity、hintは`u32`の定数式とする |
 | package-level変数の格納先のアドレス `&place` | 下記の格納先の規則に従い、既存storageを指すmanaged referenceを得る |
@@ -68,7 +69,7 @@ package-level `var`では、型注釈を付けて初期値を省略すると、�
 格納先の根には、[名前と可視性の規則](./names-and-scopes.md#packageとimport)で参照可能なpackage-level `var`を置く。\
 同じpackage内では宣言位置の前後を問わず格納先の型を解決する。\
 型注釈がない場合も、初期値の構文が型を定めるときは、その式の部分値を評価する前に型を決定する。\
-配列・structの型付きliteralでは指定した型、`[...]T`では[配列literalのindex規則](./types.md#配列とstruct)で長さを確定した型を使い、literalのアドレスはその型へのmanaged referenceとする。\
+配列・struct・mapの型付きliteralでは指定した型、`[...]T`では[配列literalのindex規則](./types.md#配列とstruct)で長さを確定した型を使い、literalのアドレスはその型へのmanaged referenceとする。\
 この型決定に必要な依存が循環する場合はcompile errorとなる。\
 格納先から選べるのは、struct値の可視な直接fieldと、固定長配列値の範囲内にある定数整数indexの要素であり、この選択は繰り返せる。\
 アドレスの取得は格納先の型と位置を用いて行い、変数や部分要素の格納値は評価しない。\

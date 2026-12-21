@@ -197,6 +197,8 @@ mod inline_asm_tests;
 #[cfg(test)]
 mod interface_tests;
 #[cfg(test)]
+mod map_literal_tests;
+#[cfg(test)]
 mod memory_test_vm;
 #[cfg(test)]
 mod memory_tests;

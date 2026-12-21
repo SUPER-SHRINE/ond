@@ -49,6 +49,9 @@ impl BodyLowerer<'_> {
                 .collect::<Option<_>>()?;
             return self.pack_slice(ty?, element, values, span);
         }
+        if let TypeKind::Map { key, value } = kind {
+            return self.lower_map_literal(ty?, (key, value), elements, span, lower_element);
+        }
         let mut next = 0;
         let mut inferred_length = 0u32;
         let mut seen = BTreeSet::new();

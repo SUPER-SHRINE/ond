@@ -27,6 +27,7 @@
 | static-scope | 32 | [static-scope](./static-scope.md) |
 | static-seed | 5 | [static-seed](./static-seed.md) |
 | slices | 6 | [slices](./slices.md) |
+| map-literals | 12 | [map-literals](./map-literals.md) |
 
 ## 入力と期待結果の読み方
 <!-- ond-spec-id: conformance/case-contract -->
