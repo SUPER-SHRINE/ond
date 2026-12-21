@@ -1,4 +1,4 @@
-//! Disjoint O0 storage for values, caller-owned arguments and return areas.
+//! Stack storage for values, caller-owned arguments and return areas.
 use super::*;
 use std::collections::BTreeMap;
 pub(super) struct CallFrame {
@@ -79,17 +79,32 @@ impl Frame {
         let values = f
             .values
             .iter()
-            .map(|v| slot(v.ty, v.span))
+            .map(|v| {
+                if let Some(local) = private_copies.direct_loads.get(&v.id) {
+                    Ok(locals[local.0 as usize].expect("materialized direct load destination"))
+                } else {
+                    slot(v.ty, v.span)
+                }
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let edges = f
             .values
             .iter()
-            .map(|v| slot(v.ty, v.span))
+            .map(|v| {
+                // Edges use slots only for block parameters. A forwarded load
+                // result cannot be a block parameter.
+                if private_copies.direct_loads.contains_key(&v.id) {
+                    Ok(values[v.id.0 as usize])
+                } else {
+                    slot(v.ty, v.span)
+                }
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let mut scratch_size = 1;
         for i in f.blocks.iter().flat_map(|b| &b.instructions) {
             if let mir::InstructionKind::AggregateCopy { source, .. } = &i.kind
                 && !private_copies.copies.contains_key(&i.id)
+                && !private_copies.eliminated_instructions.contains(&i.id)
             {
                 scratch_size = scratch_size.max(layout::data(types, source.ty, i.span)?.size);
             }

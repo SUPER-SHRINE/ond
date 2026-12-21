@@ -166,7 +166,7 @@ fn lower_body_using(
     let mut aggregates = super::local_aggregate::LocalAggregates::new(&p.types, f, &abi);
     // Keep the existing small-aggregate optimization and its original frame.
     let private_copies = if variant.forward() && aggregates.is_none() {
-        private_array_copy::Plan::new(&p.types, f, &abi)
+        private_array_copy::Plan::new(p, f, &abi)
     } else {
         private_array_copy::Plan::default()
     };
@@ -273,7 +273,7 @@ fn lower_body_using(
                 Some(mir::TypeKind::Array { .. })
             )
         })
-        && private_array_copy::private_places(&p.types, f, &abi, |_| {});
+        && private_array_copy::private_places(p, f, &abi);
     // The test baseline emits the original transfers for the same candidate
     // and records matching operation/source information for those transfers.
     let return_relay = return_relay::Plan::new(p, f, &abi);
@@ -308,7 +308,7 @@ fn lower_body_using(
                 continue;
             }
             cx.previous = cx.retained.take();
-            if private_copies.eliminated_stores.contains(&i.id) {
+            if private_copies.eliminated_instructions.contains(&i.id) {
                 continue;
             }
             let start = cx.e.offset(i.span)?;
@@ -587,8 +587,11 @@ impl Context<'_> {
                 self.place(place, i.span)?;
                 if layout::copy_by_leaves(&self.p.types, place.ty) {
                     memory::address(self.e, 5, self.frame.value(i.results[0]));
-                    self.copy_aggregate(place.ty, i.span)?;
-                    return Ok(());
+                    return if matches!(place.base, mir::PlaceBase::Local(_)) {
+                        self.copy_aggregate(place.ty, i.span)
+                    } else {
+                        memory::copy(self.e, &self.p.types, place.ty, i.span)
+                    };
                 }
                 memory::read(
                     self.e,

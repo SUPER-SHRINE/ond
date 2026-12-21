@@ -175,7 +175,7 @@ impl BodyLowerer<'_> {
                 }
                 if let Some((value, declaration)) = self.constants.get(name).cloned() {
                     self.read_local(declaration);
-                    return self.local_constant_use(value, expected, path.span);
+                    return self.local_constant_use(value, expected, declaration, path.span);
                 }
                 let Some(local) = self.local_binding(name, path.span) else {
                     if self.poisoned_names.contains(name) {

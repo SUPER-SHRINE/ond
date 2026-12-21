@@ -36,9 +36,15 @@ impl BodyLowerer<'_> {
         // Checking each arithmetic node would incorrectly reject (250 + 10) - 10:u8.
         if crate::constant::is_constant(&semantic, self.types) {
             return match crate::constant::evaluate(&semantic, self.types) {
-                Ok(value) => {
-                    self.record_evaluated(&value);
-                    Some(value)
+                Ok(folded) => {
+                    self.record_evaluated(&folded);
+                    // Keep static aggregate storage as the value source so MIR
+                    // can snapshot it for copies and by-value arguments.
+                    if self.readonly_static_aggregate_root(&value) {
+                        Some(value)
+                    } else {
+                        Some(folded)
+                    }
                 }
                 Err(message) => {
                     let span = match &value.kind {
@@ -101,6 +107,19 @@ impl BodyLowerer<'_> {
             _ => {}
         }
         Some(value)
+    }
+
+    fn readonly_static_aggregate_root(&self, value: &hir::Expr) -> bool {
+        if !self.aggregate_constant(value) {
+            return false;
+        }
+        match &value.kind {
+            hir::ExprKind::Global(symbol) => self.static_values.contains_key(symbol),
+            hir::ExprKind::Field { base, .. } | hir::ExprKind::Index { base, .. } => {
+                self.readonly_static_aggregate_root(base)
+            }
+            _ => false,
+        }
     }
 
     // Readonly static storage retains the value of its source constant. Resolve

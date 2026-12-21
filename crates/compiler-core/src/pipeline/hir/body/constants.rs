@@ -7,37 +7,39 @@ use crate::{
 };
 
 impl BodyLowerer<'_> {
-    fn aggregate_constant(&self, value: &hir::Expr) -> bool {
+    pub(super) fn aggregate_constant(&self, value: &hir::Expr) -> bool {
         matches!(
             self.types.underlying_kind(value.ty),
             Some(crate::semantic::TypeKind::Array { .. } | crate::semantic::TypeKind::Struct(_))
         )
     }
 
-    pub(super) fn anonymous_static(&mut self, value: hir::Expr, span: Span) -> hir::Expr {
-        self.record_evaluated(&value);
+    fn anonymous_static(&mut self, value: hir::Expr, declaration: Span) -> hir::Expr {
+        let ty = value.ty;
+        let use_span = value.span;
         let package = self
             .universe
             .iter()
             .find(|package| package.id == self.package_id)
             .expect("body package must exist in the type universe");
-        let symbol = format!(
-            "{}.__ond_ro_{}_{}_{}",
-            package.logical_path, span.file.0, span.start, span.end
+        let symbol = super::super::canonical_symbol_name(
+            &package.logical_path,
+            &format!(
+                "\u{1f}const.{}.{}.{}",
+                declaration.file.0, declaration.start, declaration.end
+            ),
         );
-        if !self.statics.iter().any(|item| item.symbol == symbol) {
-            self.statics.push(hir::Static {
-                symbol: symbol.clone(),
-                value: value.clone(),
-                exported: false,
-                span,
-            });
-        }
-        self.static_values.insert(symbol.clone(), value.clone());
+        self.add_static(hir::Static {
+            symbol: symbol.clone(),
+            value: value.clone(),
+            exported: false,
+            span: declaration,
+        });
+        self.static_values.insert(symbol.clone(), value);
         hir::Expr {
             kind: hir::ExprKind::Global(symbol),
-            ty: value.ty,
-            span,
+            ty,
+            span: use_span,
         }
     }
 
@@ -101,14 +103,25 @@ impl BodyLowerer<'_> {
         &mut self,
         value: hir::Expr,
         expected: Option<crate::semantic::TypeId>,
-        span: Span,
+        declaration: Span,
+        use_span: Span,
     ) -> Option<hir::Expr> {
-        let value = self.constant_use(value, expected, span)?;
+        let value = self.constant_use(value, expected, use_span)?;
         self.record_evaluated(&value);
         if self.constant_depth == 0 && self.aggregate_constant(&value) {
-            return Some(self.anonymous_static(value, span));
+            return Some(self.anonymous_static(value, declaration));
         }
         Some(value)
+    }
+
+    pub(super) fn add_static(&mut self, item: hir::Static) {
+        if !self
+            .statics
+            .iter()
+            .any(|existing| existing.symbol == item.symbol)
+        {
+            self.statics.push(item);
+        }
     }
 
     pub(in super::super) fn package_value(
