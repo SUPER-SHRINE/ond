@@ -97,7 +97,7 @@ impl Comparison {
         let abi = layout::abi(types, &signature, f.span).unwrap();
         let before = private_array_copy::Plan::default();
         assert!(super::local_aggregate::LocalAggregates::new(types, f, &abi).is_none());
-        let after = private_array_copy::Plan::new(types, f, &abi);
+        let after = private_array_copy::Plan::new(&self.mir, f, &abi);
         (
             [&before, &after].map(|p| Frame::new(f, types, &abi, p, &Default::default()).unwrap()),
             after,
@@ -227,6 +227,138 @@ fn text_bytes(linked: &LinkedOutput) -> usize {
         .filter(|s| s.kind == SectionKind::Text)
         .map(|s| s.data.len())
         .sum()
+}
+
+#[test]
+fn private_array_copy_directly_initializes_mutable_local_from_const() {
+    let comparison = Comparison::compile(&format!(
+        r#"package main
+func calc() -> u32 {{
+    const ca = [3]u32{{1, 2, 3}}
+    var va = ca
+    return va[0]
+}}
+func main() {{ unsafe {{ *({OUTPUT} as u32 as raw *u32) = calc() }} }}"#,
+    ));
+    let ([before_frame, after_frame], plan) = comparison.frames(CALC);
+    assert_eq!(
+        plan.direct_loads.len(),
+        1,
+        "{}",
+        mir::format_project(&comparison.mir)
+    );
+    assert_eq!(plan.eliminated_locals.len(), 1);
+    assert_eq!(plan.eliminated_instructions.len(), 2);
+    assert_eq!([before_frame.size, after_frame.size], [88, 44]);
+
+    let [before, after] = comparison.codes.each_ref().map(|code| {
+        let linked = comparison.link(code, STACK);
+        let (observed, _) = run(&linked, |_| {});
+        assert_return(&linked, &observed, 1);
+        observed
+    });
+    assert_eq!(before.stack_reads - after.stack_reads, 9);
+    assert_eq!(before.stack_writes - after.stack_writes, 9);
+    eprintln!(
+        "[3]u32 const copy: stack reads {}->{}, stack writes {}->{}, frame bytes {}->{}",
+        before.stack_reads,
+        after.stack_reads,
+        before.stack_writes,
+        after.stack_writes,
+        before_frame.size,
+        after_frame.size
+    );
+}
+
+#[test]
+fn private_array_copy_preserves_const_storage_and_copies_mutable_globals_independently() {
+    let comparison = Comparison::compile(
+        r#"package main
+type Pair struct { low: u32; high: u32 }
+const Array = [256]u32{0: 1, 255: 2}
+const Record = Pair{low: 3, high: 4}
+var Global: [256]u32
+var Out: u32
+func main() {
+    var array = Array
+    var record = Record
+    var separate = Global
+    array[0] = 10
+    record.high = 20
+    separate[0] = 30
+    Out = array[0] + array[255] + record.low + record.high + separate[0]
+}"#,
+    );
+    let (_, plan) = comparison.frames("main.main");
+    assert_eq!(plan.direct_loads.len(), 2);
+    assert!(plan.copies.is_empty());
+    for code in &comparison.codes {
+        let linked = comparison.link(code, STACK);
+        let symbol = |name| linked.image.symbols[name];
+        let (obs, mut bus) = run(&linked, |bus| {
+            bus.write32(symbol("main.Global"), 11).unwrap();
+        });
+        assert_return(&linked, &obs, 0);
+        assert_eq!(bus.read32(symbol("main.Out")).unwrap(), 65);
+        assert_eq!(bus.read32(symbol("main.Array")).unwrap(), 1);
+        assert_eq!(bus.read32(symbol("main.Record") + 4).unwrap(), 4);
+        assert_eq!(bus.read32(symbol("main.Global")).unwrap(), 11);
+    }
+}
+
+#[test]
+fn private_array_copy_keeps_local_forwarding_alongside_readonly_loads() {
+    let comparison = Comparison::compile(
+        r#"package main
+var Out: u32
+func calc(i: u32) -> u32 {
+    const C = [3]u32{1, 2, 3}
+    var big = [256]u32{0: 9, 255: 17}
+    var copied = big
+    return C[i] + copied[0] + copied[255]
+}
+func main() { Out = calc(1) }"#,
+    );
+    let ([before_frame, after_frame], plan) = comparison.frames(CALC);
+    assert_eq!(plan.copies.len(), 3);
+    assert!(plan.direct_loads.is_empty());
+    assert_eq!([before_frame.size, after_frame.size], [13444, 9352]);
+
+    let [before, after] = comparison.codes.each_ref().map(|code| {
+        let linked = comparison.link(code, STACK);
+        let (observed, mut bus) = run(&linked, |_| {});
+        assert_return(&linked, &observed, 0);
+        assert_eq!(bus.read32(linked.image.symbols["main.Out"]).unwrap(), 28);
+        (observed.steps, text_bytes(&linked))
+    });
+    assert!(after.0 < before.0);
+    assert!(after.1 < before.1);
+    eprintln!(
+        "mixed readonly load and [256]u32 copy: steps {}->{}, Text bytes {}->{}, frame bytes {}->{}",
+        before.0, after.0, before.1, after.1, before_frame.size, after_frame.size
+    );
+}
+
+#[test]
+fn private_array_copy_keeps_addressable_const_copy() {
+    let comparison = Comparison::compile(&format!(
+        r#"package main
+const Array = [3]u32{{1, 2, 3}}
+func calc() -> u32 {{
+    var array = Array
+    var address = &array
+    address[0] = 42
+    return array[0]
+}}
+func main() {{ unsafe {{ *({OUTPUT} as u32 as raw *u32) = calc() }} }}"#,
+    ));
+    let (_, plan) = comparison.frames(CALC);
+    assert!(plan.direct_loads.is_empty());
+    comparison.assert_unchanged();
+    let linked = comparison.link(&comparison.codes[1], STACK);
+    let (obs, mut bus) = run(&linked, |_| {});
+    assert_return(&linked, &obs, 42);
+    assert_eq!(bus.read32(linked.image.symbols["main.Array"]).unwrap(), 1);
 }
 
 #[test]

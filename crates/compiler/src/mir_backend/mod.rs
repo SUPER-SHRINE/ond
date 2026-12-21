@@ -169,7 +169,7 @@ pub fn local_storage_placements(
                 let aggregates =
                     local_aggregate::LocalAggregates::new(&project.types, function, &abi);
                 let copies = if aggregates.is_none() {
-                    private_array_copy::Plan::new(&project.types, function, &abi)
+                    private_array_copy::Plan::new(project, function, &abi)
                 } else {
                     private_array_copy::Plan::default()
                 };

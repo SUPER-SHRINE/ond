@@ -563,7 +563,7 @@ fn compare(case: Case, benchmark: bool) {
     let plan = if small {
         private_array_copy::Plan::default()
     } else {
-        private_array_copy::Plan::new(types, f, &abi)
+        private_array_copy::Plan::new(&compiled.mir, f, &abi)
     };
     let frame = Frame::new(f, types, &abi, &plan, &Default::default()).unwrap();
     if case.selected {
@@ -689,6 +689,41 @@ fn measure_private_copy_loop_matrix() {
         },
     ] {
         compare(case, true);
+    }
+}
+
+#[test]
+fn private_copy_loop_keeps_local_loops_alongside_readonly_loads() {
+    let fixture = Fixture::new(&format!(
+        r#"package main
+func calc(i: u32) -> u32 {{
+    const C = [5]u32{{1, 2, 3}}
+    var big: [9040]u32
+    big[0] = 7
+    var copied = big
+    return C[i] + copied[0]
+}}
+func main() {{ unsafe {{ *({OUTPUT} as u32 as raw *u32) = calc(1) }} }}"#,
+    ));
+    let compiled = crate::compile_project(&fixture.0).unwrap();
+    let info = ProgramMetadata::from_mir(&compiled.mir).unwrap();
+    let before = generate(&compiled.mir, &compiled.loaded, false);
+    let after = CodegenOutput {
+        objects: compiled.objects,
+        debug: compiled.debug_objects,
+    };
+    let linked = [before, after]
+        .each_ref()
+        .map(|code| link(code, &info, STACK));
+    let [before, after] = linked.each_ref().map(calc);
+    assert_eq!(before.frame_size, after.frame_size);
+    assert!(after.size < before.size);
+    eprintln!(
+        "mixed readonly load and [9040]u32 copy: calc Text bytes {}->{}",
+        before.size, after.size
+    );
+    for image in &linked {
+        assert_eq!(tests::execute_steps(&image.image, 400_000), 9);
     }
 }
 
