@@ -88,6 +88,7 @@ pub(super) fn lower_typed_body(
 
 pub(super) struct BodyLowerer<'a> {
     defer_value_evaluation: bool,
+    discarded_constant_input: bool,
     package_id: PackageId,
     universe: &'a [TypePackage],
     types: &'a mut crate::semantic::TypeTable,
@@ -207,6 +208,7 @@ impl<'a> BodyLowerer<'a> {
             poisoned_names: BTreeSet::new(),
             suppressed_failure: false,
             defer_value_evaluation: false,
+            discarded_constant_input: false,
             sources: None,
             write_target: None,
         }

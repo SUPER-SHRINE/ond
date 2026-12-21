@@ -111,10 +111,11 @@ pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
         ExprKind::Unary { operand, .. } => is_constant(operand, types),
         ExprKind::Binary { lhs, rhs, .. } => is_constant(lhs, types) && is_constant(rhs, types),
         ExprKind::Cast { value } => {
-            !matches!(
-                types.underlying_kind(expr.ty),
-                Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
-            ) && !types.is_raw_pointer(value.ty)
+            // A constant managed reference is nil and remains nil under this cast.
+            (!matches!(types.underlying_kind(expr.ty), Some(TypeKind::Pointer(_)))
+                || types.underlying_id(expr.ty) == types.underlying_id(value.ty))
+                && !types.is_raw_pointer(expr.ty)
+                && !types.is_raw_pointer(value.ty)
                 && is_constant(value, types)
         }
         _ => false,

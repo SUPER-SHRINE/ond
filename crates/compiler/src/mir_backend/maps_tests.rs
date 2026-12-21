@@ -1,6 +1,59 @@
 use super::tests::{Fixture, execute_steps, run};
 
 #[test]
+fn map_literal_evaluation_allocates_fresh_maps_and_writes_in_source_order() {
+    run(
+        r#"
+type Table map[u32]map[string]*u32
+var number: u32 = 8
+var saved = Table{1: map[string]*u32{"x": &number},}
+var order: u32
+func mark(digit: u32, result: u32) -> u32 {
+    order = order * 10 + digit
+    return result
+}
+func empty() -> map[u32]u32 { return map[u32]u32{} }
+func calc() -> u32 {
+    var nilMap: map[u32]u32
+    if nilMap != nil { return 1 }
+    var first = empty()
+    var second = empty()
+    if first == nil || second == nil { return 2 }
+    first[0] = 9
+    if len(second) != 0 || first[0] != 9 { return 3 }
+    var map = map[u32]u32{mark(1, 0): mark(2, 7), mark(3, 0): mark(4, 42),}
+    if order != 1234 || len(map) != 1 || len(saved) != 1 || *saved[1]["x"] != 8 { return 4 }
+    var flag = false
+    var keyed = map[[1]bool]u32{[1]bool{true}: 7, [1]bool{true || flag}: map[0]}
+    return keyed[[1]bool{true}]
+}"#,
+        "calc()",
+        42,
+    );
+}
+
+#[test]
+fn map_literal_roots_survive_collection_during_entry_evaluation() {
+    let fixture = Fixture::new(
+        r#"
+package main
+func allocate() -> *u32 {
+    for i := 0; i < 60; i++ { _ = make([]u8, 4000) }
+    var n: u32 = 22
+    return &n
+}
+func main() {
+    var first: u32 = 20
+    var key: u32 = 2
+    var m = map[*u32]*u32{nil: &first, &key: allocate()}
+    unsafe { *(4294934608 as raw *u32) = *m[nil] + *m[&key] }
+}"#,
+    );
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(execute_steps(&image, 6_000_000), 42);
+}
+
+#[test]
 fn collection_iteration_reads_live_elements_and_holds_the_original_target() {
     run(
         r#"

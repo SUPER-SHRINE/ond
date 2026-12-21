@@ -730,6 +730,28 @@ impl FunctionBuilder<'_> {
                 };
                 mir::InstructionKind::MapMake { hint }
             }
+            hir::ExprKind::MapLiteral(entries) => {
+                let hint = self.emit_value(
+                    mir::TypeId::U32,
+                    mir::InstructionKind::Constant(mir::Constant::Integer {
+                        bits: u64::from(u32::try_from(entries.len()).ok()?),
+                        ty: mir::TypeId::U32,
+                    }),
+                    expr.span,
+                );
+                let map = self.emit_value(
+                    expr.ty,
+                    mir::InstructionKind::MapMake { hint: Some(hint) },
+                    expr.span,
+                );
+                for (key, value) in entries {
+                    let span = Span::new(key.span.file, key.span.start, value.span.end);
+                    let key = self.lower_expr(key)?;
+                    let value = Some(self.lower_expr(value)?);
+                    self.emit_effect(mir::InstructionKind::MapWrite { map, key, value }, span);
+                }
+                return Some(map);
+            }
             hir::ExprKind::MapLookup { map, key } => mir::InstructionKind::MapLookup {
                 map: self.lower_expr(map)?,
                 key: self.lower_expr(key)?,

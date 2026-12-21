@@ -1,12 +1,60 @@
 //! Built-in map operations. Reads name no place and mutation is statement-only.
 use super::BodyLowerer;
 use crate::{
+    constant::{equality_key, evaluate},
     ir::{ast, hir},
     semantic::{TypeId, TypeKind},
     source::Span,
 };
+use std::collections::BTreeSet;
 
 impl BodyLowerer<'_> {
+    pub(super) fn lower_map_literal(
+        &mut self,
+        ty: TypeId,
+        (key_type, value_type): (TypeId, TypeId),
+        elements: &[ast::CompositeElement],
+        span: Span,
+        lower_element: fn(&mut Self, &ast::Expr, Option<TypeId>) -> Option<hir::Expr>,
+    ) -> Option<hir::Expr> {
+        if self.constant_depth != 0 {
+            return self.fail(span, "map literal requires a runtime value");
+        }
+        if !self.types.supports_value_equality(key_type) {
+            return self.fail(span, "map key type must support builtin equality");
+        }
+        if u32::try_from(elements.len()).is_err() {
+            return self.fail(span, "map literal has too many entries");
+        }
+        let mut entries = Vec::with_capacity(elements.len());
+        let mut seen = BTreeSet::new();
+        for element in elements {
+            let Some(source_key) = &element.key else {
+                return self.fail(element.span, "map literal entry requires a key");
+            };
+            // Some value contexts fold a short circuit with a nonconstant operand
+            // or substitute zero for a skipped invalid value. Neither forms a key constant.
+            let previous = std::mem::take(&mut self.discarded_constant_input);
+            let key = lower_element(self, source_key, Some(key_type));
+            let discarded = std::mem::replace(&mut self.discarded_constant_input, previous);
+            let key = key?;
+            if !discarded
+                && let Ok(folded) = evaluate(&self.static_source_value(&key), self.types)
+                && let Some(identity) = equality_key(&folded.kind)
+                && !seen.insert(identity)
+            {
+                return self.fail(source_key.span(), "duplicate constant key in map literal");
+            }
+            let value = lower_element(self, &element.value, Some(value_type))?;
+            entries.push((key, value));
+        }
+        Some(hir::Expr {
+            kind: hir::ExprKind::MapLiteral(entries),
+            ty,
+            span,
+        })
+    }
+
     pub(super) fn map_types(&self, ty: TypeId) -> Option<(TypeId, TypeId)> {
         match self.types.underlying_kind(ty)? {
             TypeKind::Map { key, value } => Some((*key, *value)),

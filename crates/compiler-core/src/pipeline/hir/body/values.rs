@@ -10,7 +10,7 @@ impl BodyLowerer<'_> {
         if !matches!(op, ast::BinaryOp::AndAnd | ast::BinaryOp::OrOr) {
             return None;
         }
-        let value = crate::constant::evaluate(lhs, self.types).ok()?;
+        let value = crate::constant::evaluate(&self.static_source_value(lhs), self.types).ok()?;
         match (op, value.kind) {
             (ast::BinaryOp::AndAnd, hir::ExprKind::Bool(false)) => Some(false),
             (ast::BinaryOp::OrOr, hir::ExprKind::Bool(true)) => Some(true),
@@ -63,6 +63,7 @@ impl BodyLowerer<'_> {
         if let hir::ExprKind::Binary { op, lhs, .. } = &value.kind {
             if let Some(result) = self.short_circuit_result(*op, lhs) {
                 if self.constant_depth == 0 {
+                    self.discarded_constant_input = true;
                     value.kind = hir::ExprKind::Bool(result);
                 }
                 return Some(value);
@@ -124,7 +125,7 @@ impl BodyLowerer<'_> {
 
     // Readonly static storage retains the value of its source constant. Resolve
     // that value before the ordinary folding boundary, while preserving places.
-    fn static_source_value(&self, value: &hir::Expr) -> hir::Expr {
+    pub(super) fn static_source_value(&self, value: &hir::Expr) -> hir::Expr {
         use hir::ExprKind as E;
         let mut value = value.clone();
         let recurse = |value: &mut Box<hir::Expr>| **value = self.static_source_value(value);
@@ -145,6 +146,26 @@ impl BodyLowerer<'_> {
             E::Unary { operand, .. }
             | E::Cast { value: operand }
             | E::EvaluatedLength { value: operand, .. } => recurse(operand),
+            E::SliceMeasure {
+                slice,
+                capacity: false,
+            } if matches!(
+                self.types.underlying_kind(slice.ty),
+                Some(crate::semantic::TypeKind::String)
+            ) =>
+            {
+                recurse(slice);
+            }
+            E::SliceRange { base, lo, hi }
+                if matches!(
+                    self.types.underlying_kind(base.ty),
+                    Some(crate::semantic::TypeKind::String)
+                ) =>
+            {
+                recurse(base);
+                recurse(lo);
+                recurse(hi);
+            }
             E::Binary { lhs, rhs, .. } => {
                 recurse(lhs);
                 recurse(rhs);

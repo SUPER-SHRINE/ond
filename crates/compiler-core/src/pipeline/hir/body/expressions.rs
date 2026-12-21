@@ -65,7 +65,10 @@ impl BodyLowerer<'_> {
         {
             let kind = match crate::numeric_literal::fixed(text, fraction, negative) {
                 Ok(bits) => hir::ExprKind::Fixed(bits),
-                Err(_) if self.defer_value_evaluation => hir::ExprKind::Zero,
+                Err(_) if self.defer_value_evaluation => {
+                    self.discarded_constant_input = true;
+                    hir::ExprKind::Zero
+                }
                 Err(message) => return self.fail(expr.span(), message),
             };
             return Some(hir::Expr {
@@ -322,10 +325,15 @@ impl BodyLowerer<'_> {
                     // Keep the RHS for constant eligibility and static checks,
                     // but do not evaluate values on a provably skipped branch.
                     let saved = self.defer_value_evaluation;
-                    self.defer_value_evaluation =
-                        saved || self.short_circuit_result(*op, &lhs).is_some();
+                    let skipped = self.short_circuit_result(*op, &lhs).is_some();
+                    let discarded_before_rhs = self.discarded_constant_input;
+                    self.defer_value_evaluation = saved || skipped;
                     let rhs = self.lower_expr(rhs, Some(lhs.ty));
                     self.defer_value_evaluation = saved;
+                    if skipped {
+                        // Placeholders used for skipped values cannot affect this result.
+                        self.discarded_constant_input = discarded_before_rhs;
+                    }
                     let rhs = rhs?;
                     return Some(hir::Expr {
                         ty: lhs.ty,
