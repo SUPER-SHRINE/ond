@@ -48,7 +48,7 @@ Phase列は観測操作を次のように指定する。
 | --- | --- |
 | Parse | projectを読み込み、token化と構文解析を行う。受理は構文の成立を表し、構文解釈期待は表に記した結合・型形式を照合する |
 | Core | project全体の名前・型・定数・静的条件を検査する。成功時は記載された宣言の型と値を照合する |
-| MemoryVm | Coreの検査後、freshなglobal zero/constant初期化状態で記載された関数を指定argument列により1回呼び、返値列、fault、実行済みeffectを照合する |
+| MemoryVm | Coreの検査後、[初期化とエントリ](../../language/v1/execution.md#初期化とエントリ)に従ってfreshなglobalを初期化する。`main.main`の自動呼出しに代えて指定関数を指定argument列で1回呼び、返値列、fault、実行済みeffectを照合する |
 
 `accept`単独は当該phaseの成功を表し、表の値欄に型・値が記載されている場合はそれらも比較する。\
 `reject`は当該phaseで入力の不成立を診断して失敗することを表し、[診断と成功結果](../../language/v1/declarations.md#診断と成功結果)の原因位置と独立したエラーの収集を比較する。\

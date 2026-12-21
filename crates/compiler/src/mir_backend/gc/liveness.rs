@@ -10,6 +10,7 @@ pub(in crate::mir_backend) fn promoted(
     types: &mir::TypeTable,
     f: &Function,
     known: &escape::NoEscape,
+    package_initializer: bool,
 ) -> BTreeSet<LocalId> {
     let instructions = f.blocks.iter().flat_map(|block| &block.instructions);
     let mut escaping = BTreeSet::new();
@@ -32,7 +33,9 @@ pub(in crate::mir_backend) fn promoted(
     addresses
         .into_iter()
         .filter_map(|(local, reference)| {
-            (escaping.contains(&reference)
+            // A package initializer's literal address allocates even when discarded.
+            (package_initializer
+                || escaping.contains(&reference)
                 || contains_references(types, f.locals[local.0 as usize].ty))
             .then_some(local)
         })
@@ -126,10 +129,11 @@ impl Liveness {
                         .filter_map(|storage| match *storage {
                             Storage::Value(id) => {
                                 let ty = f.values[id.0 as usize].ty;
-                                contains_references(types, ty).then(|| Root {
-                                    offset: frame.value(id),
-                                    ty: Some(ty),
-                                })
+                                (!frame.initializer.inlined(id) && contains_references(types, ty))
+                                    .then(|| Root {
+                                        offset: frame.value(id),
+                                        ty: Some(ty),
+                                    })
                             }
                             Storage::Local(id, offset) => {
                                 let offset = frame.local(id) + offset;

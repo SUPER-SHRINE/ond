@@ -201,6 +201,16 @@ impl BodyLowerer<'_> {
         self.constant_use(value, expected, span)
     }
 
+    pub(in super::super) fn constant_array_length(
+        &mut self,
+        source: &ast::Expr,
+    ) -> Option<hir::Expr> {
+        let previous = std::mem::replace(&mut self.in_array_length, true);
+        let value = self.constant_expr(source, None);
+        self.in_array_length = previous;
+        value
+    }
+
     pub(in super::super) fn constant_expr(
         &mut self,
         source: &ast::Expr,
@@ -215,8 +225,11 @@ impl BodyLowerer<'_> {
         self.constant_depth += 1;
         let expr = self.lower_expr(source, expected);
         self.constant_depth -= 1;
-        let expr = expr?;
-        match crate::constant::evaluate(&expr, self.types) {
+        self.evaluate_constant(&expr?, source.span())
+    }
+
+    pub(super) fn evaluate_constant(&mut self, expr: &hir::Expr, span: Span) -> Option<hir::Expr> {
+        match crate::constant::evaluate(expr, self.types) {
             Ok(value) => {
                 self.record_evaluated(&value);
                 Some(value)
@@ -227,7 +240,7 @@ impl BodyLowerer<'_> {
                         op: ast::UnaryOp::Minus,
                         operand,
                     } if matches!(operand.kind, hir::ExprKind::Integer(_)) => operand.span,
-                    _ => source.span(),
+                    _ => span,
                 };
                 self.fail(span, message)
             }

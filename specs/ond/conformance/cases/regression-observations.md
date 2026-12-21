@@ -806,7 +806,45 @@ func swap(x: i32) -> i32 {
 | main.branches([2]) | [9] |
 | main.swap([0]) | [2] |
 
-## runtime_global_initializers_are_rejected
+## パッケージレベルの初期値と格納先参照
+<!-- ond-spec-id: conformance/regression/package-variable-initializers -->
+
+要件は`INIT-02`、規範定義元は[パッケージレベルの変数の初期値](../../language/v1/execution.md#パッケージレベルの変数の初期値)とする。\
+次の入力をCoreで受理し、MemoryVmで`main.result([])`を呼ぶと返値列は`[13, 11, 3, 5, 23]`となる。
+
+```ond
+package main
+type Point struct { Value: u32 }
+type Data struct { Points: [2]*Point; Stored: [3]u32 }
+const Tail: u32 = 2
+var Forward, Number = &Number, 13 as u32
+var Reference = &Record.Stored[Tail]
+var Record = Data{Points: [2]*Point{&Point{Value: 3}, &Point{Value: 5}}, Stored: [3]u32{7, 9, 11}}
+var Pointer = &[3]u32{17, 19, 23}
+func main() { _ = result }
+func result() -> (u32, u32, u32, u32, u32) {
+    return *Forward, *Reference, Record.Points[0].Value, Record.Points[1].Value, Pointer[Tail]
+}
+```
+
+次の入力をCoreで受理し、MemoryVmで`main.result([])`を呼ぶと返値列は`[17, 23, 19, 29, 31, 3]`となる。
+
+```ond
+package main
+type Node struct { Next: *Node; Value: u32 }
+const Index: u32 = 2
+var Root = Node{Next: &Root, Value: 17}
+var First = Node{Next: &Second, Value: 19}
+var Second = Node{Next: &First, Value: 23}
+var Fixed = [1]Node{Node{Next: &Fixed[0], Value: 29}}
+var Inferred = [...]Node{Index: Node{Next: &Inferred[Index], Value: 31}}
+func main() { _ = result }
+func result() -> (u32, u32, u32, u32, u32, u32) {
+    return Root.Next.Value, First.Next.Value, Second.Next.Value, Fixed[0].Next.Value, Inferred[Index].Next.Value, len(Inferred)
+}
+```
+
+## 成立しないパッケージレベルの初期値
 <!-- ond-spec-id: conformance/regression/runtime-global-initializers-are-rejected -->
 
 要件は`INIT-02`である。\
@@ -815,17 +853,45 @@ func swap(x: i32) -> i32 {
 ```ond
 package main
 DECLARATION
-func makeValue() -> i32 { return 1; }
+func create() -> i32 { return 1; }
 func pair() -> (i32, i32) { return 1, 2; }
+func effect() -> bool { return true; }
 func main() {}
 ```
 
 | DECLARATION |
 | --- |
-| <code>var Value = make()</code> |
+| <code>var Value = create()</code> |
 | <code>var A = 1<br>var B = A</code> |
-| <code>type Point struct { x: i32 }<br>var Value = &amp;Point{x: 1}</code> |
 | <code>var A, B = pair()</code> |
+| <code>var Items = [1]i32{create()}</code> |
+| <code>var Items = []i32{create()}</code> |
+| <code>var Items = append([]u32{}, 1)</code> |
+| <code>var N: u32 = 1<br>var Items = make([]u32, N)</code> |
+| <code>var N: u32 = 1<br>var Items = make(map[u32]u32, N)</code> |
+| <code>var Data: [3]u32<br>var N: u32 = 1<br>var Value = &amp;Data[N]</code> |
+| <code>var Data: [3]u32<br>var Value = &amp;Data[3]</code> |
+| <code>var Data = []u32{1}<br>var Value = &amp;Data[0]</code> |
+| <code>var Data = &amp;[3]u32{}<br>var Value = &amp;Data[1]</code> |
+| <code>const Data = [3]u32{}<br>var Value = &amp;Data[1]</code> |
+| <code>type Inner struct { X: u32 }<br>type Outer struct { Inner }<br>var Data: Outer<br>var Value = &amp;Data.X</code> |
+| <code>var Value = &amp;[]u32{1}</code> |
+| <code>var Value = make([]u32, 2, 1)</code> |
+| <code>var Value = make(map[u32]u32, 1 as i32)</code> |
+| <code>const Value = &amp;[1]u8{}</code> |
+| <code>var A = &amp;B<br>var B = &amp;A</code> |
+| <code>var Data = [2]u32{len([1]bool{false &amp;&amp; effect()}): 21}</code> |
+| <code>var Flag = true<br>var Data = &amp;[2]u32{len([1]bool{false &amp;&amp; Flag}): 21}</code> |
+| <code>type Node struct { Next: *Node }<br>var Root = Node{Next: &amp;Root.Next}</code> |
+
+配列長の検査では、同じtemplateへ次の宣言を入れ、Coreが可変グローバルを参照する該当の`len`の引数にcompile errorを報告することを確認する。
+
+| DECLARATION | 原因位置 |
+| --- | --- |
+| <code>var Ref = &amp;A<br>var A = [len(A)]u8{}</code> | `len(A)`の`A` |
+| <code>type Row [len(A)]u32<br>var A = Row{}</code> | `len(A)`の`A` |
+| <code>var A = make([][len(A)]u32, 1)</code> | `len(A)`の`A` |
+| <code>var A = [len(B)]u8{}<br>var B = [len(A)]u8{}</code> | `len(B)`の`B`と`len(A)`の`A` |
 
 ## reports_cycles_and_private_imports
 <!-- ond-spec-id: conformance/regression/reports-cycles-and-private-imports -->

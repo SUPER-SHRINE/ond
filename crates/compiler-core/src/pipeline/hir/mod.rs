@@ -14,6 +14,7 @@ pub(crate) mod generation;
 mod identity;
 #[cfg(test)]
 mod identity_tests;
+mod initialization;
 mod operators;
 mod types;
 mod usage;
@@ -663,6 +664,7 @@ fn lower_context_with_generation(
             &import_names_by_file,
         ));
 
+        let initializer = initialization::lower(&package.logical_path, &items, &types);
         packages.push(hir::Package {
             id: source_package.id,
             name: expected_name,
@@ -673,7 +675,7 @@ fn lower_context_with_generation(
             items,
             statics,
             generated_functions: Vec::new(),
-            initializer: None,
+            initializer,
         });
     }
 

@@ -67,3 +67,46 @@ fault付き検査では、`main.Data`の先頭要素への2回目の32-bit read�
 外部のlayout値は[Data Layout](../../targets/kagura-v1/machine.md#5-data-layout)、ABIは[引数](../../targets/kagura-v1/abi.md#4-arguments)と[戻り値](../../targets/kagura-v1/abi.md#5-return-values)、local storageの寿命と配置のcaseは[MEM-05](./memory-placement.md)を参照する。\
 外部のglobal値と初期化は[global入力](./regression-observations.md#globals_are_zeroed_or_initialized_from_compile_time_values)、Object条件は[成果物](../../artifacts.md#object)を定義元とする。\
 実装検査IDのscopeと対応規範は[Sourceとの管理境界](../../../../AGENTS.md#sourceとの管理境界)に記す。
+
+## パッケージ初期化後の格納先と参照
+<!-- ond-spec-id: conformance/kagura-regression/package-variables-storage -->
+
+要件は`INIT-02`とし、[初期値の規則](../../language/v1/execution.md#パッケージレベルの変数の初期値)、[data layout](../../targets/kagura-v1/machine.md#5-data-layout)、[Objectの配置](../../artifacts.md#object)を適用する。\
+本書の共通条件で次の`main.ond`を実行し、正常終了、OUTPUTの先頭wordが41、以下の配置を比較する。
+
+- `Ref`、`Root`、`ZeroA`、`ZeroB`、`Slice`、`Large`のsymbolはBssに属する
+- `Ref`のbase wordは`Large`のsymbol address、offset wordは`4095 * 4`
+- `Root`、`ZeroA`、`ZeroB`、`Slice`のbase wordはそれぞれheap範囲内
+
+```ond
+package main
+type Empty struct {}
+type Bundle struct { Items: []*[2]u32; Table: map[u32]u32 }
+const N: u32 = 2
+var Ref = &Large[4095]
+var Root = &Bundle{Items: []*[2]u32{&[2]u32{7, 13}, &[2]u32{7, 13}}, Table: make(map[u32]u32, N)}
+var ZeroA, ZeroB = &Empty{}, &Empty{}
+var Slice = make([]u32, N, N + 2)
+var Large = [4096]u32{4095: 19}
+func main() {
+    Root.Table[7] = Root.Items[0][1]
+    Slice[0] = 3
+    if Root.Items[0] == Root.Items[1] || ZeroA == nil || ZeroB == nil || ZeroA == ZeroB { return }
+    unsafe { *(4294934608 as raw *u32) = *Ref + Root.Table[7] + Slice[0] + len(Slice) + cap(Slice) }
+}
+```
+
+## パッケージ初期化中の確保失敗
+<!-- ond-spec-id: conformance/kagura-regression/package-initialization-allocation-fault -->
+
+要件は`INIT-01`と`INIT-02`であり、定義元は[初期化とエントリ](../../language/v1/execution.md#初期化とエントリ)および[heap allocator](../../targets/kagura-v1/machine.md#31-heap-allocator)とする。\
+次の`main.ond`を共通条件で実行し、確保に必要な容量がheap範囲に収まらないためInvalidInstruction faultで停止することを確認する。\
+停止時点で`Before`は17、`After`は0、OUTPUTの先頭wordは0、EXITはSENTINELとする。
+
+```ond
+package main
+var Before: u32 = 17
+var _ = &[65536]u32{}
+var After: u32 = 41
+func main() { unsafe { *(4294934608 as raw *u32) = 42 } }
+```

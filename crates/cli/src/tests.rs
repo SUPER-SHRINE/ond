@@ -661,6 +661,41 @@ fn serialized_packages_link_identically_to_full_codegen_without_runtime_initiali
     );
 }
 
+#[test]
+fn serialized_packages_keep_runtime_initializers_on_cache_hits() {
+    let f = Fixture::new();
+    f.put("leaf/leaf.ond", "package leaf\nvar Data = [2]u32{7, 13}\nvar Slice = []u32{19, 23}\nfunc Value() -> i32 { return 1 }\n");
+    f.put("main.ond", "package main\nimport \"test/leaf\"\nvar Data = &leaf.Data[1]\nvar Slice = &leaf.Slice\nfunc main() { _ = *Data + (*Slice)[0] }\n");
+    let id = compiler_identity().unwrap();
+    let cold = compile(f.request(), &id).unwrap();
+    let warm = compile(f.request(), &id).unwrap();
+    assert!(!warm.frontend_ran);
+    let loaded = crate::input::load(&f.request()).unwrap();
+    let (full, _) = ond_compiler_core::compile_loaded_project_with_generation(loaded).unwrap();
+    let metadata = ond_compiler::program::ProgramMetadata::from_mir(&full.mir).unwrap();
+    let expected = ["test/leaf", "test"].map(|path| {
+        let reference = cold
+            .manifest
+            .packages
+            .iter()
+            .find(|p| p.package == path)
+            .unwrap();
+        cache::read_artifact(reference)
+            .unwrap()
+            .initializer
+            .unwrap()
+    });
+    assert_eq!(metadata.initializers, expected);
+    assert_eq!(cold.manifest.program.initializers, expected);
+    assert_eq!(warm.manifest.program.initializers, expected);
+    let first = link(request_link(cold.manifest)).unwrap();
+    let second = link(request_link(warm.manifest)).unwrap();
+    assert_eq!(
+        cache::encode(&first).unwrap(),
+        cache::encode(&second).unwrap()
+    );
+}
+
 #[path = "test_build_tests.rs"]
 mod test_build;
 

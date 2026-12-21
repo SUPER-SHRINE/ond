@@ -6,6 +6,150 @@ use super::{
 use std::fs;
 
 #[test]
+fn dense_package_array_initialization_fits_the_startup_stack() {
+    let values = (1..=2048)
+        .map(|value| value.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    run(
+        &format!("var Pointer = &Data[17]\nvar Data = [2048]u32{{{values}}}"),
+        "*Pointer + Data[2047]",
+        2066,
+    );
+}
+
+#[test]
+fn package_initializer_constant_stores_keep_the_base_across_wide_far_offsets() {
+    let fixture = Fixture::new(
+        r#"package main
+var Data = &[4100]u64{4095: 4294967297, 4096: 8589934594, 4097: 12884901891}
+func result() -> u32 {
+    if Data[4095] != 4294967297 || Data[4096] != 8589934594 || Data[4097] != 12884901891 { return 0 }
+    return 42
+}
+func main() { unsafe { *(4294934608 as raw *u32) = result() } }
+"#,
+    );
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(super::tests::execute_steps(&image, 2_000_000), 42);
+}
+
+#[test]
+fn package_initializers_use_heap_and_existing_global_storage() {
+    use kagura::Bus;
+
+    let fixture = Fixture::new(
+        r#"package main
+type Empty struct {}
+type Bundle struct { Items: []*[2]u32; Table: map[u32]u32 }
+const N: u32 = 2
+var Ref = &Large[4095]
+var Root = &Bundle{Items: []*[2]u32{&[2]u32{7, 13}, &[2]u32{7, 13}}, Table: make(map[u32]u32, N)}
+var ZeroA, ZeroB = &Empty{}, &Empty{}
+var Slice = make([]u32, N, N + 2)
+var Large = [4096]u32{4095: 19}
+func main() {
+    Root.Table[7] = Root.Items[0][1]
+    Slice[0] = 3
+    if Root.Items[0] == Root.Items[1] || ZeroA == nil || ZeroB == nil || ZeroA == ZeroB { return }
+    unsafe { *(4294934608 as raw *u32) = *Ref + Root.Table[7] + Slice[0] + len(Slice) + cap(Slice) }
+}
+"#,
+    );
+    let compilation = crate::compile_project(&fixture.0).unwrap();
+    let obj = compilation
+        .objects
+        .iter()
+        .find(|object| object.name == ".")
+        .unwrap();
+    for name in [
+        "main.Ref",
+        "main.Root",
+        "main.ZeroA",
+        "main.ZeroB",
+        "main.Slice",
+        "main.Large",
+    ] {
+        let symbol = obj
+            .symbols
+            .iter()
+            .find(|symbol| symbol.name == name)
+            .unwrap();
+        assert_eq!(symbol.section, Some(SectionKind::Bss));
+    }
+    let image = crate::test_support::build_compilation(&compilation).unwrap();
+    let (mut cpu, mut bus, _) = super::tests::machine(&image);
+    for _ in 0..200_000 {
+        cpu.step(&mut bus).unwrap();
+        if bus.read32(0xffff8040).unwrap() != 0xdeadbeef {
+            assert_eq!(bus.read32(0xffff8040).unwrap(), 0);
+            assert_eq!(bus.read32(0xffff8050).unwrap(), 41);
+            let read =
+                |bus: &mut kagura::DefaultBus, symbol| bus.read32(image.symbols[symbol]).unwrap();
+            assert_eq!(read(&mut bus, "main.Ref"), image.symbols["main.Large"]);
+            assert_eq!(bus.read32(image.symbols["main.Ref"] + 4).unwrap(), 4095 * 4);
+            for symbol in ["main.Root", "main.ZeroA", "main.ZeroB", "main.Slice"] {
+                assert!(
+                    (image.heap_base..image.stack_bottom).contains(&read(&mut bus, symbol)),
+                    "{symbol}"
+                );
+            }
+            return;
+        }
+    }
+    panic!("initialization never reached normal exit");
+}
+
+#[test]
+fn package_initializer_keeps_pending_and_global_references_alive_across_collection() {
+    let fixture = Fixture::new(
+        r#"package main
+type Pair struct { First: *[2]u32; Second: []u32 }
+var First = &[2]u32{19, 23}
+var _ = make([]u32, 8000)
+var Next = Pair{First: &[2]u32{11, 12}, Second: make([]u32, 8000)}
+func value() -> u32 {
+    Next.Second = []u32{}
+    for i := 0 as u32; i < 4; i += 1 {
+        _ = make([]u32, 8000)
+    }
+    return First[0] + Next.First[1]
+}
+func main() { unsafe { *(4294934608 as raw *u32) = value() } }
+"#,
+    );
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    assert_eq!(super::tests::execute_steps(&image, 2_000_000), 31);
+}
+
+#[test]
+fn package_initializer_allocation_fault_stops_before_later_values_and_main() {
+    use kagura::{Bus, FaultCode};
+
+    let fixture = Fixture::new(
+        r#"package main
+var Before: u32 = 17
+var _ = &[65536]u32{}
+var After: u32 = 41
+func main() { unsafe { *(4294934608 as raw *u32) = 42 } }
+"#,
+    );
+    let image = crate::test_support::compile_image(&fixture.0).unwrap();
+    let (mut cpu, mut bus, _) = super::tests::machine(&image);
+    for _ in 0..200_000 {
+        if let Err(fault) = cpu.step(&mut bus) {
+            assert_eq!(fault.code(), FaultCode::InvalidInstruction);
+            assert_eq!(bus.read32(image.symbols["main.Before"]).unwrap(), 17);
+            assert_eq!(bus.read32(image.symbols["main.After"]).unwrap(), 0);
+            assert_eq!(bus.read32(0xffff8050).unwrap(), 0);
+            assert_eq!(bus.read32(0xffff8040).unwrap(), 0xdeadbeef);
+            return;
+        }
+    }
+    panic!("oversized discarded referent did not trap");
+}
+
+#[test]
 fn here_reports_own_and_external_package_paths_without_changing_debug_paths() {
     let fixture = Fixture::new(
         "package main\nimport own \"test/shared\"\nimport external \"shared\"\nfunc main(){if own.File()==\"test/shared/shared.ond [2]\" && external.File()==\"shared/lib.ond [2]\"{unsafe{*(4294934608 as raw *u32)=1}}}",

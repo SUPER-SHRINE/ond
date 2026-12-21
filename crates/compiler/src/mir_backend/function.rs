@@ -170,7 +170,20 @@ fn lower_body_using(
     } else {
         private_array_copy::Plan::default()
     };
-    let frame = Frame::new(f, &p.types, &abi, &private_copies, &e.noescape)?;
+    let package_initializer = p.packages.iter().any(|package| {
+        package
+            .initializer
+            .as_ref()
+            .is_some_and(|initializer| initializer.name == f.name)
+    });
+    let frame = Frame::new(
+        f,
+        &p.types,
+        &abi,
+        &private_copies,
+        &e.noescape,
+        package_initializer,
+    )?;
     let gc_roots = gc::Liveness::new(&p.types, f, &frame)?;
     let function_start = e.offset(f.span)?;
     let mut unwind = vec![PendingUnwindRow {
@@ -303,8 +316,14 @@ fn lower_body_using(
     for b in &f.blocks {
         cx.e.bind(cx.labels[b.id.0 as usize]);
         cx.retained = None;
+        let mut initializer_base = None;
         for i in &b.instructions {
             if proven_bounds.contains(&i.id) {
+                continue;
+            }
+            if let mir::InstructionKind::Constant(_) = i.kind
+                && cx.frame.initializer.inlined(i.results[0])
+            {
                 continue;
             }
             cx.previous = cx.retained.take();
@@ -312,15 +331,30 @@ fn lower_body_using(
                 continue;
             }
             let start = cx.e.offset(i.span)?;
-            if let Some(&value) = private_copies.copies.get(&i.id) {
-                let mir::InstructionKind::AggregateCopy { destination, .. } = &i.kind else {
-                    unreachable!("planned aggregate copy");
+            if let Some(store) = cx.frame.initializer.stores.get(&i.id) {
+                let mir::InstructionKind::Store { place, .. } = &i.kind else {
+                    unreachable!("planned initializer store");
                 };
-                // The ValueId already captures the RHS. Keep the destination
-                // access and source range at the original copy.
-                cx.store(destination, value, i.span)?;
-            } else if !aggregates.as_mut().is_some_and(|a| a.emit(&mut cx, i)) {
-                cx.instruction(i, quotients.get(&i.id).copied())?;
+                store.emit(
+                    &p.types,
+                    &cx.frame,
+                    cx.e,
+                    place,
+                    &mut initializer_base,
+                    i.span,
+                )?;
+            } else {
+                initializer_base = None;
+                if let Some(&value) = private_copies.copies.get(&i.id) {
+                    let mir::InstructionKind::AggregateCopy { destination, .. } = &i.kind else {
+                        unreachable!("planned aggregate copy");
+                    };
+                    // The ValueId already captures the RHS. Keep the destination
+                    // access and source range at the original copy.
+                    cx.store(destination, value, i.span)?;
+                } else if !aggregates.as_mut().is_some_and(|a| a.emit(&mut cx, i)) {
+                    cx.instruction(i, quotients.get(&i.id).copied())?;
+                }
             }
             let end = cx.e.offset(i.span)?;
             let operation = instruction_operation(i, cx.e.has_call_since(start), f, &p.types);

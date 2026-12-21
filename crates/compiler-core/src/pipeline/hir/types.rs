@@ -549,7 +549,7 @@ pub(super) fn resolve_type_in_scope(
                 if let Some(scope) = scope {
                     scope.apply(&mut lowerer);
                 }
-                let evaluated = lowerer.constant_expr(len, None);
+                let evaluated = lowerer.constant_array_length(len);
                 match evaluated {
                     Some(hir::Expr {
                         kind: hir::ExprKind::Integer(value),

@@ -114,7 +114,7 @@
 | `FLOW-01` | [regression-observations](./cases/regression-observations.md) |
 | `CALL-01` | [regression-observations](./cases/regression-observations.md) |
 | `CALL-02` | [regression-observations](./cases/regression-observations.md) |
-| `INIT-01` | [build-observations](./cases/build-observations.md) |
-| `INIT-02` | [regression-observations](./cases/regression-observations.md) |
+| `INIT-01` | [build-observations](./cases/build-observations.md)、[Kaguraの確保失敗](./cases/kagura-regression-observations.md#パッケージ初期化中の確保失敗) |
+| `INIT-02` | [regression-observations](./cases/regression-observations.md)、[Kaguraの格納先と参照](./cases/kagura-regression-observations.md#パッケージ初期化後の格納先と参照) |
 | `OUT-01` | [kagura-regression-observations](./cases/kagura-regression-observations.md) |
 | `OUT-02` | [regression-observations](./cases/regression-observations.md) |
