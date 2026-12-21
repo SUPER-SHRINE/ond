@@ -171,6 +171,56 @@ func main() { _ = calc(2); }
 }
 
 #[test]
+fn local_aggregate_constants_share_one_static_per_declaration() {
+    let result = compile(
+        r#"package main
+func calc(i: u32) -> u32 {
+    const A = [2]u32{3, 5}
+    const B = [2]u32{3, 5}
+    var before = A[i]
+    var read: func(u32) -> u32 = func(j: u32) -> u32 { return A[j]; }
+    return before + A[i] + B[i] + read(i)
+}
+func main() { _ = calc(1); }
+"#,
+        None,
+    )
+    .unwrap();
+    let statics = &result.mir.packages[0].statics;
+    assert_eq!(statics.len(), 2, "{statics:#?}");
+    assert_ne!(statics[0].symbol, statics[1].symbol);
+    let (a, b) = if static_loads(&result.mir, "main.calc", &statics[0].symbol).len() == 2 {
+        (&statics[0], &statics[1])
+    } else {
+        (&statics[1], &statics[0])
+    };
+    assert_eq!(static_loads(&result.mir, "main.calc", &a.symbol).len(), 2);
+    assert_eq!(static_loads(&result.mir, "main.calc", &b.symbol).len(), 1);
+    let lambda = result.mir.packages[0]
+        .functions
+        .iter()
+        .find(|f| f.name.starts_with("main.\u{1f}lambda."))
+        .unwrap();
+    assert_eq!(static_loads(&result.mir, &lambda.name, &a.symbol).len(), 1);
+    assert!(static_loads(&result.mir, &lambda.name, &b.symbol).is_empty());
+}
+
+#[test]
+fn local_aggregate_constant_symbol_cannot_collide_with_package_constant() {
+    let result = compile(
+        "package main\nimport \"test/shared\"\nfunc calc()->u32 { return shared.Get(1) }\nfunc main() { _ = calc() }\n",
+        Some(
+            "package shared\nfunc Get(i:u32)->u32 {const T=[2]u32{1,2}; return T[i]+__ond_ro_1_43_44[i]}\nconst __ond_ro_1_43_44=[2]u32{10,20}",
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::memory_test_vm::execute(&result.mir, "main.calc", &[]).unwrap(),
+        vec![22]
+    );
+}
+
+#[test]
 fn casts_and_indices_emit_the_checked_exact_result() {
     let result = compile("package main\nfunc main() {_ = result }\nfunc result() -> i32 { var a = [2]i32{4, 7}; var x = ((2000000000 * 2) / 2000000000) as i32; return a[((2000000000 * 2) / 2000000000) - 1] + x; }\n", None).unwrap();
     assert_eq!(
