@@ -1,5 +1,32 @@
 //! Source-to-MIR regression tests for mandatory constant evaluation.
-use crate::{ir::hir, test_support::compile};
+use crate::{ir::hir, mir, test_support::compile};
+
+fn static_loads<'a>(
+    project: &'a mir::Project,
+    function: &str,
+    symbol: &str,
+) -> Vec<&'a [mir::Projection]> {
+    project
+        .packages
+        .iter()
+        .flat_map(|package| &package.functions)
+        .filter(|item| item.name == function)
+        .flat_map(|item| &item.blocks)
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match &instruction.kind {
+            mir::InstructionKind::Load {
+                place:
+                    mir::Place {
+                        base: mir::PlaceBase::Static { symbol: loaded, .. },
+                        projections,
+                        ..
+                    },
+                ..
+            } if loaded == symbol => Some(projections.as_slice()),
+            _ => None,
+        })
+        .collect()
+}
 
 #[test]
 fn string_literals_always_have_builtin_string_type() {
@@ -91,10 +118,55 @@ fn nested_aggregate_constants_and_implicit_zeros() {
 
 #[test]
 fn aggregate_constants_reach_mir_as_independent_values() {
-    let result = compile("package main\ntype S struct { x: i32; }\nconst C = [2]S{S{x: 7}}\nfunc main() {_ = result }\nfunc result() -> i32 { var a = C; a[0].x = 9; var b = C; return b[0].x; }\n", None).unwrap();
+    let result = compile(
+        r#"package main
+type S struct { x: i32; }
+const C = [2]S{S{x: 7}}
+func main() { _ = result() }
+func result() -> i32 {
+    var a = C
+    a[0].x = 9
+    var b = C
+    return b[0].x
+}
+"#,
+        None,
+    )
+    .unwrap();
+    let loads = static_loads(&result.mir, "main.result", "main.C");
+    assert_eq!(
+        loads
+            .iter()
+            .filter(|projections| projections.is_empty())
+            .count(),
+        2
+    );
     assert_eq!(
         crate::memory_test_vm::execute(&result.mir, "main.result", &[]).unwrap(),
         vec![7]
+    );
+}
+
+#[test]
+fn dynamic_reads_keep_const_aggregate_static_storage() {
+    let result = compile(
+        r#"package main
+type S struct { xs: [4]u32; }
+const T = S{xs: [4]u32{1, 2, 3, 4}}
+func calc(i: u32) -> u32 { return T.xs[i]; }
+func main() { _ = calc(2); }
+"#,
+        None,
+    )
+    .unwrap();
+    let loads = static_loads(&result.mir, "main.calc", "main.T");
+    assert!(loads.iter().any(|projections| matches!(
+        *projections,
+        [mir::Projection::Field { .. }, mir::Projection::Index { .. }]
+    )));
+    assert_eq!(
+        crate::memory_test_vm::execute(&result.mir, "main.calc", &[2]).unwrap(),
+        vec![3]
     );
 }
 

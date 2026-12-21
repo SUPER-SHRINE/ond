@@ -7,7 +7,7 @@ use crate::{
 };
 
 impl BodyLowerer<'_> {
-    fn aggregate_constant(&self, value: &hir::Expr) -> bool {
+    pub(super) fn aggregate_constant(&self, value: &hir::Expr) -> bool {
         matches!(
             self.types.underlying_kind(value.ty),
             Some(crate::semantic::TypeKind::Array { .. } | crate::semantic::TypeKind::Struct(_))
