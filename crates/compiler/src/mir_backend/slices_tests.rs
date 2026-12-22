@@ -155,15 +155,15 @@ fn named_slice_compound_index_evaluates_base_and_index_once() {
     run(
         r#"
 type Buffer []u32
-var buffer: Buffer
+var state: Buffer
 var evaluations:u32
-func receiver() -> *Buffer { evaluations += 1; return &buffer }
+func receiver() -> *Buffer { evaluations += 1; return &state }
 func index() -> u32 { evaluations += 1; return 0 }
 func calc() -> u32 {
-    buffer = []u32{20} as Buffer
+    state = []u32{20} as Buffer
     (*receiver())[index()] += 20
     if evaluations != 2 { return 0 }
-    return buffer[0] + evaluations
+    return state[0] + evaluations
 }"#,
         "calc()",
         42,

@@ -206,6 +206,9 @@ impl BodyLowerer<'_> {
                     span,
                 }
             }
+            _ if self.builtin_name(source) == Some("alloc") => {
+                self.lower_buffer_alloc(source, true)?
+            }
             _ => return self.constant_expr(source, expected),
         };
         let value = self.constant_use(value, expected, span)?;

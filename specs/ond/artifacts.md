@@ -39,7 +39,7 @@ variant名は大文字・小文字を含め以下の綴りと完全一致し、�
 | SymbolBinding | `"Local"`, `"Exported"`, `"Imported"` |
 | SymbolKind | `"Function"`, `"Object"`, `"Section"`, `"Runtime"` |
 | RelocationKind | `"Abs32"`, `"Call16"`, `"Jump16"`, `"CallSlot"`, `"JumpSlot"` |
-| Kind unit | `"Bool"`, `"U8"`, `"I8"`, `"U16"`, `"I16"`, `"U32"`, `"I32"`, `"U64"`, `"I64"`, `"F32"`, `"F64"`, `"Q16"`, `"Q32"` |
+| Kind unit | `"Bool"`, `"U8"`, `"I8"`, `"U16"`, `"I16"`, `"U32"`, `"I32"`, `"U64"`, `"I64"`, `"F32"`, `"F64"`, `"Q16"`, `"Q32"`, `"Buffer"` |
 | Kind payload | `{"Pointer": TypeRef}`, `{"RawPointer": TypeRef}`, `{"Array":{"length":u32,"element":TypeRef}}`, `{"Slice":TypeRef}`, `{"Map":{"key":TypeRef,"value":TypeRef}}`, `{"Function":Signature}`, `{"Struct":Field[]}`, `{"Interface":InterfaceMethod[]}`, `{"Defined":TypeRef}` |
 | Export | `{"Type":TypeRef}`, `{"Constant":Value}`, `{"Global":TypeRef}`, `{"Function":Signature}` |
 | ValueKind unit | `"Zero"`, `"Nil"` |
@@ -66,7 +66,7 @@ exportsはsourceの公開bindingを名前ごとに収録する。\
 | --- | --- | --- |
 | Interface | `package: string`, `types: Type[]`, `exports: map<string,Export>` | 論理package path、型配列、ASCII大文字で始まる公開名からExportへのmap |
 | Type | `name: string or null`, `kind: Kind`, `methods: ConcreteMethod[]` | 下記のnominal名または無名型のnull、型構造、宣言されたconcrete method |
-| Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32`, `String` | primitive型 |
+| Kind | `Bool`, `U8`, `I8`, `U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64`, `Q16`, `Q32`, `String`, `Buffer` | primitive型 |
 | Kind | `Pointer(TypeRef)`, `RawPointer(TypeRef)`, `Array {length: u32, element: TypeRef}`, `Slice(TypeRef)`, `Map {key: TypeRef, value: TypeRef}` | 参照先型、raw address参照先型、配列長と要素型、slice要素型、mapのkey型とvalue型 |
 | Kind | `Function(Signature)`, `Struct(Field[])`, `Interface(InterfaceMethod[])`, `Defined(TypeRef)` | 関数型、宣言順field列、合成後のinterface method集合、underlying型 |
 | Signature | `parameters: TypeRef[]`, `returns: TypeRef[]`, `variadic: bool` | receiverを除くparameter型列、戻り値型列、[可変長parameter](./language/v1/declarations.md#可変長parameter)の有無 |

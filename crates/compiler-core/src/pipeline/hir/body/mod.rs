@@ -6,6 +6,7 @@ use crate::source::{SourceDb, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::{TypePackage, resolve_type_in_scope};
+mod buffer;
 mod calls;
 mod closures;
 mod composites;

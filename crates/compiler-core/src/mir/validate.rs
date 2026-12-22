@@ -129,7 +129,8 @@ fn validate_type_table(types: &TypeTable) -> Vec<ValidationError> {
             | TypeKind::F64
             | TypeKind::Q16
             | TypeKind::Q32
-            | TypeKind::String => {}
+            | TypeKind::String
+            | TypeKind::Buffer => {}
         }
     }
     errors
@@ -342,12 +343,17 @@ impl Validator<'_> {
                 }
             }
             InstructionKind::MapNext { .. } => self.expect_results(block, instruction, 5),
-            InstructionKind::MapWrite { .. } => self.expect_results(block, instruction, 0),
+            InstructionKind::MapWrite { .. } | InstructionKind::BufferFree { .. } => {
+                self.expect_results(block, instruction, 0);
+            }
             InstructionKind::MapMake { .. } | InstructionKind::MapLen { .. } => {
                 self.expect_results(block, instruction, 1);
             }
             InstructionKind::PackClosure { .. }
             | InstructionKind::CaptureEnvironment { .. }
+            | InstructionKind::BufferAlloc { .. }
+            | InstructionKind::BufferLen { .. }
+            | InstructionKind::BufferRaw { .. }
             | InstructionKind::SliceMake { .. }
             | InstructionKind::SliceAppend { .. }
             | InstructionKind::SliceRange { .. }
@@ -375,6 +381,12 @@ impl Validator<'_> {
             InstructionKind::AddressOf(place) => {
                 self.expect_results(block, instruction, 1);
                 self.validate_place(block, place);
+                if matches!(place.base, PlaceBase::BufferElement { .. }) {
+                    self.error(
+                        Some(block),
+                        "cannot take the address of a buffer element".into(),
+                    );
+                }
                 if let PlaceBase::Pointer(value) = place.base
                     && self
                         .value_type(block, value)

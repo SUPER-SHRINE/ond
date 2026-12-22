@@ -187,6 +187,10 @@ impl Context<'_> {
                 }
                 self.f.locals[id.0 as usize].ty
             }
+            mir::PlaceBase::BufferElement { handle, index } => {
+                debug_assert!(!keep_base && p.projections.is_empty());
+                return self.buffer_element(handle, index, span);
+            }
             mir::PlaceBase::SliceElement { slice, .. } => {
                 self.load(slice, 4);
                 self.slice_element_type(self.ty(slice))

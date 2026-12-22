@@ -72,6 +72,7 @@ allocatorの外部観測は[言語のheap契約](../../language/v1/execution.md#
 <!-- ond-spec-id: conformance/cases/additional-observations -->
 
 - [Raw pointer access](./raw-pointer.md)
+- [Bufferの型検査、共有領域と解放](./buffer.md)
 - [成果物・build・link](./artifact-contracts.md)
 - [ONDX wire・配置・CLI](./executable-binaries.md)
 - [公開interfaceと型付きwire値](./interface-values.md)

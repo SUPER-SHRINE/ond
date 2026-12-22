@@ -42,7 +42,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - 浮動小数点型 `f32`、`f64`
 - `bool`
 - managed reference `*T`、raw pointer `raw *T`
-- `string`
+- `string`、`buffer`
 - `func(T1, T2) -> R`
 - `[N]T`
 - `[]T`
@@ -173,6 +173,17 @@ raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)�
 
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
 Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
+
+## Buffer
+<!-- ond-spec-id: type-system/buffers -->
+
+`buffer`は、固定長で連続した書き込み可能なバイト領域を参照する値である。\
+zero valueは領域を持たず、正の長さで確保した値は使用中と解放済みの状態を持つ。\
+値コピーは同じ領域と状態を共有し、書き込みと解放はすべてのコピーから観測できる。
+
+生成、解放、長さ、バイトアクセス、raw pointer変換は[Buffer操作](./builtins.md#buffer操作)で定める。\
+値を保持する変数やfieldのアドレスは[managed reference](./runtime-behavior.md#managed-reference)の規則で取得する。\
+到達可能性とバイト領域の生存期間は[メモリ管理](./execution.md#メモリ管理)に従う。
 
 ## Slice
 <!-- ond-spec-id: type-system/slices -->

@@ -165,6 +165,18 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                         && (cast_behavior(types, from, *to) != CastBehavior::Checked
                             || *behavior == CastBehavior::Checked)
                 }),
+                InstructionKind::BufferAlloc { size } => {
+                    u32_value(*size) && result == Some(TypeId::BUFFER)
+                }
+                InstructionKind::BufferFree { handle } => ty(*handle) == Some(TypeId::BUFFER),
+                InstructionKind::BufferLen { handle } => {
+                    ty(*handle).and_then(|ty| types.underlying_id(ty)) == Some(TypeId::BUFFER)
+                        && result == Some(TypeId::U32)
+                }
+                InstructionKind::BufferRaw { handle } => {
+                    ty(*handle).and_then(|ty| types.underlying_id(ty)) == Some(TypeId::BUFFER)
+                        && matches!(result.and_then(|ty| types.kind(ty)), Some(TypeKind::RawPointer(TypeId::U8)))
+                }
                 InstructionKind::MapMake { hint } => {
                     result.and_then(map_types).is_some() && hint.is_none_or(u32_value)
                 }

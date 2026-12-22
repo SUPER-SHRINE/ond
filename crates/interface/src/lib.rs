@@ -39,6 +39,7 @@ pub enum Kind {
     Q16,
     Q32,
     String,
+    Buffer,
     Pointer(TypeRef),
     Array { length: u32, element: TypeRef },
     Slice(TypeRef),

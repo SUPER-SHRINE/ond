@@ -693,6 +693,10 @@ pub mod hir {
             overloaded: Option<Call>,
             span: Span,
         },
+        BufferFree {
+            handle: Expr,
+            span: Span,
+        },
         MapWrite {
             map: Expr,
             key: Expr,
@@ -826,6 +830,9 @@ pub mod hir {
         },
         Composite(Vec<(u32, Expr)>),
         MapLiteral(Vec<(Expr, Expr)>),
+        BufferAlloc(Box<Expr>),
+        BufferLen(Box<Expr>),
+        BufferRaw(Box<Expr>),
         MapMake(Option<Box<Expr>>),
         MapLookup {
             map: Box<Expr>,

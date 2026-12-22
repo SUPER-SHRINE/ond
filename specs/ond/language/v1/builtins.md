@@ -18,10 +18,12 @@
 
 | Name | Form | Summary |
 | --- | --- | --- |
-| 長さ `len` | `len(value)`（配列、slice、`string`またはmap） | 要素・byte・entryの数を`u32`で返す |
+| 長さ `len` | `len(value)`（配列、slice、`string`、map、`buffer`） | 要素・byte・entryの数を`u32`で返す |
 | 容量 `cap` | `cap(value)`（`value: []T`） | slice capacityを`u32`で返す |
 | slice生成 `make` | `make(T, length[, capacity])` | zero初期化したsliceを生成する |
 | map生成 `make` | `make(M[, hint])` | 空のmapを生成する |
+| バッファ確保 `alloc` | `alloc(n)` | [バイト領域を確保する](#buffer操作) |
+| バッファ解放 `free` | `free(b)` | [バイト領域を解放する](#buffer操作) |
 | map削除 `delete` | `delete(m, k)` | 一致するentryを削除する |
 | slice追加 `append` | `append(slice, value, ...)`または`append(slice, other...)` | slice末尾へ要素を追加する |
 | `trap` | `trap "reason"` | 理由をdebug metadataへ記録し、回復不能なCPU trapで停止する |
@@ -33,7 +35,7 @@
 <!-- ond-spec-id: builtins/len-arrays -->
 
 ```ond
-var size: u32 = len(buffer)
+var size: u32 = len(bytes)
 ```
 
 配列と、underlying型が配列である名前付き型に、以下の規則を適用する。
@@ -57,6 +59,8 @@ operand 内で評価される定数変換は範囲検査の対象となり、表
 <!-- ond-spec-id: builtins/len-string -->
 
 `len(s)`は`s: string`を一度評価し、そのbyte数を`u32`値で返す。`s`が定数式の場合、この`len(s)`も定数式となる。例えば`len("日本語")`は`9`を返す。
+
+`buffer`に対する`len`は[Buffer操作](#buffer操作)に従う。
 
 ## 5. Slice組み込み
 <!-- ond-spec-id: builtins/slices -->
@@ -148,6 +152,37 @@ entryの一致は[Keyの型と照合](./types.md#keyの型と照合)に従う。
 `make`またはentry追加で必要なstorageの確保に失敗した場合、または追加後のentry数が`u32`の範囲を超える場合にはtrapで停止する。\
 `m[k]`の読取り結果は値であり、map内のstorageを参照するaddressableな式として扱わない。\
 ローカルの`var`、`:=`、`=`で左辺が2個、右辺全体がmap index式1個のときは、第1結果を上表の読取り値、第2結果を一致するentryの有無を表す`bool`値とする。型と値の順序は通常の宣言・代入規則を適用する。
+
+## Buffer操作
+<!-- ond-spec-id: builtins/buffer -->
+
+`alloc(n)`は`n`を`u32`の型文脈で一度評価し、確定型が`u32`のときに成立する。\
+`n = 0`では`buffer`のzero valueを返す。\
+`n > 0`では4バイト境界に整列した連続する`n`バイトの領域を作り、全バイトを`0`で初期化し、使用中の`buffer`値を返す。\
+領域の先頭アドレスは、確保から解放まで一定とする。\
+対象profileで必要な確保サイズを表現できない場合、または領域もしくはハンドルの確保が失敗した場合はtrapで停止する。
+
+`free(b)`は`b`を`buffer`の型文脈で一度評価し、確定型が`buffer`のときに成立する。\
+戻り値のない単独の文または[遅延呼出し](./statements.md#defer)として使用する。\
+zero valueでは状態を変えずに完了する。\
+使用中の値では、領域をその場で再利用可能にし、同じ確保を参照するすべての値を解放済みとする。\
+解放済みであればtrapで停止し、別の確保が同じアドレスを使用していてもその状態を変更しない。
+
+`len(b)`および`b[i]`では、`b`のunderlying型を`buffer`とする。\
+`len(b)`は`b`を一度評価して、使用中なら確保時の`n`、zero valueなら`0`を実行時の`u32`値で返す。\
+解放済みの値に対する`len`はtrapで停止する。
+
+`b[i]`では`b`、`i`をこの順に一度ずつ評価し、`i`を`u32`の型文脈で解決して確定型に`u32`を要求する。\
+読み取りでは`u8`値を返し、書き込みでは`u8`値を格納する。\
+各読み取りおよび各書き込みの直前に、値が解放済みでないことと、`i`が領域のバイト数未満であることを検査する。\
+解放済み、または範囲外であれば、そのアクセスを行わずtrapで停止する。\
+zero valueの範囲検査には長さ`0`を使う。\
+要素は書き込み先として成立する。要素自体のmanaged referenceを取得する式は成立しない。\
+[代入評価](./runtime-behavior.md#代入評価)の読み取りと書き込みの双方にこの検査を適用する。
+
+`unsafe`内の`b as raw *u8`は、underlying型が`buffer`の式`b`を一度評価する。\
+使用中の値から領域の先頭バイトのアドレスを得る。zero valueと解放済みの値からの変換はtrapで停止する。\
+得たraw pointerの参照先と生存期間は[raw pointer access](./runtime-behavior.md#raw-pointer-access)の規則を適用し、利用側が管理する。
 
 ## 11. 関連仕様
 <!-- ond-spec-id: builtins/related-specifications -->

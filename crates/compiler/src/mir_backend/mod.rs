@@ -7,6 +7,9 @@ mod bounds;
 mod bounds_tests;
 #[cfg(test)]
 mod branch_tests;
+mod buffer;
+#[cfg(test)]
+mod buffer_tests;
 mod calls;
 mod composition;
 #[cfg(test)]

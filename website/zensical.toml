@@ -44,6 +44,7 @@ nav = [
           { "固定小数点数" = "docs/manual/language-tour/types/builtins/fixed-point.md" },
           { "真偽値（bool）" = "docs/manual/language-tour/types/builtins/booleans.md" },
           { "文字列（string）" = "docs/manual/language-tour/types/builtins/strings.md" },
+          { "バイトバッファ（buffer）" = "docs/manual/language-tour/types/builtins/buffer.md" },
         ] },
         { "定義型" = "docs/manual/language-tour/types/defined-types.md" },
         { "型変換" = "docs/manual/language-tour/types/conversions.md" },

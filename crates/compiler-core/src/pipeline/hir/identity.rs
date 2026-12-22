@@ -116,8 +116,27 @@ fn encode(output: &mut String, id: TypeId, types: &TypeTable, universe: &[TypePa
         TypeKind::Q16 => output.push('v'),
         TypeKind::Q32 => output.push('w'),
         TypeKind::String => output.push('z'),
+        TypeKind::Buffer => output.push('B'),
         TypeKind::Pending | TypeKind::Defined { .. } => {
             unreachable!("pending and defined types must have a nominal name")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffer_identity_has_its_own_tag_in_composite_types() {
+        let mut types = TypeTable::new();
+        let array = types.intern(
+            TypeKind::Array {
+                length: 2,
+                element: TypeId::BUFFER,
+            },
+            crate::source::Span::synthetic(),
+        );
+        assert_eq!(arguments(&[TypeId::BUFFER, array], &types, &[]), "2:Ba2:B");
     }
 }

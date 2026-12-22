@@ -569,6 +569,10 @@ impl Context<'_> {
             I::StringConvert { value } => return self.string_convert(i, *value),
             I::StringIndex { base, index } => self.string_index(i, *base, *index)?,
             I::StringEqual { lhs, rhs } => self.string_equal(i, *lhs, *rhs),
+            I::BufferAlloc { size } => self.buffer_alloc(i, *size)?,
+            I::BufferFree { handle } => return self.buffer_free(*handle, i.span),
+            I::BufferLen { handle } => self.buffer_len(*handle, i.span)?,
+            I::BufferRaw { handle } => self.buffer_raw(*handle, i.span)?,
             I::MapMake { .. } => return self.map_make(i),
             I::MapLen { map } => self.map_len(i, *map),
             I::MapNext {

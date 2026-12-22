@@ -101,6 +101,8 @@ pub(super) fn validate(
                 let mut current = match &place.base {
                     PlaceBase::Local(id) => f.locals.get(id.0 as usize).map(|l| l.ty),
                     PlaceBase::Static { ty, .. } => Some(*ty),
+                    // Buffer byte places check liveness and bounds at each access.
+                    PlaceBase::BufferElement { .. } => Some(TypeId::U8),
                     PlaceBase::SliceElement { slice, index } => {
                         valid &= guarded(
                             &|c| matches!(c, Check::SliceBounds { slice: s, index: i } if s == slice && i == index),

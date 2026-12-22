@@ -20,6 +20,9 @@ size 0の型でも確保に成功するとnon-nilの参照を返す。\
 
 文字列値の有効なviewが到達可能な間は、共有するbacking storageを保持する。関数値が到達可能な間はcapture環境とその中のmanaged値を保持する。defer登録の保持値は当該callの完了まで、確定したreturn値は呼出元へ返すまで、それぞれ到達可能な値として扱う。
 
+[buffer](./types.md#buffer)のハンドルは、到達可能な間、共有状態を保持する。\
+確保したバイト領域は[free](./builtins.md#buffer操作)が解放するまで保持し、ハンドルやraw pointerが到達可能かどうかにかかわらず回収しない。
+
 raw pointerの有効領域と生存期間は[raw pointer access](./runtime-behavior.md#raw-pointer-access)に従う。
 
 bounds checkの失敗は追加のstack frameやheap allocationに依存しない。\
@@ -64,6 +67,7 @@ package-level `var`では、型注釈を付けて初期値を省略すると、�
 | mapの型付きliteral | 各要素のkey式とvalue式に本表を再帰的に適用し、[mapリテラル](./types.md#mapリテラル)の規則で値を作る |
 | 配列またはstruct literalのアドレス `&T{...}` | literalを本表に従って評価し、[メモリ管理](#メモリ管理)に従って新しいstorageをheapに確保する |
 | sliceまたはmapの`make` | [sliceの`make`](./builtins.md#51-make)または[map操作](./builtins.md#map操作)の規則で値を作る。指定したlength、capacity、hintは`u32`の定数式とする |
+| `alloc(n)` | [Buffer操作](./builtins.md#buffer操作)の規則で値を作る。`n`は`u32`の定数式とする |
 | package-level変数の格納先のアドレス `&place` | 下記の格納先の規則に従い、既存storageを指すmanaged referenceを得る |
 
 格納先の根には、[名前と可視性の規則](./names-and-scopes.md#packageとimport)で参照可能なpackage-level `var`を置く。\
@@ -76,7 +80,7 @@ package-level `var`では、型注釈を付けて初期値を省略すると、�
 取得した参照は、以後も同じ格納先の値を指す。
 
 Kagura targetの変数storageは[Objectの配置規則](../../artifacts.md#object)に従う。\
-初期値を作るためのslice backing storageとmapの確保は[heap allocator](../../targets/kagura-v1/machine.md#31-heap-allocator)を用い、初期値の評価中および格納後の参照の生存には[GCの規則](../../targets/kagura-v1/gc.md#回収とsafepoint)を適用する。\
+初期値を作るためのslice backing storage、map、bufferの確保は[heap allocator](../../targets/kagura-v1/machine.md#31-heap-allocator)を用い、初期値の評価中および格納後の参照の生存には[GCの規則](../../targets/kagura-v1/gc.md#回収とsafepoint)を適用する。\
 確保に失敗するとtrapで停止する。
 
 ## Build Output

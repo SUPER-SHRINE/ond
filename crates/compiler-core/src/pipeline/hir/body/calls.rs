@@ -335,6 +335,12 @@ impl BodyLowerer<'_> {
     }
 
     pub(super) fn lower_call(&mut self, source: &ast::Expr) -> Option<hir::Call> {
+        if self.builtin_name(source) == Some("free") {
+            return self.fail(
+                source.span(),
+                "free returns no value and requires a statement or defer",
+            );
+        }
         let call = self.lower_call_inner(source)?;
         for ty in call
             .signature

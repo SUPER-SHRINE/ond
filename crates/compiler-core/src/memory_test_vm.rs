@@ -95,7 +95,9 @@ fn address(
             _ => panic!("not a pointer"),
         },
         PlaceBase::Static { symbol, .. } => (globals[symbol].clone(), Vec::new()),
-        PlaceBase::SliceElement { .. } => panic!("slice places require the Kagura test runtime"),
+        PlaceBase::BufferElement { .. } | PlaceBase::SliceElement { .. } => {
+            panic!("slice places require the Kagura test runtime")
+        }
     };
     for projection in &place.projections {
         match projection {

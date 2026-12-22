@@ -87,6 +87,10 @@ fn format_instruction(kind: &InstructionKind) -> String {
     match kind {
         InstructionKind::PackClosure { .. }
         | InstructionKind::CaptureEnvironment { .. }
+        | InstructionKind::BufferAlloc { .. }
+        | InstructionKind::BufferFree { .. }
+        | InstructionKind::BufferLen { .. }
+        | InstructionKind::BufferRaw { .. }
         | InstructionKind::MapMake { .. }
         | InstructionKind::MapLen { .. }
         | InstructionKind::MapNext { .. }
