@@ -3665,7 +3665,7 @@ mod tests {
         ))));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("ond.toml"), "[project]\nname=\"lsp\"\n").unwrap();
-        let source = "package main\nfunc main() { var buffer:[536870912]u32; _ = &buffer }\n";
+        let source = "package main\nfunc main() { var storage:[536870912]u32; _ = &storage }\n";
         let path = root.join("main.ond");
         std::fs::write(&path, source).unwrap();
         let mut state = ServerState::default();
@@ -4291,6 +4291,7 @@ func narrowResult() -> u8 { return 2 }
 var packageBase: u16
 const packageConstant: u16 = 2
 type Box struct { Value: u8 }
+type Bytes buffer
 type CallBox struct { Next: func() -> u8 }
 type Wrapper struct { Inner: Box; Callbacks: [1]func() -> u8 }
 func (box: Box) Get() -> u8 { return box.Value }
@@ -4396,6 +4397,16 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
     _ = pointerExpr
     indexExpr := buf[0] + 1
     _ = indexExpr
+    var bytes = alloc(16)
+    defer free(bytes)
+    var firstByte = bytes[0]
+    var bufferRef = &bytes
+    _ = firstByte
+    _ = bufferRef
+    var namedBytes = alloc(16) as Bytes
+    defer free(namedBytes as buffer)
+    var firstNamedByte = namedBytes[0]
+    _ = firstNamedByte
     deadOperand := false && (box.Value > 300)
     _ = deadOperand
     outer := narrow + 1
@@ -4446,6 +4457,10 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
                 ("methodExpr", "u8"),
                 ("pointerExpr", "u8"),
                 ("indexExpr", "u8"),
+                ("bytes", "buffer"),
+                ("firstByte", "u8"),
+                ("bufferRef", "*buffer"),
+                ("firstNamedByte", "u8"),
                 ("deadOperand", "bool"),
                 ("reusedParameter", "u16"),
                 ("reusedLocal", "u16"),

@@ -388,6 +388,7 @@ pub(super) fn resolve_type_in_scope(
                 "q16" => Some(TypeId::Q16),
                 "q32" => Some(TypeId::Q32),
                 "string" => Some(TypeId::STRING),
+                "buffer" => Some(TypeId::BUFFER),
                 _ => None,
             };
             if builtin.is_some() {

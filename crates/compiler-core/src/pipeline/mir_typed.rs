@@ -537,6 +537,10 @@ impl FunctionBuilder<'_> {
                         }
                     }
                 }
+                hir::Stmt::BufferFree { handle, span } => {
+                    let handle = self.lower_expr(handle)?;
+                    self.emit_effect(mir::InstructionKind::BufferFree { handle }, *span);
+                }
                 hir::Stmt::MapWrite {
                     map,
                     key,
@@ -723,6 +727,15 @@ impl FunctionBuilder<'_> {
             hir::ExprKind::Call(call) => {
                 return self.lower_call(call)?.into_iter().next();
             }
+            hir::ExprKind::BufferAlloc(size) => mir::InstructionKind::BufferAlloc {
+                size: self.lower_expr(size)?,
+            },
+            hir::ExprKind::BufferLen(handle) => mir::InstructionKind::BufferLen {
+                handle: self.lower_expr(handle)?,
+            },
+            hir::ExprKind::BufferRaw(handle) => mir::InstructionKind::BufferRaw {
+                handle: self.lower_expr(handle)?,
+            },
             hir::ExprKind::MapMake(hint) => {
                 let hint = match hint {
                     Some(hint) => Some(self.lower_expr(hint)?),

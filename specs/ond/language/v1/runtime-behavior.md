@@ -55,6 +55,7 @@ Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targe
   - 配列またはsliceの要素を代入先とする場合は、左辺の評価時にbounds checkを行う
   - 対応二項演算の左operandを確定してから、右辺を1回評価する。index要素を指す暗黙参照化では、要素の値を読む代わりに検査済みの参照を渡す
   - 対応二項演算を1回行い、その結果を同じ代入先へ書き込む
+- buffer要素を代入先とする場合は[Buffer操作](./builtins.md#buffer操作)のアクセス検査を適用する
 - 各代入段階でfaultした場合は後続段階を実行せず、完了済みwriteと他のeffectを保持して停止する
 
 ## Managed reference

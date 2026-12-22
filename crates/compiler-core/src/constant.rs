@@ -82,6 +82,9 @@ fn aggregate_key(values: &[(u32, Expr)]) -> Option<EqualityKey> {
 
 /// Eligibility is checked structurally, including short-circuited operands.
 pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
+    if types.underlying_id(expr.ty) == Some(TypeId::BUFFER) {
+        return false;
+    }
     match &expr.kind {
         ExprKind::Zero
         | ExprKind::Integer(_)

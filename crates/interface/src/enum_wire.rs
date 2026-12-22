@@ -39,6 +39,7 @@ impl<'de> Deserialize<'de> for Kind {
                 "Q16" => Kind::Q16,
                 "Q32" => Kind::Q32,
                 "String" => Kind::String,
+                "Buffer" => Kind::Buffer,
                 _ => return Err(D::Error::custom("invalid primitive type variant")),
             },
             Wire::Payload(payload) => match payload {

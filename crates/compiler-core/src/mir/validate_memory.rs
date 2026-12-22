@@ -16,6 +16,18 @@ impl Validator<'_> {
                 self.validate_type_id(Some(block), *ty, "static place");
                 Some(*ty)
             }
+            PlaceBase::BufferElement { handle, index } => {
+                if self.value_type(block, *index) != Some(TypeId::U32)
+                    || self
+                        .value_type(block, *handle)
+                        .and_then(|ty| self.types.underlying_id(ty))
+                        != Some(TypeId::BUFFER)
+                    || !place.projections.is_empty()
+                {
+                    self.error(Some(block), "invalid buffer element place".into());
+                }
+                Some(TypeId::U8)
+            }
             PlaceBase::SliceElement { slice, index } => {
                 if self.value_type(block, *index) != Some(TypeId::U32) {
                     self.error(Some(block), "slice index requires u32".into());

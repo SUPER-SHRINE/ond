@@ -40,8 +40,8 @@ func main() {}
 fn resolved_references_keep_only_rooted_declarations() {
     let source = "package main
 const count = 2
-type buffer [count]u32
-var data: buffer
+type DataBlock [count]u32
+var data: DataBlock
 type device struct {}
 type box struct { device }
 func (receiver: device) get() -> u32 { return data[0] }

@@ -45,6 +45,10 @@ impl BodyLowerer<'_> {
     ) -> Option<hir::Expr> {
         use crate::semantic::{TypeId, TypeKind};
 
+        if self.builtin_name(expr) == Some("alloc") {
+            let value = self.lower_buffer_alloc(expr, false)?;
+            return self.constant_use(value, expected, expr.span());
+        }
         if matches!(self.builtin_name(expr), Some("len")) {
             let value = self.lower_len_builtin(expr)?;
             return self.constant_use(value, expected, expr.span());
@@ -219,6 +223,10 @@ impl BodyLowerer<'_> {
                 if matches!(op, ast::UnaryOp::AddrOf | ast::UnaryOp::Deref) {
                     let value = self.lower_expr(expr, None)?;
                     let result = if *op == ast::UnaryOp::AddrOf {
+                        if self.is_buffer_element(&value) {
+                            return self
+                                .fail(expr.span(), "cannot take the address of a buffer element");
+                        }
                         if self.is_raw_place(&value) {
                             return self.fail(
                                 expr.span(),
@@ -548,7 +556,7 @@ impl BodyLowerer<'_> {
                     ty,
                 )
             }
-            ast::Expr::Cast { expr, ty, span: _ } => {
+            ast::Expr::Cast { expr, ty, span } => {
                 let ty = self.resolve_type(ty)?;
                 if matches!(self.types.underlying_kind(ty), Some(TypeKind::Interface(_))) {
                     if let Some(expected) = expected
@@ -606,6 +614,19 @@ impl BodyLowerer<'_> {
                 let raw_conversion = raw_destination || self.types.is_raw_pointer(value.ty);
                 if raw_conversion {
                     self.require_unsafe(expr.span())?;
+                }
+                if self.types.underlying_id(value.ty) == Some(TypeId::BUFFER)
+                    && matches!(self.types.kind(ty), Some(TypeKind::RawPointer(TypeId::U8)))
+                {
+                    return self.constant_use(
+                        hir::Expr {
+                            kind: hir::ExprKind::BufferRaw(Box::new(value)),
+                            ty,
+                            span: *span,
+                        },
+                        expected,
+                        *span,
+                    );
                 }
                 let numeric_source = self.types.is_numeric(value.ty);
                 let numeric_destination = self.types.is_numeric(ty);

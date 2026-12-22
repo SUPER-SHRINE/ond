@@ -174,6 +174,7 @@ impl Writer<'_> {
             TypeKind::Q16 => Kind::Q16,
             TypeKind::Q32 => Kind::Q32,
             TypeKind::String => Kind::String,
+            TypeKind::Buffer => Kind::Buffer,
             TypeKind::Pointer(p) => Kind::Pointer(self.ty(p)?),
             TypeKind::RawPointer(p) => Kind::RawPointer(self.ty(p)?),
             TypeKind::Map { key, value } => Kind::Map {

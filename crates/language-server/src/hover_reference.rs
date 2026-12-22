@@ -4,8 +4,8 @@ use compiler::ir::ast;
 use compiler::source::Span;
 
 use crate::completion::{
-    CompletionScope, ProjectCompletionType, completion_imported_package,
-    completion_type_declaration, project_completion_type_for_name,
+    CompletionScope, ProjectCompletionType, buffer_index_type, builtin_result_type,
+    completion_imported_package, completion_type_declaration, project_completion_type_for_name,
     resolve_project_completion_struct_type,
 };
 
@@ -1332,8 +1332,9 @@ fn resolve_expr_type(
             ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => Some(*inner),
             _ => None,
         },
-        ast::Expr::Index { base, .. } => {
+        ast::Expr::Index { base, span, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
+                ast::Type::Named(path) => buffer_index_type(&path, *span),
                 ast::Type::Array { element, .. }
                 | ast::Type::Slice(element, _)
                 | ast::Type::Map { value: element, .. } => Some(*element),
@@ -1440,22 +1441,6 @@ fn package_declares_value(package: &ast::Package, name: &str) -> bool {
     })
 }
 
-fn builtin_result_type(name: &ast::Ident) -> Option<ast::Type> {
-    let primitive = |text: &str| {
-        ast::Type::Named(ast::Path {
-            segments: vec![ast::Ident {
-                name: text.to_string(),
-                span: name.span,
-            }],
-            span: name.span,
-        })
-    };
-    match name.name.as_str() {
-        "here" => Some(primitive("string")),
-        _ => None,
-    }
-}
-
 fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
     match ty {
         ast::Type::Named(path)
@@ -1476,6 +1461,7 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
                         | "q16"
                         | "q32"
                         | "string"
+                        | "buffer"
                 ) =>
         {
             ast::Type::Named(path)

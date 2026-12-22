@@ -35,6 +35,7 @@ pub(crate) fn builtin_type(name: &str) -> bool {
             | "q16"
             | "q32"
             | "string"
+            | "buffer"
     )
 }
 
@@ -45,6 +46,6 @@ pub(crate) fn reserved_builtin(name: &str) -> bool {
     builtin_type(name)
         || matches!(
             name,
-            "len" | "cap" | "make" | "append" | "delete" | "trap" | "here"
+            "len" | "cap" | "make" | "append" | "delete" | "trap" | "here" | "alloc" | "free"
         )
 }

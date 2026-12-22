@@ -20,7 +20,13 @@ pub(super) struct DeferState {
 impl BodyLowerer<'_> {
     pub(super) fn lower_defer(&mut self, statement: &ast::DeferStmt) -> Option<hir::Stmt> {
         let span = statement.span;
-        let mut call = self.lower_call(&statement.call)?;
+        let (call, arguments) = if self.builtin_name(&statement.call) == Some("free") {
+            (None, vec![self.lower_buffer_free(&statement.call)?])
+        } else {
+            let mut call = self.lower_call(&statement.call)?;
+            let arguments = std::mem::take(&mut call.arguments);
+            (Some(call), arguments)
+        };
         let state = match &self.defer_state {
             Some(state) => state.clone(),
             None => {
@@ -29,24 +35,27 @@ impl BodyLowerer<'_> {
                 state
             }
         };
-        let callee = match &call.callee.kind {
+        let callee = call.as_ref().and_then(|call| match &call.callee.kind {
             hir::ExprKind::Function(_) => None,
             hir::ExprKind::InterfaceMethod { receiver, .. } => Some(receiver.as_ref().clone()),
             _ => Some(call.callee.as_ref().clone()),
-        };
+        });
         let capture_callee = callee.is_some();
-        let values = callee
-            .into_iter()
-            .chain(std::mem::take(&mut call.arguments))
-            .collect::<Vec<_>>();
+        let values = callee.into_iter().chain(arguments).collect::<Vec<_>>();
         let environment = (!values.is_empty())
             .then(|| self.capture_record(values.iter().map(|value| value.ty).collect(), span));
-        if let Some(environment) = environment {
-            let record = environment_record(hir::LocalId(0), environment, self.types, span);
-            let mut snapshots = values
-                .iter()
-                .enumerate()
-                .map(|(index, value)| field(record.clone(), index, value.ty, span));
+        let mut snapshots = environment
+            .map(|environment| {
+                let record = environment_record(hir::LocalId(0), environment, self.types, span);
+                values
+                    .iter()
+                    .enumerate()
+                    .map(|(index, value)| field(record.clone(), index, value.ty, span))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+            .into_iter();
+        let action = if let Some(mut call) = call {
             if capture_callee {
                 let snapshot = snapshots.next()?;
                 match &mut call.callee.kind {
@@ -55,7 +64,13 @@ impl BodyLowerer<'_> {
                 }
             }
             call.arguments = snapshots.collect();
-        }
+            hir::Stmt::Call(call)
+        } else {
+            hir::Stmt::BufferFree {
+                handle: snapshots.next()?,
+                span: statement.call.span(),
+            }
+        };
         let symbol = self.closure_symbol("defer", span)?;
         let parameter = environment_parameter(span);
         let body = hir::TypedBody {
@@ -67,7 +82,7 @@ impl BodyLowerer<'_> {
                 span,
             }],
             block: hir::Block {
-                statements: vec![hir::Stmt::Call(call)],
+                statements: vec![action],
                 span,
             },
             epilogue: None,

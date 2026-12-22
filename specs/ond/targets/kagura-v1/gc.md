@@ -11,6 +11,7 @@ heap allocationは、その時点で有効なrootから到達するstorageを識
 rootは参照を含むglobalの値と、実行中の評価および中断中のcallerの継続が必要とするmanaged referenceを含む。\
 配列やstructに格納された参照を辿り、各参照のbase addressが指すstorageをその全体として扱う。\
 interface値と文字列値はbase wordが指すstorageを生存させる。関数値はenvironment wordが指すstorageを生存させる。storage内の参照は型記述子を使って辿る。\
+buffer値は共有状態のdescriptorを生存させる。バイト領域の解放条件は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)に従う。\
 同じstorageの内側を指す参照も、そのstorageを生存させる。\
 生存しているstorageのアドレスを回収時に移動しない。
 
@@ -64,7 +65,7 @@ global rootではglobal storage address、frame rootではslot address、heap st
 
 | Tag | 後続word | 起点address `A`での走査 |
 | --- | --- | --- |
-| `1` | 0個 | `A`からmanaged reference、slice、文字列、mapまたはinterface値の先頭wordをbase addressとして読む |
+| `1` | 0個 | `A`からmanaged reference、slice、文字列、map、bufferまたはinterface値の先頭wordをbase addressとして読む |
 | `2` | 要素数`N`、stride`D`、要素の型記述子address | `0 <= i < N`の各`A + i × D`を要素の型記述子で走査する |
 | `3` | field数`F`、`F`組のfield offsetと型記述子address | 各fieldについて`A + offset`をその型記述子で走査する |
 | `4` | element stride`D`、要素の型記述子address | heap payload `A`の先頭wordから要素数 `N`を読み、`0 <= i < N`の各`A + 4 + i × D`を要素の型記述子で走査する |

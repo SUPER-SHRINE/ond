@@ -40,6 +40,8 @@ heapは`heap_base`から`STACK_BOTTOM`までの領域をallocationへ提供す�
 allocationの共通保証は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)、回収とmetadataは[GC](./gc.md)に従う。
 
 allocationは[言語の停止条件](../../language/v1/execution.md#メモリ管理)を満たす。\
+bufferの要求サイズ`n > 4294967284`はサイズ超過とする。\
+範囲内の要求で必要な領域を確保できない場合はheap確保の失敗とする。\
 zero-sizeの型でも、物理storageを要する場合は[ゼロサイズの境界](#32-ゼロサイズとaggregate-access)に従う。
 
 allocationに用いるaddressの選択、探索順、header、block分割・結合、heap cursorの更新方式は実装裁量とする。
@@ -103,6 +105,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | `string` | 12 | 4 |
 | slice `[]T` | 16 | 4 |
 | map `map[K]V` | 4 | 4 |
+| `buffer` | 4 | 4 |
 | interface | 12 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
@@ -120,6 +123,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
 - map値は1個のlittle-endian `u32`で格納する。nilは`0`、非nilは当該mapのmanaged heap storageのpayload先頭addressとする
 - 関数値はcode addressとenvironment baseをこの順のlittle-endian `u32`で格納する。nil値は両wordを`0`とする。[関数値のABI](./abi.md#9-function-value)を適用する
+- `buffer`は1個のlittle-endian `u32`で格納する。zero valueは`0`、確保した値は共有状態を保持するmanaged descriptorの先頭アドレスとする
 - `string`はbacking storageのbase address、start byte index、lengthをこの順のlittle-endian `u32`で格納する。zero valueは3 wordすべてを`0`とする。backing storageは先頭からbyte列を保持し、byte読み取りの実効addressは`base + start + i`とする
 - interface値はreceiverのmanaged storageのbase address、storage先頭からreceiverまでのbyte offset、[interface table](./abi.md#interface-dispatch)の絶対addressをこの順に`u32`で格納する
   - nil interfaceは3 wordすべて0とする
@@ -186,9 +190,12 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 
 | Ondの条件・観測操作 | Kagura CPU fault | debug operation |
 | --- | --- | --- |
-| builtin配列、sliceまたは文字列のbounds check失敗 | INVALID_INSTRUCTION | BoundsCheck |
+| builtin配列、slice、文字列またはbufferのbounds check失敗 | INVALID_INSTRUCTION | BoundsCheck |
 | runtime整数または固定小数点の除数zero | INVALID_INSTRUCTION | DivisionByZero |
 | runtime signed minInt/-1 | INVALID_INSTRUCTION | SignedDivisionOverflow |
+| [zero bufferのraw pointerへの変換](../../language/v1/builtins.md#buffer操作) | INVALID_INSTRUCTION | InvalidConversion |
+| [解放済みbufferの操作](../../language/v1/builtins.md#buffer操作) | INVALID_INSTRUCTION | ExplicitTrap |
+| [bufferの確保サイズ超過またはheap確保の失敗](../../language/v1/builtins.md#buffer操作) | INVALID_INSTRUCTION | ExplicitTrap |
 | runtimeの数値変換不成立 | INVALID_INSTRUCTION | InvalidConversion |
 | runtimeの固定小数点算術の範囲外 | INVALID_INSTRUCTION | FixedPointOverflow |
 | [stack確保時の容量不足/underflow](./abi.md#7-stack-overflow) | INVALID_INSTRUCTION | StackOverflow |
@@ -199,6 +206,9 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 | raw load/storeのalignment違反 | UNALIGNED_ACCESS | MemoryRead/MemoryWrite |
 | fetch/indirect jumpのPC alignment違反 | UNALIGNED_PC | 対応rangeがあればそのoperation |
 | fetch/load/storeでbusがaccessを拒否 | BUS_FAULT | load/storeはMemoryRead/MemoryWrite、fetchは対応rangeのoperation |
+
+解放済みbufferの操作によるtrapはアクセス式、代入、変換式または組み込み呼出しのsource spanに対応し、debug messageは`buffer has been freed`とする。\
+bufferの確保サイズ超過とheap確保失敗のdebug messageは、それぞれ`managed allocation size overflow`と`managed allocation failed`とする。
 
 interfaceがnilである場合のtrapは、直接呼出しではcall式、[method値](../../language/v1/types.md#method値)の呼出しではreceiverを束縛したselector式のsource spanに対応する。debug messageは`nil interface method call`とする。\
 nil関数値のtrapは元のcall式のsource spanに対応し、debug messageを`nil function call`とする。\

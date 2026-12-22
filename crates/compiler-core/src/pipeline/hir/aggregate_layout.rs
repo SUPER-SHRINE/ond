@@ -59,7 +59,7 @@ fn bounded_layout(
         | TypeKind::Pointer(_)
         | TypeKind::Function(_) => Some((8, 4)),
         TypeKind::Slice(_) => Some((16, 4)),
-        TypeKind::Map { .. } => Some((4, 4)),
+        TypeKind::Map { .. } | TypeKind::Buffer => Some((4, 4)),
         TypeKind::String | TypeKind::Interface(_) => Some((12, 4)),
         TypeKind::Array { length, element } => {
             let (size, alignment) = bounded_layout(types, *element, layouts)?;
