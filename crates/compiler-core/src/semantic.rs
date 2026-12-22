@@ -22,6 +22,7 @@ impl TypeId {
     pub const Q16: Self = Self(11);
     pub const Q32: Self = Self(12);
     pub const STRING: Self = Self(13);
+    pub const BUFFER: Self = Self(14);
 }
 
 impl fmt::Display for TypeId {
@@ -87,6 +88,7 @@ impl TypeTable {
             ("q16", TypeKind::Q16),
             ("q32", TypeKind::Q32),
             ("string", TypeKind::String),
+            ("buffer", TypeKind::Buffer),
         ] {
             table.push(Some(name.to_string()), kind, Span::synthetic());
         }
@@ -321,7 +323,7 @@ impl TypeTable {
                     | TypeKind::Function(_),
                 ) => Ok((8, 4)),
                 Some(TypeKind::Slice(_)) => Ok((16, 4)),
-                Some(TypeKind::Map { .. }) => Ok((4, 4)),
+                Some(TypeKind::Map { .. } | TypeKind::Buffer) => Ok((4, 4)),
                 Some(TypeKind::String) => Ok((12, 4)),
                 Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
@@ -400,6 +402,7 @@ pub enum TypeKind {
     Slice(TypeId),
     Map { key: TypeId, value: TypeId },
     String,
+    Buffer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -503,6 +506,7 @@ impl fmt::Display for TypeDisplay<'_> {
             TypeKind::Q16 => f.write_str("q16"),
             TypeKind::Q32 => f.write_str("q32"),
             TypeKind::String => f.write_str("string"),
+            TypeKind::Buffer => f.write_str("buffer"),
             TypeKind::Pointer(inner) => write!(f, "*{}", self.table.display(*inner)),
             TypeKind::RawPointer(inner) => write!(f, "raw *{}", self.table.display(*inner)),
             TypeKind::Function(signature) => {

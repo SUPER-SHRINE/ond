@@ -28,6 +28,7 @@
     - [固定小数点数](language-tour/types/builtins/fixed-point.md)
     - [真偽値（bool）](language-tour/types/builtins/booleans.md)
     - [文字列（string）](language-tour/types/builtins/strings.md)
+    - [バイトバッファ（buffer）](language-tour/types/builtins/buffer.md)
   - [定義型](language-tour/types/defined-types.md)
   - [型変換](language-tour/types/conversions.md)
   - [構造体](language-tour/types/structs.md)

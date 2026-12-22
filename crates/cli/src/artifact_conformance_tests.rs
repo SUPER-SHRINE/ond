@@ -29,9 +29,31 @@ fn unit_enum_variants_require_json_strings() {
     check!(DebugOperation, "Call");
     check!(ReturnAddressLocation, "LinkRegister");
     check!(Kind, "U8");
+    check!(Kind, "Buffer");
     check!(ValueKind, "Zero");
     check!(ValueKind, "Nil");
 }
+#[test]
+fn wire_buffer_is_a_map_value_but_not_a_map_key() {
+    let input = r#"{
+        "package":"example",
+        "types":[
+            {"name":null,"kind":"Buffer","methods":[]},
+            {"name":null,"kind":"U32","methods":[]},
+            {"name":null,"kind":{"Map":{"key":1,"value":0}},"methods":[]},
+            {"name":null,"kind":{"Array":{"element":0,"length":1}},"methods":[]}
+        ],
+        "exports":{"Values":{"Global":2}}
+    }"#;
+    let valid: Interface = serde_json::from_str(input).unwrap();
+    valid.validate().unwrap();
+    for key in [0, 3] {
+        let invalid: Interface =
+            serde_json::from_str(&input.replace("\"key\":1", &format!("\"key\":{key}"))).unwrap();
+        assert!(invalid.validate().unwrap_err().contains("map key"));
+    }
+}
+
 const SHARED_INTERFACE: &str = r###"{"exports":{"T0":{"Global":0},"T1":{"Global":1},"T10":{"Global":10},"T11":{"Global":11},"T2":{"Global":2},"T3":{"Global":3},"T4":{"Global":4},"T5":{"Global":5},"T6":{"Global":6},"T7":{"Global":7},"T8":{"Global":8},"T9":{"Global":9}},"package":"p","types":[{"kind":"I8","methods":[],"name":null},{"kind":"U8","methods":[],"name":null},{"kind":"I16","methods":[],"name":null},{"kind":"I32","methods":[],"name":null},{"kind":"U32","methods":[],"name":null},{"kind":"F32","methods":[],"name":null},{"kind":"Bool","methods":[],"name":null},{"kind":{"Pointer":1},"methods":[],"name":null},{"kind":{"Function":{"parameters":[],"returns":[],"variadic":false}},"methods":[],"name":null},{"kind":{"Array":{"element":1,"length":2}},"methods":[],"name":null},{"kind":{"Struct":[{"embedded":false,"name":"Value","private_owner":null,"ty":1}]},"methods":[],"name":null},{"kind":{"Defined":1},"methods":[],"name":"p.Byte"}]}"###;
 fn typed_value(id: &str, json: &str, accept: bool, mutate: fn(&mut Interface)) {
     let mut interface: Interface = serde_json::from_str(SHARED_INTERFACE).unwrap();

@@ -65,6 +65,11 @@ impl BodyLowerer<'_> {
         }
     }
 
+    pub(super) fn is_buffer_element(&self, expr: &hir::Expr) -> bool {
+        matches!(&expr.kind, hir::ExprKind::Index { base, .. }
+            if self.types.underlying_id(base.ty) == Some(TypeId::BUFFER))
+    }
+
     pub(super) fn is_raw_place(&self, expr: &hir::Expr) -> bool {
         match &expr.kind {
             hir::ExprKind::Dereference(pointer) | hir::ExprKind::Index { base: pointer, .. } => {
@@ -127,7 +132,7 @@ impl BodyLowerer<'_> {
         if read && matches!(value.kind, hir::ExprKind::MapLookup { .. }) {
             return self.fail(source.span(), "map index requires plain assignment");
         }
-        if !self.addressable(&value) {
+        if !self.addressable(&value) && !self.is_buffer_element(&value) {
             return self.fail(
                 source.span(),
                 "assignment target is not addressable (string bytes and captures are read-only)",
@@ -229,7 +234,9 @@ impl BodyLowerer<'_> {
                 span,
             });
         }
-        if self.types.is_raw_pointer(base.ty) {
+        if self.types.is_raw_pointer(base.ty)
+            || self.types.underlying_id(base.ty) == Some(TypeId::BUFFER)
+        {
             let index = self.lower_value(index, Some(TypeId::U32))?;
             return self.builtin_index(base, index, span);
         }
@@ -251,7 +258,7 @@ impl BodyLowerer<'_> {
                 _ => None,
             },
             TypeKind::RawPointer(element) | TypeKind::Slice(element) => Some((*element, None)),
-            TypeKind::String => Some((TypeId::U8, None)),
+            TypeKind::String | TypeKind::Buffer => Some((TypeId::U8, None)),
             _ => None,
         }
     }
@@ -265,7 +272,7 @@ impl BodyLowerer<'_> {
         let Some((ty, length)) = self.builtin_index_type(base.ty) else {
             return self.fail(
                 span,
-                "indexing requires an array, slice, string, pointer to array, raw pointer",
+                "indexing requires an array, slice, string, buffer, pointer to array, or raw pointer",
             );
         };
         let slice = matches!(
@@ -273,7 +280,7 @@ impl BodyLowerer<'_> {
             Some(TypeKind::Slice(_) | TypeKind::String)
         );
         if length.is_none() {
-            if !slice {
+            if self.types.is_raw_pointer(base.ty) {
                 self.require_raw_access(ty, span)?;
             }
             if index.ty != TypeId::U32 {

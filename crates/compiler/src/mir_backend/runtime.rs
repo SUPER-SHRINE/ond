@@ -39,11 +39,12 @@ pub enum Helper {
     IDiv,
     IRem,
     GcAlloc,
+    BufferAlloc,
     SliceCopy,
     HereSuffix,
 }
 impl Helper {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::F32Add,
         Self::F32Sub,
         Self::F32Mul,
@@ -74,6 +75,7 @@ impl Helper {
         Self::IDiv,
         Self::IRem,
         Self::GcAlloc,
+        Self::BufferAlloc,
         Self::SliceCopy,
         Self::HereSuffix,
     ];
@@ -109,6 +111,7 @@ impl Helper {
             Self::IDiv => "__ond_idiv",
             Self::IRem => "__ond_irem",
             Self::GcAlloc => "__ond_gc_alloc",
+            Self::BufferAlloc => "__ond_buffer_alloc",
             Self::SliceCopy => "__ond_slice_copy",
             Self::HereSuffix => "__ond_here_suffix",
         }
@@ -156,7 +159,7 @@ impl Helper {
                     returns: vec![],
                 };
             }
-            Self::GcAlloc => {
+            Self::GcAlloc | Self::BufferAlloc => {
                 return mir::FunctionType {
                     variadic: false,
                     parameters: vec![T::U32; 6],

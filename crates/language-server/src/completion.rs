@@ -226,6 +226,7 @@ pub fn append_builtin_type_completion_items(items: &mut Vec<Value>) {
         ),
         ("bool", "boolean"),
         ("string", "immutable byte sequence"),
+        ("buffer", "explicitly managed mutable bytes"),
     ]
     .into_iter()
     .for_each(|(name, description)| {
@@ -248,8 +249,8 @@ pub(crate) struct BuiltinInfo {
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
         name: "len",
-        signature: "len(value: [N]T, []T, string, or map[K]V) -> u32",
-        description: "get the length of an array, slice, string, or map",
+        signature: "len(value: [N]T, []T, string, map[K]V, or buffer) -> u32",
+        description: "get the length of an array, slice, string, map, or buffer",
     },
     BuiltinInfo {
         name: "cap",
@@ -270,6 +271,16 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
         name: "delete",
         signature: "delete(map[K]V, key: K)",
         description: "remove an entry from a map",
+    },
+    BuiltinInfo {
+        name: "alloc",
+        signature: "alloc(size: u32) -> buffer",
+        description: "allocate zero-initialized bytes",
+    },
+    BuiltinInfo {
+        name: "free",
+        signature: "free(value: buffer)",
+        description: "release buffer bytes and invalidate all handles to them",
     },
     BuiltinInfo {
         name: "here",
@@ -1378,7 +1389,7 @@ fn resolve_project_completion_expr_type_with<'a>(
             })
             .map(typed)
         }
-        ast::Expr::Index { base, .. } => {
+        ast::Expr::Index { base, span, .. } => {
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
             resolved.ty = match resolved.ty {
@@ -1390,12 +1401,23 @@ fn resolve_project_completion_expr_type_with<'a>(
                     ast::Type::Array { element, .. } => *element,
                     _ => return None,
                 },
-                ast::Type::Named(_) => {
+                ast::Type::Named(ref path) => {
+                    if let Some(element) = buffer_index_type(path, *span) {
+                        return Some(typed(element));
+                    }
                     for _ in 0..16 {
                         resolved = project_completion_named_underlying(project, &resolved)?;
-                        if let ast::Type::Map { value, .. } = resolved.ty {
-                            resolved.ty = *value;
-                            return Some(resolved);
+                        match resolved.ty {
+                            ast::Type::Map { value, .. } => {
+                                resolved.ty = *value;
+                                return Some(resolved);
+                            }
+                            ast::Type::Named(ref path) => {
+                                if let Some(element) = buffer_index_type(path, *span) {
+                                    return Some(typed(element));
+                                }
+                            }
+                            _ => return None,
                         }
                     }
                     return None;
@@ -1835,6 +1857,20 @@ fn primitive_type(name: &str, span: Span) -> ast::Type {
     })
 }
 
+pub(crate) fn builtin_result_type(name: &ast::Ident) -> Option<ast::Type> {
+    let result = match name.name.as_str() {
+        "here" => "string",
+        "alloc" => "buffer",
+        _ => return None,
+    };
+    Some(primitive_type(result, name.span))
+}
+
+pub(crate) fn buffer_index_type(path: &ast::Path, span: Span) -> Option<ast::Type> {
+    matches!(path.segments.as_slice(), [name] if name.name == "buffer")
+        .then(|| primitive_type("u8", span))
+}
+
 fn project_completion_call_result<'a>(
     project: &'a ast::Project,
     package: &'a ast::Package,
@@ -1878,6 +1914,14 @@ fn project_completion_call_result<'a>(
     };
     match path.segments.as_slice() {
         [name] if lookup.value(project, package, file, name).is_none() => {
+            if name.name == "alloc" {
+                return Some(ProjectCompletionType {
+                    ty: builtin_result_type(name)?,
+                    package,
+                    file,
+                    external: false,
+                });
+            }
             let (function, declaring_file) = project_completion_function(package, &name.name)?;
             Some(ProjectCompletionType {
                 ty: function.signature.results.first().cloned()?,
@@ -2932,14 +2976,22 @@ mod tests {
     }
 
     #[test]
-    fn here_includes_its_signature_in_completion() {
+    fn builtins_include_their_types_and_signatures_in_completion() {
         let mut items = Vec::new();
         append_builtin_function_completion_items(&mut items);
-        let item = items
-            .iter()
-            .find(|item| item["label"] == "here")
-            .unwrap_or_else(|| panic!("missing here: {items:?}"));
-        assert_eq!(item["detail"], "here() -> string");
+        super::append_builtin_type_completion_items(&mut items);
+        for (label, detail) in [
+            ("here", "here() -> string"),
+            ("alloc", "alloc(size: u32) -> buffer"),
+            ("free", "free(value: buffer)"),
+            ("buffer", "built-in type"),
+        ] {
+            let item = items
+                .iter()
+                .find(|item| item["label"] == label)
+                .unwrap_or_else(|| panic!("missing {label}: {items:?}"));
+            assert_eq!(item["detail"], detail);
+        }
     }
 
     #[test]

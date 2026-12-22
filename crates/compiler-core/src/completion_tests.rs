@@ -54,13 +54,13 @@ fn instructions(f: &mut Function) -> impl Iterator<Item = &mut Instruction> {
 #[test]
 fn ordinary_names_can_be_declared_and_called() {
     project(
-        "package main\nfunc new() -> u32 { return 7 }\nfunc sizeof(value: u32) -> u32 { return value }\nfunc alignof(value: u32) -> u32 { return sizeof(value) }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = alignof(free) }",
+        "package main\nfunc new() -> u32 { return 7 }\nfunc sizeof(value: u32) -> u32 { return value }\nfunc alignof(value: u32) -> u32 { return sizeof(value) }\nfunc main() { var slots = [1]u32{new()}; var result = slots[0]; _ = alignof(result) }",
     );
 }
 
 #[test]
 fn builtin_names_cannot_be_shadowed() {
-    for name in ["len", "trap", "here"] {
+    for name in ["len", "trap", "here", "alloc", "free"] {
         let source = format!("package main\nfunc {name}() {{}}\nfunc main() {{}}\n");
         let error = compile(&source, None).unwrap_err();
         assert!(

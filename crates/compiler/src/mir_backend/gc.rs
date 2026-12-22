@@ -26,6 +26,7 @@ pub(super) fn contains_references(types: &mir::TypeTable, ty: mir::TypeId) -> bo
                 mir::TypeKind::Pointer(_)
                 | mir::TypeKind::String
                 | mir::TypeKind::Slice(_)
+                | mir::TypeKind::Buffer
                 | mir::TypeKind::Map { .. }
                 | mir::TypeKind::Interface(_)
                 | mir::TypeKind::Function(_),
@@ -258,6 +259,7 @@ impl TableWriter<'_> {
                 mir::TypeKind::Pointer(_)
                 | mir::TypeKind::String
                 | mir::TypeKind::Slice(_)
+                | mir::TypeKind::Buffer
                 | mir::TypeKind::Map { .. }
                 | mir::TypeKind::Interface(_),
             ) => {
@@ -412,13 +414,21 @@ impl Context<'_> {
     }
 
     fn gc_allocate(&mut self, i: &mir::Instruction) -> Result<(), Diagnostic> {
+        self.call_allocator(i, runtime::Helper::GcAlloc)
+    }
+
+    pub(super) fn call_allocator(
+        &mut self,
+        i: &mir::Instruction,
+        helper: runtime::Helper,
+    ) -> Result<(), Diagnostic> {
         self.e.emit(0, 3, 14, 0, 0);
         self.e.symbol(4, &self.site_name(i), i.span)?;
         self.e.emit(0, 4, 4, 0, 4);
         self.e.symbol(5, DIRECTORY, i.span)?;
         self.e.symbol(6, STATE, i.span)?;
         self.record_safepoint(i)?;
-        self.e.call(&runtime::Helper::GcAlloc.symbol(), i.span)
+        self.e.call(&helper.symbol(), i.span)
     }
     pub(super) fn record_user_safepoint(&mut self, i: &mir::Instruction) -> Result<(), Diagnostic> {
         if !self.f.name.starts_with("\u{1}ond.runtime.") {

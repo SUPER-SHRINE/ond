@@ -222,6 +222,8 @@ fn opaque(types: &mir::TypeTable, f: &mir::Function, i: &I) -> bool {
     match i {
         I::InlineAssembly { .. }
         | I::Call { .. }
+        | I::BufferAlloc { .. }
+        | I::BufferFree { .. }
         | I::MapMake { .. }
         | I::MapWrite { .. }
         | I::SliceMake { .. }

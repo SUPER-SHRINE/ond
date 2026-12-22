@@ -214,6 +214,8 @@ fn private_places_where(
             I::AddressOf(_)
             | I::Call { .. }
             | I::InlineAssembly { .. }
+            | I::BufferAlloc { .. }
+            | I::BufferFree { .. }
             | I::MapMake { .. }
             | I::MapWrite { .. }
             | I::SliceMake { .. }

@@ -112,6 +112,7 @@ impl Liveness {
                         callee: Callee::Direct(_) | Callee::Indirect(_),
                         ..
                     } | I::MapMake { .. }
+                        | I::BufferAlloc { .. }
                         | I::MapWrite { value: Some(_), .. }
                         | I::SliceMake { .. }
                         | I::SliceAppend { .. }
@@ -367,6 +368,7 @@ fn root_offsets(
             | mir::TypeKind::String
             | mir::TypeKind::Slice(_)
             | mir::TypeKind::Map { .. }
+            | mir::TypeKind::Buffer
             | mir::TypeKind::Interface(_),
         ) => offsets.push(base),
         Some(mir::TypeKind::Function(_)) => offsets.push(base + 4),

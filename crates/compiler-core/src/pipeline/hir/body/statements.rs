@@ -329,6 +329,13 @@ impl BodyLowerer<'_> {
                         });
                     }
                     ast::Stmt::Expr(statement) => {
+                        if self.builtin_name(&statement.expr) == Some("free") {
+                            statements.push(hir::Stmt::BufferFree {
+                                handle: self.lower_buffer_free(&statement.expr)?,
+                                span: statement.expr.span(),
+                            });
+                            return Some(());
+                        }
                         if self.builtin_name(&statement.expr) == Some("delete") {
                             statements.push(self.lower_map_delete(&statement.expr)?);
                             return Some(());

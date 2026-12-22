@@ -48,7 +48,7 @@ bindingの左辺register番号は一つのasm文内で重複してはならな�
 `r0`はbinding対象にできない。
 
 `<-`と`<->`はinput binding、`->`と`<->`はoutput bindingである。\
-binding型は[ABI分類](../../targets/kagura-v1/abi.md#3-value-classification)のDirect-1とする。\
+binding型のunderlying型は`bool`、32 bit以下の整数、`f32`、`q16`、`raw *T`、`map[K]V`のいずれかとする。\
 バスaddressをbindingする場合は、バスaddressを保持する`raw *T`を用いる。
 
 input valueは[ABIのDirect-1値分類](../../targets/kagura-v1/abi.md#3-value-classification)が定めるbit representationでregister幅に配置する。\

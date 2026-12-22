@@ -8,6 +8,7 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         match place.base {
             PlaceBase::Pointer(id) => values.push(id),
             PlaceBase::SliceElement { slice, index } => values.extend([slice, index]),
+            PlaceBase::BufferElement { handle, index } => values.extend([handle, index]),
             _ => {}
         }
         for projection in &place.projections {
@@ -29,6 +30,10 @@ pub(super) fn operands(kind: &InstructionKind) -> Vec<ValueId> {
         InstructionKind::Binary { lhs, rhs, .. }
         | InstructionKind::StringConcat { lhs, rhs }
         | InstructionKind::StringEqual { lhs, rhs } => values.extend([*lhs, *rhs]),
+        InstructionKind::BufferAlloc { size } => values.push(*size),
+        InstructionKind::BufferFree { handle }
+        | InstructionKind::BufferLen { handle }
+        | InstructionKind::BufferRaw { handle } => values.push(*handle),
         InstructionKind::MapMake { hint } => values.extend(*hint),
         InstructionKind::MapLen { map } => values.push(*map),
         InstructionKind::MapNext {
