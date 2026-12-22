@@ -147,7 +147,7 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 `string`は`u8`の並びを保持する値である。byte列は変更できず、zero valueは空列とする。論理長を超える終端byteを付加しない。格納表現は[targetのdata layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
 
 - `s[i]`は`i: u32`について`i < len(s)`を成立条件とし、位置`i`のbyteを`u8`値として返す。結果への代入またはaddress取得はcompile errorとなる。
-- `s[lo:hi]`では両境界を明示し、その型を`u32`とする。`lo <= hi <= len(s)`を成立条件とし、元のstorageを共有し、`s`と同じ型の値を生成する。結果の開始位置は元の開始位置に`lo`を加えた位置、長さは`hi - lo`とする。
+- [式文法の`Slice`規則](./syntax.md#式)に従う`s[lo:hi]`の境界式の型は`u32`とする。`lo <= hi <= len(s)`を成立条件とし、元のstorageを共有し、`s`と同じ型の値を生成する。結果の開始位置は元の開始位置に`lo`を加えた位置、長さは`hi - lo`とする。
 - indexと範囲境界は数学的整数で検査する。不成立が静的に決まる場合はcompile error、実行時に初めて決まる場合は[bounds fault](./execution.md#メモリ管理)となる。
 - 連結と比較のoperandは、同じ`string`型または同じ`string`をunderlyingとするdefined typeで揃える。
 - `==`は両値の長さと各位置のbyteがすべて一致すれば`true`を返す。`!=`はその否定とする。
@@ -187,7 +187,7 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 - slice literalの要素はkeyを持たない形式に限る
 - slice literalから得た要素addressはそのliteralが生成したbacking storageを指し、slice値の後続更新で別のstorageへ移っても保持される
 - slice値にnil値はなく、sliceの等値演算は定義しない
-- `s[lo:hi]`はslice `s`のviewを作る。省略した`lo`は0、省略した`hi`は`len(s)`とする
+- [式文法の`Slice`規則](./syntax.md#式)に従う`s[lo:hi]`はslice `s`のviewを作る
 - slicingでは`0 <= lo <= hi <= len(s)`を要求し、結果のbaseは`s`と同じ、startは`s.start + lo`、lenとcapは`hi - lo`とする
 - sliceのindexとslicingはviewの範囲規則に従う
 - `s[i]`は`0 <= i < len(s)`を満たす要素へのaddressable accessとする
