@@ -247,5 +247,5 @@ func main() {
 | FUNC-01.address | `_ = func() -> *u32 { return &x }` | Core | captureしたbindingのaddress取得 |
 | FUNC-01.compare | `_ = f == f` | Core | 比較相手にnil literalを要求 |
 | FUNC-01.unsafe | `unsafe { _ = func() { _ = 536871168 as raw *u32 } }` | Core | raw pointer変換に本体内のunsafeを要求 |
-| FUNC-01.asm | `unsafe { asm (r1 <- f) {} }` | Core | asm bindingにDirect-1値を要求 |
+| FUNC-01.asm | `unsafe { asm (r1 <- f) {} }` | Core | 関数型は[asm bindingの許容型](../../language/v1/inline-assembly.md#bindingと型)に含まれない |
 | DEFER-01.block | `defer { f() }` | Parse | operandをcall式で記述する |

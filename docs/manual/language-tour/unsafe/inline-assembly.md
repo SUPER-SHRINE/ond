@@ -63,7 +63,7 @@ func main() {
 
 命令本文はKagura v1固有です。
 
-変数をレジスターへ直接渡せるのは、[Kagura ABIの`Direct-1`分類](../../../../specs/ond/targets/kagura-v1/abi.md#3-value-classification)に該当する型です。\
-`u64`や`f64`の値を命令列で読み書きする場合は、その値を指すポインターを渡してください。
+bindingに使える型は[Bindingと型](../../../../specs/ond/language/v1/inline-assembly.md#bindingと型)で確認できます。\
+`u64`や`f64`の値を命令列で読み書きする場合は、その値を指す`raw`ポインターを渡してください。
 
-bindingは[inline assembly仕様](../../../../specs/ond/language/v1/inline-assembly.md)、命令形式は[Kagura v1仕様](../../../../specs/ond/targets/kagura-v1/inline-assembly.md)を参照してください。
+命令形式は[Kagura v1仕様](../../../../specs/ond/targets/kagura-v1/inline-assembly.md)を参照してください。
