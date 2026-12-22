@@ -42,14 +42,10 @@ fn buffer_static_conformance() {
             "b",
         ),
         ("forge", "invalid explicit type conversion", "0 as raw *u8"),
-        (
-            "asm-handle",
-            "asm binding requires a single-word ABI value",
-            "b",
-        ),
+        ("asm-handle", "asm binding requires an underlying type", "b"),
         (
             "asm-handle-output",
-            "asm binding requires a single-word ABI value",
+            "asm binding requires an underlying type",
             "b",
         ),
         (
