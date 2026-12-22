@@ -1,7 +1,10 @@
 //! Observe actual Kagura bus accesses, not only the final aggregate value.
 use super::tests::{Fixture, machine};
+use crate::linker::LinkedOutput;
 use kagura::{Bus, BusFault, DefaultBus, FaultCode};
+use ond_protocol::debug::DebugRange;
 use ram::Ram;
+use std::ops::Range;
 const BASE: u32 = 0x20000000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Access {
@@ -14,6 +17,15 @@ struct TraceBus {
     trace: Vec<Access>,
     fault: Option<Access>,
     base: u32,
+    map_value: Option<MapValueProbe>,
+}
+
+struct MapValueProbe {
+    heap: Range<u32>,
+    address: Option<u32>,
+    read_pcs: Vec<u32>,
+    pc: u32,
+    reject_read: Option<usize>,
 }
 impl TraceBus {
     fn access(&mut self, write: bool, addr: u32, width: u32) -> Result<(), BusFault> {
@@ -50,11 +62,103 @@ macro_rules! write {
 impl Bus for TraceBus {
     read!(read8, u8, 1);
     read!(read16, u16, 2);
-    read!(read32, u32, 4);
+    fn read32(&mut self, addr: u32) -> Result<u32, BusFault> {
+        self.access(false, addr, 4)?;
+        if let Some(probe) = &mut self.map_value
+            && probe.address == Some(addr)
+        {
+            probe.read_pcs.push(probe.pc);
+            if probe.reject_read == Some(probe.read_pcs.len()) {
+                return Err(BusFault);
+            }
+        }
+        self.inner.read32(addr)
+    }
     write!(write8, u8, 1);
     write!(write16, u16, 2);
-    write!(write32, u32, 4);
+    fn write32(&mut self, addr: u32, value: u32) -> Result<(), BusFault> {
+        self.access(true, addr, 4)?;
+        self.inner.write32(addr, value)?;
+        if let Some(probe) = &mut self.map_value
+            && value == 10
+            && probe.heap.contains(&addr)
+        {
+            assert!(
+                probe.address.replace(addr).is_none(),
+                "multiple heap writes of 10"
+            );
+        }
+        Ok(())
+    }
 }
+
+pub(super) const SENTINEL: u32 = 0xdeadbeef;
+
+pub(super) struct MapObservation<'a> {
+    pub steps: usize,
+    pub peak: u32,
+    pub value: u32,
+    pub exit: u32,
+    pub reads: Vec<u32>,
+    pub fault: Option<(FaultCode, u32, &'a DebugRange)>,
+}
+
+pub(super) fn observe_map_iteration(
+    linked: &LinkedOutput,
+    reject_read: Option<usize>,
+) -> MapObservation<'_> {
+    const EXIT: u32 = 0xffff8040;
+    const OUTPUT: u32 = 0xffff8050;
+    let (mut cpu, mut inner, top) = machine(&linked.image);
+    inner.write32(OUTPUT, SENTINEL).unwrap();
+    let symbols = &linked.image.symbols;
+    let mut bus = TraceBus {
+        inner,
+        trace: vec![],
+        fault: None,
+        base: BASE,
+        map_value: Some(MapValueProbe {
+            heap: symbols["__ond_heap_base"]..symbols["__ond_stack_bottom"],
+            address: None,
+            read_pcs: vec![],
+            pc: 0,
+            reject_read,
+        }),
+    };
+    let mut low = top;
+    for steps in 1..=100_000 {
+        bus.map_value.as_mut().unwrap().pc = cpu.pc();
+        let fault = cpu.step(&mut bus).err();
+        low = low.min(cpu.reg(14));
+        let exit = bus.inner.read32(EXIT).unwrap();
+        if fault.is_some() || exit != SENTINEL {
+            let probe = bus.map_value.unwrap();
+            if reject_read.is_some() || fault.is_none() {
+                assert!(probe.address.is_some(), "map value was never written");
+            }
+            return MapObservation {
+                steps,
+                peak: top - low,
+                value: bus.inner.read32(OUTPUT).unwrap(),
+                exit,
+                reads: probe.read_pcs,
+                fault: fault.map(|fault| {
+                    let pc = fault.faulting_pc();
+                    let range = linked
+                        .debug
+                        .ranges
+                        .iter()
+                        .filter(|r| r.start <= pc && pc < r.end)
+                        .min_by_key(|r| r.end - r.start)
+                        .unwrap();
+                    (fault.code(), pc, range)
+                }),
+            };
+        }
+    }
+    panic!("CPU step limit");
+}
+
 fn run(source: &str, fault: Option<Access>) -> (TraceBus, bool) {
     let f = Fixture::new(source);
     let bytes = crate::test_support::compile_image(&f.0).unwrap();
@@ -74,6 +178,7 @@ fn run(source: &str, fault: Option<Access>) -> (TraceBus, bool) {
         trace: vec![],
         fault,
         base,
+        map_value: None,
     };
     for _ in 0..200000 {
         if let Err(error) = cpu.step(&mut bus) {

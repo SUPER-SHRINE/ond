@@ -133,6 +133,17 @@ impl Context<'_> {
         Ok(())
     }
 
+    pub(super) fn reuse_iterated_map_value(&mut self, i: &Instruction, value: ValueId) {
+        // The original operand instructions are lowered independently. The
+        // successful MapNext already stored the u32 copy in its own frame slot.
+        self.load(value, 1);
+        self.store_result(i.results[0], 1);
+        if let Some(ok) = i.results.get(1) {
+            self.e.immediate(1, 1);
+            self.store_result(*ok, 1);
+        }
+    }
+
     pub(super) fn map_lookup(
         &mut self,
         i: &Instruction,
