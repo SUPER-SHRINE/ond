@@ -886,6 +886,32 @@ mod tests {
     }
 
     #[test]
+    fn receiver_chains_classify_each_receiver_and_field() {
+        let source = "package main\ntype Cache struct { t: u32; value: u32 }\ntype Store struct { cache: Cache; Level: u32 }\nfunc (store: *Store) Ready(t: u32) -> bool { if store.cache.t != t { store.cache.value = store.cache.t; return store.Level > store.cache.t }; return false }\n";
+        let (project, package, file) = single_file_project(source);
+        let decoded = decode(
+            source,
+            &project_semantic_tokens(source, &project, &package, &file),
+        );
+
+        assert_eq!(
+            decoded
+                .iter()
+                .filter(|(name, token_type, _)| name == &"store" && *token_type == 5)
+                .count(),
+            6,
+            "{decoded:?}"
+        );
+        for (field, expected_count) in [("cache", 5), ("t", 4), ("value", 2), ("Level", 2)] {
+            let actual_count = decoded
+                .iter()
+                .filter(|(name, token_type, _)| name == &field && *token_type == 3)
+                .count();
+            assert_eq!(actual_count, expected_count, "field {field}: {decoded:?}");
+        }
+    }
+
+    #[test]
     fn classifies_function_declaration_and_call_separately() {
         let source = "package main\nfunc NewList(value: u32) -> u32 { return value }\nfunc main() { value := NewList(1); _ = value }\n";
         let (project, package, file) = single_file_project(source);
@@ -977,6 +1003,109 @@ mod tests {
         assert!(decoded.contains(&("Run", 2, 0)), "{decoded:?}");
         assert!(decoded.contains(&("Item", 1, 0)), "{decoded:?}");
         assert!(decoded.contains(&("Limit", 4, 1)), "{decoded:?}");
+    }
+
+    #[test]
+    fn receiver_chains_classify_imported_nested_members_by_declaration() {
+        let main = "package main\nfunc (self: *Store) F() { _ = self.cache.Direct; _ = self.cache.Named.Public; _ = self.cache.Anonymous.private }\nfunc (self: LocalPointer) Read() -> func() -> u32 { return func() -> u32 { return self.Cache.Pointer() } }\n";
+        let helper = "package main\nimport types \"shared\"\ntype Store struct { cache: types.Cache }\ntype LocalPointer types.StorePointer\n";
+        let shared = "package shared\ntype Cache struct { Direct: u32; Named: hidden; Anonymous: struct { private: u32 } }\ntype hidden struct { Public: u32 }\ntype StorePointer *Container\ntype Container struct { Cache: Cache }\nfunc (c: *Cache) Pointer() -> u32 { return c.Direct }\n";
+        let mut sources = SourceDb::default();
+        let main_id = sources.add_file(PathBuf::from("main.ond"), main.to_string());
+        let helper_id = sources.add_file(PathBuf::from("helper.ond"), helper.to_string());
+        let shared_id = sources.add_file(PathBuf::from("shared/shared.ond"), shared.to_string());
+        let main_file = compiler::parse_source_file(main_id, main).unwrap();
+        let helper_file = compiler::parse_source_file(helper_id, helper).unwrap();
+        let shared_file = compiler::parse_source_file(shared_id, shared).unwrap();
+        let main_package = ast::Package {
+            logical_path: ".".to_string(),
+            files: vec![main_file.clone(), helper_file],
+        };
+        let project = ast::Project {
+            packages: vec![
+                main_package.clone(),
+                ast::Package {
+                    logical_path: "shared".to_string(),
+                    files: vec![shared_file],
+                },
+            ],
+        };
+        let decoded = decode(
+            main,
+            &project_semantic_tokens(main, &project, &main_package, &main_file),
+        );
+        assert!(decoded.contains(&("Direct", 3, 0)), "{decoded:?}");
+        assert!(decoded.contains(&("Public", 3, 0)), "{decoded:?}");
+        assert!(!decoded.contains(&("private", 3, 0)), "{decoded:?}");
+        assert!(decoded.contains(&("Pointer", 6, 0)), "{decoded:?}");
+    }
+
+    #[test]
+    fn receiver_chains_ignore_type_positions_and_pointer_depth() {
+        let source = "package main\ntype Cache struct { T: u32 }\ntype Store struct { indirect: **Cache; cache: Cache }\nfunc Count() -> u32 { return 0 }\nfunc (self: *Store) F() { var v: self.cache.T; _ = self.indirect.T; f := func() -> u32 { self := Count(); return self.cache.T } }\n";
+        let (project, package, file) = single_file_project(source);
+        let decoded = decode(
+            source,
+            &project_semantic_tokens(source, &project, &package, &file),
+        );
+        assert!(!decoded.contains(&("T", 3, 0)), "{decoded:?}");
+        assert_eq!(
+            decoded
+                .iter()
+                .filter(|token| **token == ("self", 5, 0))
+                .count(),
+            1,
+            "{decoded:?}"
+        );
+    }
+
+    #[test]
+    fn receiver_chains_respect_captured_value_addressability() {
+        for (receiver, should_highlight) in [("self: Store", false), ("self: *Store", true)] {
+            let source = format!(
+                "package main\ntype Cache struct {{ T: u32 }}\ntype Store struct {{ cache: Cache }}\nfunc (c: *Cache) Pointer() -> u32 {{ return c.T }}\nfunc ({receiver}) F() -> func() -> u32 {{ return func() -> u32 {{ return self.cache.Pointer() }} }}\n"
+            );
+            let (project, package, file) = single_file_project(&source);
+            let decoded = decode(
+                &source,
+                &project_semantic_tokens(&source, &project, &package, &file),
+            );
+            assert_eq!(
+                decoded.contains(&("Pointer", 6, 0)),
+                should_highlight,
+                "{decoded:?}"
+            );
+            assert!(decoded.contains(&("self", 5, 0)), "{decoded:?}");
+            assert!(decoded.contains(&("cache", 3, 0)), "{decoded:?}");
+        }
+    }
+
+    #[test]
+    fn receiver_chains_distinguish_local_constants_and_captured_variables() {
+        for (body, should_highlight) in [
+            (
+                "const item: Store = Store{cache: Cache{T: 1}}; return func() -> u32 { return item.cache.Pointer() }",
+                true,
+            ),
+            (
+                "var (\n  item: Store\n  f = func() -> u32 { return item.cache.Pointer() }\n )\n return f",
+                false,
+            ),
+        ] {
+            let source = format!(
+                "package main\ntype Cache struct {{ T: u32 }}\ntype Store struct {{ cache: Cache }}\nfunc (c: *Cache) Pointer() -> u32 {{ return c.T }}\nfunc F() -> func() -> u32 {{ {body} }}\n"
+            );
+            let (project, package, file) = single_file_project(&source);
+            let decoded = decode(
+                &source,
+                &project_semantic_tokens(&source, &project, &package, &file),
+            );
+            assert_eq!(
+                decoded.contains(&("Pointer", 6, 0)),
+                should_highlight,
+                "{decoded:?}"
+            );
+        }
     }
 
     #[test]

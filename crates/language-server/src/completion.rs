@@ -758,7 +758,7 @@ pub fn resolve_project_completion_struct_fields(
     base: &ast::Expr,
 ) -> Option<Vec<ast::Field>> {
     let ty = resolve_project_completion_expr_type(project, package, file, function, base)?;
-    let (fields, _, _, external) = resolve_project_completion_struct_type(project, ty, 0, 0)?;
+    let (fields, _, _, external, _) = resolve_project_completion_struct_type(project, ty, 0, 0)?;
     Some(
         fields
             .into_iter()
@@ -1002,11 +1002,11 @@ pub fn project_completion_base_has_known_type(
 }
 
 #[derive(Clone)]
-struct ProjectCompletionType<'a> {
-    ty: ast::Type,
-    package: &'a ast::Package,
-    file: &'a ast::File,
-    external: bool,
+pub(crate) struct ProjectCompletionType<'a> {
+    pub(crate) ty: ast::Type,
+    pub(crate) package: &'a ast::Package,
+    pub(crate) file: &'a ast::File,
+    pub(crate) external: bool,
 }
 
 type ProjectLocalTypes<'a> = BTreeMap<String, ProjectLocalBinding<'a>>;
@@ -1294,7 +1294,7 @@ fn resolve_project_completion_expr_type_with<'a>(
                     }
                 };
             for segment in fields {
-                let (fields, field_package, field_file, external) =
+                let (fields, field_package, field_file, external, _) =
                     resolve_project_completion_struct_type(project, resolved, 0, 0)?;
                 let field = fields
                     .into_iter()
@@ -1318,7 +1318,7 @@ fn resolve_project_completion_expr_type_with<'a>(
             }
             let base =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
-            let (fields, field_package, field_file, external) =
+            let (fields, field_package, field_file, external, _) =
                 resolve_project_completion_struct_type(project, base, 0, 0)?;
             let field = fields
                 .into_iter()
@@ -1408,7 +1408,7 @@ fn resolve_project_completion_expr_type_with<'a>(
     }
 }
 
-fn project_completion_type_for_name<'a>(
+pub(crate) fn project_completion_type_for_name<'a>(
     project: &'a ast::Project,
     package: &'a ast::Package,
     file: &'a ast::File,
@@ -2035,12 +2035,18 @@ fn project_completion_named_underlying<'a>(
     })
 }
 
-fn resolve_project_completion_struct_type<'a>(
+pub(crate) fn resolve_project_completion_struct_type<'a>(
     project: &'a ast::Project,
     resolved: ProjectCompletionType<'a>,
     depth: usize,
     pointer_depth: usize,
-) -> Option<(Vec<ast::Field>, &'a ast::Package, &'a ast::File, bool)> {
+) -> Option<(
+    Vec<ast::Field>,
+    &'a ast::Package,
+    &'a ast::File,
+    bool,
+    usize,
+)> {
     if depth > 16 || pointer_depth > 1 {
         return None;
     }
@@ -2054,9 +2060,13 @@ fn resolve_project_completion_struct_type<'a>(
             depth + 1,
             pointer_depth + 1,
         ),
-        ast::Type::Struct { fields, .. } => {
-            Some((fields, resolved.package, resolved.file, resolved.external))
-        }
+        ast::Type::Struct { fields, .. } => Some((
+            fields,
+            resolved.package,
+            resolved.file,
+            resolved.external,
+            pointer_depth,
+        )),
         ast::Type::Named(_) => resolve_project_completion_struct_type(
             project,
             project_completion_named_underlying(project, &resolved)?,
