@@ -2694,6 +2694,66 @@ mod tests {
     }
 
     #[test]
+    fn receiver_completion_survives_following_if_statement() {
+        let prefix = "    if self.";
+        let header = "package main\ntype Cache struct { t: u32 }\ntype Store struct { cache: Cache }\nfunc (store: *Store) Read(t: u32) -> u32 { return store.cache.t }\nfunc (self: *Store) Update(t: u32) {\n";
+        let following = "    if self.cache.t != t { _ = self.Read(t) }\n}\n";
+
+        for project_mode in [true, false] {
+            for (case, separator, crlf) in [
+                ("following-if", "\n", false),
+                ("next-line-comment", "\n    // note\n", false),
+                ("same-line-comment", " // note\n", false),
+                ("multiline-comment", " /* note\n continues */\n", false),
+                (
+                    "comment-before-block",
+                    "\n    // note\n    {} else {}\n",
+                    false,
+                ),
+                (
+                    "trailing-comment-before-block",
+                    " // note\n    {} else {}\n",
+                    false,
+                ),
+                ("same-line-block-comment", " /* note */\n", false),
+                ("crlf", "\n", true),
+            ] {
+                let mut source = format!("{header}{prefix}{separator}{following}");
+                if crlf {
+                    source = source.replace('\n', "\r\n");
+                }
+                let root = test_project_root(&format!("receiver-completion-{case}"));
+                if project_mode {
+                    std::fs::write(root.join("ond.toml"), "[project]\nname=\"receivers\"\n")
+                        .unwrap();
+                }
+                let path = root.join("main.ond");
+                std::fs::write(&path, &source).unwrap();
+                let uri = uri_from_path(&path).unwrap();
+                let mut state = ServerState::default();
+                let mut output = Vec::new();
+                state
+                    .open_document(uri.clone(), source, &mut output)
+                    .unwrap();
+                let line = header.lines().count() as u32;
+                let character = prefix.len() as u32;
+                let completions = state.completions(&uri, line, character).unwrap();
+                let labels = completions
+                    .iter()
+                    .filter_map(|item| item["label"].as_str())
+                    .collect::<Vec<_>>();
+                for expected in ["cache", "Read"] {
+                    assert!(
+                        labels.contains(&expected),
+                        "project={project_mode}, case={case}, missing {expected}: {completions:?}"
+                    );
+                }
+                std::fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn completion_recovers_local_and_member_expressions_in_if_regions() {
         let root = reserve_test_root(normalize_path(std::env::temp_dir().join(format!(
             "ond-lsp-if-completion-{}-{}",

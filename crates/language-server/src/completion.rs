@@ -376,49 +376,46 @@ pub fn completion_text_with_placeholder(
         .find(['\r', '\n'])
         .map(|relative| marker_end + relative)
         .unwrap_or(completed.len());
-    let suffix = completed[marker_end..line_end].trim();
-    let next_token = completed[line_end..]
-        .char_indices()
-        .find(|(_, ch)| !ch.is_whitespace());
-    if suffix.is_empty()
-        && let Some((block_offset, '{')) = next_token
-    {
+    let suffix = &completed[marker_end..line_end];
+    let masked = mask_block_comments(suffix);
+    let suffix = masked.as_deref().unwrap_or(suffix).trim();
+    let code_start = completion_code_start(&completed, marker_end);
+    let rest = &completed[code_start..];
+    if code_start >= line_end || rest.starts_with('}') {
         let mut baseline = completed.clone();
         baseline.insert_str(marker_end, "()");
         if parse_completion_selector(&baseline) {
-            completed = baseline;
-        } else {
-            let block_start = line_end + block_offset;
-            let mut candidate = completed.clone();
-            candidate.replace_range(line_end..block_start, " ");
-            completed = if parse_completion_selector(&candidate) {
-                candidate
-            } else {
-                baseline
-            };
+            return Some((baseline, COMPLETION_FIELD_MARKER));
         }
-    } else if suffix.starts_with('}')
-        || (suffix.is_empty() && next_token.is_none_or(|(_, ch)| ch == '}'))
-    {
-        let mut baseline = completed.clone();
-        baseline.insert_str(marker_end, "()");
-        if parse_completion_selector(&baseline) {
-            completed = baseline;
+        if code_start >= line_end && rest.starts_with('{') {
+            completed.replace_range(marker_end..code_start, " ");
         } else {
-            let mut candidate = completed.clone();
-            candidate.insert_str(marker_end, "() {}");
-            completed = if parse_completion_selector(&candidate) {
-                candidate
-            } else {
-                baseline
-            };
+            completed.insert_str(marker_end, "() {}");
         }
-    } else if suffix.is_empty() || suffix.starts_with('}') {
-        completed.insert_str(marker_end, "()");
+        if !parse_completion_selector(&completed) {
+            completed = baseline;
+        }
     } else if incomplete_assignment_operator(suffix) {
         completed.insert_str(line_end, " 0");
     }
     Some((completed, COMPLETION_FIELD_MARKER))
+}
+
+fn completion_code_start(text: &str, marker_end: usize) -> usize {
+    let mut rest = &text[marker_end..];
+    loop {
+        rest = rest.trim_start();
+        if let Some(comment) = rest.strip_prefix("//") {
+            rest = comment.split_once('\n').map_or("", |(_, after)| after);
+        } else if let Some(comment) = rest.strip_prefix("/*")
+            && let Some((_, after)) = comment.split_once("*/")
+        {
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    text.len() - rest.len()
 }
 
 fn parse_completion_selector(text: &str) -> bool {
