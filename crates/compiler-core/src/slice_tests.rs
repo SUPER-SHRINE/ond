@@ -1,4 +1,47 @@
-use crate::test_support::compile;
+use crate::{
+    Severity,
+    conformance::{Case, Expected, ExpectedDiagnostic, Layer, Location, Message, SourceFile, run},
+    test_support::compile,
+};
+
+#[test]
+fn slice_bound_syntax_matches_slice_01() {
+    for (id, expression, phase) in [
+        ("SLICE-01.missing-lower-bound", "s[:1]", Layer::Parse),
+        ("SLICE-01.missing-upper-bound", "s[0:]", Layer::Parse),
+        ("SLICE-01.missing-both-bounds", "s[:]", Layer::Parse),
+        ("SLICE-01.explicit-bounds", "s[0:len(s)]", Layer::Core),
+    ] {
+        let source = format!(
+            "package main\nfunc main() {{\n    var s = []u32{{1}}\n    _ = {expression}\n}}\n"
+        );
+        let missing_bound = [ExpectedDiagnostic {
+            severity: Severity::Error,
+            message: Message::Contains("expected expression"),
+            location: Location::WithinSource {
+                file: "main.ond",
+                text: expression,
+                occurrence: 0,
+            },
+        }];
+        run(&Case {
+            id,
+            specs: &["SLICE-01"],
+            layer: phase,
+            manifest: true,
+            files: &[SourceFile {
+                path: "main.ond",
+                text: &source,
+            }],
+            expected: if phase == Layer::Parse {
+                Expected::Reject(&missing_bound)
+            } else {
+                Expected::Accept(&[])
+            },
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+    }
+}
 
 #[test]
 fn slice_syntax_and_type_boundaries_reject_invalid_operands() {
@@ -6,8 +49,6 @@ fn slice_syntax_and_type_boundaries_reject_invalid_operands() {
         ("var x: []u32 = nil", "nil requires"),
         ("_ = s == nil", "nil requires"),
         ("_ = s == s", "invalid binary operand"),
-        ("_ = s[:1]", "expected expression"),
-        ("_ = s[0:]", "expected expression"),
         ("_ = [1]u32{1}[0:1]", "slice type required"),
         ("_ = p[0]", "indexing requires"),
         ("var i:i32; _ = s[i]", "expected `u32`"),

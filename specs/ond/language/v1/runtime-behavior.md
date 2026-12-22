@@ -78,7 +78,7 @@ nilのmanaged referenceを参照外ししようとするとtrapで停止する�
 ## Slice viewとappend
 <!-- ond-spec-id: expressions/slice-runtime -->
 
-sliceの要素読取り、書込み、address取得はviewの`start`を加えたbacking storageの要素位置を使う。slicing境界`lo`と`hi`は明示する。\
+sliceの要素読取り、書込み、address取得はviewの`start`を加えたbacking storageの要素位置を使う。\
 slice式とindex・境界式はsource順に各一度評価する。\
 slice literal、`make`、`append`のlength/capacityおよびbacking storageのbyte size、sliceのindexとslicing境界の成立条件を数学的整数で検査する。静的に算出できる不成立はcompile error、実行時に初めて決まる不成立はtrapとする。\
 `append`は引数sliceと追加sourceを評価した後、追加前のsource値を保ったまま、必要なcopyを行う。\
