@@ -104,6 +104,7 @@ fn validate_object<'a>(
     }
 
     let mut table_slots = BTreeSet::new();
+    let mut table_adapters = BTreeSet::new();
     if !tables.is_empty() {
         let rodata = object
             .sections
@@ -151,6 +152,7 @@ fn validate_object<'a>(
                 selectors.insert(key);
                 previous = key;
                 table_slots.extend([offset, offset + 4]);
+                table_adapters.insert(adapter.target.as_str());
             }
         }
     }
@@ -159,6 +161,14 @@ fn validate_object<'a>(
         let target = relocation.target.as_str();
         if !target.starts_with(NAMESPACE)
             || relocation.section == SectionKind::Rodata && table_slots.contains(&relocation.offset)
+        {
+            continue;
+        }
+        if target.starts_with(ADAPTER_PREFIX)
+            && relocation.section == SectionKind::Text
+            && relocation.kind == RelocationKind::CallSlot
+            && relocation.addend == 0
+            && table_adapters.contains(target)
         {
             continue;
         }

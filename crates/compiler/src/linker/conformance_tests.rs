@@ -122,6 +122,140 @@ fn link01_local_hidden() {
     );
 }
 
+#[test]
+fn link01_interface_adapter_call() {
+    const ADAPTER: &str = "\u{1}ond.interface.adapter.example.0";
+    let (mut object, plan) = fixture();
+    object.name = "sample".into();
+    object.sections[0].memory_size = 36;
+    object.sections[0].data = [0u32, 0, 0, 0xcf000000, 0xc0000004, 0, 0, 0, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    object.sections.push(Section {
+        kind: SectionKind::Rodata,
+        alignment: 4,
+        memory_size: 12,
+        data: vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    });
+    object.symbols[1].name = ADAPTER.into();
+    object.symbols[1].binding = SymbolBinding::Local;
+    object.symbols.push(Symbol {
+        name: "\u{1}ond.interface.table.example".into(),
+        binding: SymbolBinding::Local,
+        kind: SymbolKind::Object,
+        section: Some(SectionKind::Rodata),
+        offset: 0,
+        size: 12,
+    });
+    object.relocations = [
+        (SectionKind::Text, 12, RelocationKind::CallSlot, ADAPTER),
+        (
+            SectionKind::Text,
+            4,
+            RelocationKind::Abs32,
+            "\u{1}ond.interface.selector.5772697465.",
+        ),
+        (
+            SectionKind::Rodata,
+            4,
+            RelocationKind::Abs32,
+            "\u{1}ond.interface.selector.52656164.",
+        ),
+        (SectionKind::Rodata, 8, RelocationKind::Abs32, ADAPTER),
+    ]
+    .into_iter()
+    .map(|(section, offset, kind, target)| Relocation {
+        section,
+        offset,
+        kind,
+        target: target.into(),
+        addend: 0,
+    })
+    .collect();
+
+    let image = link_objects(std::slice::from_ref(&object), &plan).unwrap();
+    assert_eq!(
+        &image.sections[0].data[12..16],
+        &0xcf00fffeu32.to_le_bytes()
+    );
+    assert_eq!(image.sections[1].load_address, 4132);
+    assert_eq!(
+        image.sections[1]
+            .data
+            .chunks_exact(4)
+            .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+            .collect::<Vec<_>>(),
+        [1, 4144, 4104, 0, 0]
+    );
+
+    let mut with_addend = object.clone();
+    with_addend.relocations[0].addend = 4;
+    assert!(
+        link_objects(&[with_addend], &plan)
+            .unwrap_err()
+            .message
+            .contains("interface relocation")
+    );
+    for kind in [
+        RelocationKind::Call16,
+        RelocationKind::Jump16,
+        RelocationKind::JumpSlot,
+        RelocationKind::Abs32,
+    ] {
+        let mut wrong_kind = object.clone();
+        wrong_kind.relocations[0].kind = kind;
+        assert!(
+            link_objects(&[wrong_kind], &plan)
+                .unwrap_err()
+                .message
+                .contains("interface relocation")
+        );
+    }
+
+    let mut other_object = Object {
+        name: "caller".into(),
+        sections: vec![Section {
+            kind: SectionKind::Text,
+            alignment: 4,
+            memory_size: 24,
+            data: object.sections[0].data[12..].to_vec(),
+        }],
+        symbols: Vec::new(),
+        relocations: vec![Relocation {
+            offset: 0,
+            ..object.relocations[0].clone()
+        }],
+    };
+    assert!(
+        link_objects(&[object.clone(), other_object.clone()], &plan)
+            .unwrap_err()
+            .message
+            .contains("interface relocation")
+    );
+    other_object.symbols.push(Symbol {
+        offset: 0,
+        ..object.symbols[1].clone()
+    });
+    assert!(
+        link_objects(&[object.clone(), other_object], &plan)
+            .unwrap_err()
+            .message
+            .contains("interface relocation")
+    );
+
+    let mut unlisted = object.symbols[1].clone();
+    unlisted.name = "\u{1}ond.interface.adapter.example.1".into();
+    object.relocations[0].target = unlisted.name.clone();
+    object.symbols.push(unlisted);
+    assert!(
+        link_objects(&[object], &plan)
+            .unwrap_err()
+            .message
+            .contains("interface relocation")
+    );
+}
+
 fn debug_fixture() -> (Object, DebugObject, LinkPlan) {
     let (mut object, mut plan) = fixture();
     object.name = "diagnostic".into();

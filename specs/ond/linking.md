@@ -64,6 +64,7 @@ selector名はUTF-8へ復号可能なcanonical表記を使い、table内でmetho
 table内のrelocationはこのslotだけに置く。
 
 selectorとtableを参照するtable外のrelocationは`Text`内のaddend 0の`Abs32`とし、table参照は同じObjectの定義を指定する。\
+adapterを参照するtable外のrelocationは`Text`内のaddend 0の`CallSlot`とし、参照元と同じObjectの成立条件を満たしたtableの組に含まれるadapterを指定する。\
 入力Objectでselector symbolを宣言する場合は`Imported / Object`とする。\
 linkerはtableまたは`Text`から参照される各selector名と、入力のImported selector宣言の集合を作る。\
 通常Objectと[GC metadata](./targets/kagura-v1/gc.md#ディレクトリとpackage-table)の後ろに、selector名の昇順で`Rodata`に4-byte alignedのzero wordを各1個確保し、そのwordを指す`Exported / Object` symbolを生成する。\

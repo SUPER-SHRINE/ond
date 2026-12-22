@@ -1,8 +1,64 @@
 //! Static method tables and the three-word interface descriptor.
 use super::{function::Context, memory, *};
 use crate::linker::interface_tables::{ADAPTER_PREFIX, SELECTOR_PREFIX, TABLE_PREFIX};
+use mir::{InstructionKind as I, ValueId};
 use ond_protocol::debug::DebugOperation;
+use std::collections::BTreeMap;
 use std::fmt::Write;
+
+pub(super) fn direct_adapters(f: &mir::Function) -> BTreeMap<ValueId, String> {
+    let candidates = f.blocks.iter().flat_map(|block| {
+        block.instructions.windows(2).filter_map(|pair| {
+            let (lookup, call) = (&pair[0], &pair[1]);
+            match (&lookup.kind, &call.kind, lookup.results.as_slice()) {
+                (
+                    I::InterfaceLookup { value, key },
+                    I::Call {
+                        callee: mir::Callee::Indirect(callee),
+                        ..
+                    },
+                    [result],
+                ) if callee == result => Some((*result, *value, key)),
+                _ => None,
+            }
+        })
+    });
+    let mut candidates = candidates.peekable();
+    if candidates.peek().is_none() {
+        return BTreeMap::new();
+    }
+    let uses = private_array_copy::value_uses(f);
+    let mut definitions = vec![None; f.values.len()];
+    for instruction in f.blocks.iter().flat_map(|block| &block.instructions) {
+        if let [result] = instruction.results.as_slice() {
+            definitions[result.0 as usize] = Some(&instruction.kind);
+        }
+    }
+    candidates
+        .filter_map(|(result, mut receiver, key)| {
+            if uses[result.0 as usize] != 1 {
+                return None;
+            }
+            // A narrow keeps the table from the same pack. Block parameters,
+            // loaded values, and reference packs have no proven adapter here.
+            loop {
+                match definitions[receiver.0 as usize]? {
+                    I::InterfaceNarrow { value } => receiver = *value,
+                    I::InterfacePack {
+                        by_reference: false,
+                        table,
+                        keys,
+                        ..
+                    } => {
+                        let index = keys.iter().position(|candidate| candidate == key)?;
+                        return Some((result, format!("{ADAPTER_PREFIX}{table}.{index}")));
+                    }
+                    _ => return None,
+                }
+            }
+        })
+        .collect()
+}
 
 fn selector(key: &mir::MethodKey) -> String {
     let mut symbol = SELECTOR_PREFIX.to_string();

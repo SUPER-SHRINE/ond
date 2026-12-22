@@ -1,5 +1,128 @@
 use super::tests::{Fixture, execute, execute_steps, machine, run};
+use crate::ir::object::{RelocationKind, SectionKind};
+use crate::linker::interface_tables::ADAPTER_PREFIX;
 use kagura::Bus;
+use ond_protocol::debug::DebugOperation;
+
+#[test]
+fn composition_direct_adapter_preserves_receiver_evaluation_and_safepoint() {
+    let fixture = Fixture::new(
+        r#"
+package main
+type Node struct { value:u32 }
+type Box struct { child:*Node; pad:[8]u32 }
+type Reader interface { Read() -> u32 }
+type Picker interface { Pick(u32, u32) -> u32 }
+type Middle interface { Picker; Z() }
+type Wide interface { Middle; A() }
+func (v:Box) A() {}
+func (v:Box) Z() {}
+func (v:Box) Read() -> u32 { return v.child.value }
+func (v:Box) Pick(a:u32, b:u32) -> u32 {
+    var i:u32
+    for i < 60 { _ = make([]u32, 40); i += 1 }
+    return v.child.value + a + b
+}
+var source:Box
+var trace:u32
+func snapshot() -> Box { trace = 1; return source }
+func step(n:u32) -> u32 { trace = trace * 10 + n; source.child = nil; return n }
+func direct() -> u32 {
+    return (((snapshot() as Wide) as Middle) as Picker).Pick(step(2), step(3))
+}
+func plain(v:Box) -> u32 { return (v as Reader).Read() }
+func unknown(v:Reader) -> u32 { return v.Read() }
+func reference(v:*Box) -> u32 { return (v as Reader).Read() }
+func method(v:Box) -> u32 { var read = (v as Reader).Read; return read() }
+func merged(flag:bool, left:Box, right:Box) -> u32 {
+    var choice:Reader
+    if flag { choice = left as Reader } else { choice = right as Reader }
+    return choice.Read()
+}
+func main() {
+    var left = Box{child:&Node{value:1}}
+    var right = Box{child:&Node{value:2}}
+    if plain(left) != 1 || unknown(left as Reader) != 1 || reference(&right) != 2 || method(right) != 2 { return }
+    if merged(true, left, right) != 1 || merged(false, left, right) != 2 { return }
+    source = Box{child:&Node{value:37}}
+    var answer = direct()
+    if trace != 123 { return }
+    unsafe { *(4294934608 as raw *u32) = answer }
+}
+"#,
+    );
+    let compilation = crate::compile_project(&fixture.0).unwrap();
+    let object = &compilation.objects[0];
+    let direct_calls = object
+        .relocations
+        .iter()
+        .filter(|r| r.kind == RelocationKind::CallSlot && r.target.starts_with(ADAPTER_PREFIX))
+        .collect::<Vec<_>>();
+    assert_eq!(direct_calls.len(), 2);
+    let debug = &compilation.debug_objects[0];
+    for (name, key_index) in [("main.direct", ".1"), ("main.plain", ".0")] {
+        let function = debug.functions.iter().find(|f| f.symbol == name).unwrap();
+        let call = direct_calls
+            .iter()
+            .find(|r| (function.offset..function.offset + function.size).contains(&r.offset))
+            .unwrap();
+        assert_eq!((call.section, call.addend), (SectionKind::Text, 0));
+        assert!(call.target.ends_with(key_index));
+        let range = debug
+            .ranges
+            .iter()
+            .find(|r| {
+                r.function == name
+                    && r.operation == DebugOperation::Call
+                    && r.start <= call.offset
+                    && call.offset + 24 <= r.end
+            })
+            .unwrap();
+        assert!(range.source.as_ref().unwrap().path.ends_with("main.ond"));
+        let site = object
+            .symbols
+            .iter()
+            .find(|s| {
+                s.name
+                    .starts_with(&format!("{}{name}.", super::gc::SITE_PREFIX))
+                    && s.offset == call.offset
+            })
+            .unwrap();
+        let site_ref = object
+            .relocations
+            .iter()
+            .find(|r| r.target == site.name)
+            .unwrap();
+        let rodata = object
+            .sections
+            .iter()
+            .find(|s| s.kind == SectionKind::Rodata)
+            .unwrap();
+        let frame_start = site_ref.offset as usize + 4;
+        assert_eq!(
+            &rodata.data[frame_start..frame_start + 4],
+            &function.frame_size.to_le_bytes()
+        );
+    }
+    for name in ["main.unknown", "main.reference", "main.merged"] {
+        assert!(debug.ranges.iter().any(
+            |r| r.function == name && r.message.as_deref() == Some("nil interface method call")
+        ));
+    }
+
+    let image = crate::test_support::build_compilation(&compilation).unwrap();
+    std::fs::write(
+        fixture.0.join("ond.toml"),
+        format!(
+            "[project]\nname=\"test\"\n[target.kagura]\nstack=8192\nram={}\n",
+            image.heap_base - 0x1000 + 512 + 8192
+        ),
+    )
+    .unwrap();
+    let image = crate::test_support::build_compilation(&compilation).unwrap();
+    assert_eq!(image.stack_bottom - image.heap_base, 512);
+    assert_eq!(execute_steps(&image, 1_500_000), 42);
+}
 
 #[test]
 fn composition_captures_value_and_reference_receivers_before_arguments() {

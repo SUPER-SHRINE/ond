@@ -35,6 +35,13 @@ Kagura向けの通常コンパイルでは、アドレスを取得しない小�
 最初のプログラムの設定では、`.ond/target/a.bin`と`.ond/target/a.onddebug`に保存されます。\
 これらのコマンドはファイルを作成するもので、バイナリの実行はしません。
 
+CLIでリンクするときは、コンパイル成果物を作った`ond`とリンクを実行する`ond`の[コンパイラ識別子（`compiler_id`）](../../../specs/ond/artifacts.md#版識別と互換条件)が常に一致する必要があります。\
+`ond compile`と`ond link`には同じ`ond`実行ファイルを使ってください。
+
+具体値から変換したインターフェースのメソッド呼び出しでは、コンパイラが呼び出し先を確定できる場合に、実行時の検索を省きます。\
+Rustから`link_objects`にObjectを直接渡す場合、旧版のAPIはこの最適化が生成するadapterへの直接呼び出しを含むObjectを拒否します。\
+対応版の受理条件は[Interface tableのリンク規則](../../../specs/ond/linking.md#interface-tableのlink)を参照してください。
+
 設定に書く相対パスは、その設定を含む`ond.toml`があるフォルダーを基準に解決されます。\
 コマンドの入出力は[コンパイル・リンク仕様](../../../specs/ond/build/commands.md)、保存先と設定項目は[ビルド設定](../../../specs/ond/build/packages.md#compileとlink設定)を参照してください。
 
