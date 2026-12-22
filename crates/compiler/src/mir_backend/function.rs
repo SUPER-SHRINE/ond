@@ -317,6 +317,7 @@ fn lower_body_using(
         cx.e.bind(cx.labels[b.id.0 as usize]);
         cx.retained = None;
         let mut initializer_base = None;
+        let in_place = super::slices::in_place_appends(&p.types, f, b);
         for i in &b.instructions {
             if proven_bounds.contains(&i.id) {
                 continue;
@@ -353,7 +354,7 @@ fn lower_body_using(
                     // access and source range at the original copy.
                     cx.store(destination, value, i.span)?;
                 } else if !aggregates.as_mut().is_some_and(|a| a.emit(&mut cx, i)) {
-                    cx.instruction(i, quotients.get(&i.id).copied())?;
+                    cx.instruction(i, quotients.get(&i.id).copied(), in_place.contains(&i.id))?;
                 }
             }
             let end = cx.e.offset(i.span)?;
@@ -364,6 +365,7 @@ fn lower_body_using(
                     layout::copy_by_leaves(&p.types, place.ty)
                 }
                 mir::InstructionKind::AggregateCopy { .. } => true,
+                mir::InstructionKind::SliceAppend { .. } => in_place.contains(&i.id),
                 _ => false,
             };
             if aggregate_transfer {
@@ -515,6 +517,7 @@ impl Context<'_> {
         &mut self,
         i: &mir::Instruction,
         quotient: Option<mir::ValueId>,
+        append_in_place: bool,
     ) -> Result<(), Diagnostic> {
         use mir::InstructionKind as I;
         match &i.kind {
@@ -587,7 +590,7 @@ impl Context<'_> {
                 slice,
                 values,
                 spread,
-            } => return self.slice_append(i, *slice, values, *spread),
+            } => return self.slice_append(i, *slice, values, *spread, append_in_place),
             I::SliceRange { slice, lo, hi } => return self.slice_range(i, *slice, *lo, *hi),
             I::SliceMeasure { slice, capacity } => {
                 self.load_word(*slice, if *capacity { 3 } else { 2 }, 1)
