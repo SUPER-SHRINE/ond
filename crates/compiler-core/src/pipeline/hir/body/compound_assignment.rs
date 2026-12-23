@@ -1,7 +1,7 @@
 //! Resolve the binary operation of a storage compound assignment before builtin fallback.
 use super::{
     BodyLowerer,
-    expressions::{binary_operator_name, contextual_literal},
+    expressions::{binary_operator_name, bitwise_rhs_boundary, contextual_literal},
 };
 use crate::{
     ir::{ast, hir},
@@ -45,13 +45,14 @@ impl BodyLowerer<'_> {
         let integer = self.types.is_integer(target.ty);
         let fixed = self.types.fixed_fraction(target.ty).is_some();
         let float = self.types.is_float(target.ty);
+        let bitwise_rhs = bitwise_rhs_boundary(self.types, op, target.ty);
         let builtin = integer
             || op == ast::BinaryOp::Add
                 && matches!(
                     self.types.underlying_kind(target.ty),
                     Some(TypeKind::String)
                 )
-            || fixed && op == ast::BinaryOp::Rem
+            || fixed && (op == ast::BinaryOp::Rem || bitwise_rhs.is_some())
             || (float || fixed)
                 && matches!(
                     op,
@@ -60,11 +61,7 @@ impl BodyLowerer<'_> {
                         | ast::BinaryOp::Mul
                         | ast::BinaryOp::Div
                 );
-        let builtin_rhs = if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
-            TypeId::U32
-        } else {
-            target.ty
-        };
+        let builtin_rhs = bitwise_rhs.unwrap_or(target.ty);
         let name = binary_operator_name(op);
         let literal = assignment
             .values

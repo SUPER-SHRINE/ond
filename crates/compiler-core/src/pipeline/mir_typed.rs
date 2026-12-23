@@ -1015,6 +1015,11 @@ impl FunctionBuilder<'_> {
                     overflow: arithmetic_overflow(self.types, *op, lhs_type(self, lhs)?),
                 }
             }
+            hir::ExprKind::BitCast { value } => mir::InstructionKind::Cast {
+                value: self.lower_expr(value)?,
+                to: expr.ty,
+                behavior: mir::CastBehavior::ReinterpretBits,
+            },
             hir::ExprKind::Cast { value } => {
                 // Unary plus may lower to its operand. Record directness before lowering.
                 let direct_float_cast = value.ty == mir::TypeId::F32

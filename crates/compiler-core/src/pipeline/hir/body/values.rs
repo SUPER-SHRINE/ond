@@ -78,6 +78,7 @@ impl BodyLowerer<'_> {
         match &mut value.kind {
             hir::ExprKind::Unary { operand, .. }
             | hir::ExprKind::Cast { value: operand }
+            | hir::ExprKind::BitCast { value: operand }
             | hir::ExprKind::InterfacePack { value: operand, .. }
             | hir::ExprKind::InterfaceNarrow(operand)
             | hir::ExprKind::InterfaceMethod {
@@ -145,6 +146,7 @@ impl BodyLowerer<'_> {
             }
             E::Unary { operand, .. }
             | E::Cast { value: operand }
+            | E::BitCast { value: operand }
             | E::EvaluatedLength { value: operand, .. } => recurse(operand),
             E::SliceMeasure {
                 slice,

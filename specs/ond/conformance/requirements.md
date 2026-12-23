@@ -82,6 +82,7 @@
 | FP-01 | constant binary32/binary64各演算、signed zero/Inf/NaN | [FP-01の定義元](../language/v1/runtime-behavior.md#floating-point-arithmetic) | [numeric-float-vectors](./cases/numeric-float-vectors.md)、[numeric-floats](./cases/numeric-floats.md)、[static-seed](./cases/static-seed.md) |
 | FP-02 | constant/runtimeの浮動小数点bits一致 | [FP-02の定義元](../language/v1/runtime-behavior.md#floating-point-arithmetic) | [binary64とf32の観測](./cases/numeric-wide.md#widefloat)、 [numeric-float-vectors](./cases/numeric-float-vectors.md) |
 | FIX-01 | 固定小数点の量子化、演算・比較、除数zeroと範囲外 | [固定小数点算術](../language/v1/runtime-behavior.md#fixed-point-arithmetic) | [numeric-wide](./cases/numeric-wide.md) |
+| FIX-02 | 固定小数点の格納bitsの再解釈、マスク、反転、シフト、複合代入 | [格納bitsの再解釈](../language/v1/types.md#格納bitsの再解釈)、[固定小数点のビット演算](../language/v1/runtime-behavior.md#固定小数点のビット演算) | [WIDE.fixed-bits](./cases/numeric-wide.md#widefixed-bits)、[WIDE.reject](./cases/numeric-wide.md#widereject) |
 | OP-01 | operatorごとのoperand型・result型と型不一致error | [OP-01の定義元](../language/v1/expressions.md#式と評価順) | [boundaries-conversions](./cases/boundaries-conversions.md)、[boundaries-operators](./cases/boundaries-operators.md)、[operator-contracts](./cases/operator-contracts.md) |
 | EVAL-01 | &&/\|\|短絡、callee→引数の左から右 | [EVAL-01の定義元](../language/v1/expressions.md#式と評価順) | [static-constant-contexts](./cases/static-constant-contexts.md) |
 | EVAL-02 | 一般operand、代入LHSのindex/pointer→RHS→書込順 | [EVAL-02の定義元](../language/v1/statements.md#静的成立条件) | [static-evaluation](./cases/static-evaluation.md) 、[operator-contracts](./cases/operator-contracts.md) |

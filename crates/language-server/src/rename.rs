@@ -931,7 +931,7 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
             }
         }
         ast::Expr::Spread(expr, _) => collect_expr_identifier_spans(expr, spans),
-        ast::Expr::Cast { expr, ty, .. } => {
+        ast::Expr::Cast { expr, ty, .. } | ast::Expr::BitCast { expr, ty, .. } => {
             collect_expr_identifier_spans(expr, spans);
             collect_type_identifier_spans(ty, spans);
         }

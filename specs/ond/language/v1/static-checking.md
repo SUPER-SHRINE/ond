@@ -112,6 +112,7 @@ v1 は次の式を持つ。
 - integer の `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `&^`, `<<`, `>>`
 - 浮動小数点型の `+`, `-`, `*`, `/`
 - 固定小数点型の `+`, `-`, `*`, `/`, `%`
+- 固定小数点型の[ビット演算](./runtime-behavior.md#固定小数点のビット演算)と[格納bitsの再解釈](./types.md#格納bitsの再解釈)
 - [比較可能型](./expressions.md#組み込み等値比較)の同じ型の二値に対する `==`, `!=`
 - [文字列](./types.md#文字列型)の `+`、index、slicing
 - [buffer](./builtins.md#buffer操作)のindex、長さ、確保、raw pointerへの変換
@@ -156,4 +157,5 @@ const C: u8 = 250 + 10   // 260はu8で表現できないためcompile error
 
 定数式としての意味は最適化の有無に依存しない。\
 runtime 式を最適化で定数畳み込みする場合は、元のruntime式のwrap・fault規則を保持する。\
-浮動小数点型と固定小数点型の定数演算はそれぞれ[Floating-Point Arithmetic](./runtime-behavior.md#floating-point-arithmetic)と[Fixed-Point Arithmetic](./runtime-behavior.md#fixed-point-arithmetic)に従う。
+浮動小数点型と固定小数点型の定数算術はそれぞれ[Floating-Point Arithmetic](./runtime-behavior.md#floating-point-arithmetic)と[Fixed-Point Arithmetic](./runtime-behavior.md#fixed-point-arithmetic)に従う。\
+定数式での固定小数点型のビット演算は[固定小数点のビット演算](./runtime-behavior.md#固定小数点のビット演算)に従う。

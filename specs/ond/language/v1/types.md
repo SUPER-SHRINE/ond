@@ -82,7 +82,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 宣言、代入、引数、戻り値、または演算の要求型が数値型なら、型が未確定の整数リテラルをその型で評価する。\
 型が未確定の浮動小数点リテラルには、同じ文脈が与える浮動小数点型または固定小数点型を使う。
 
-明示変換の直接のoperandが未確定の数値リテラルで、変換先が浮動小数点型または固定小数点型なら、その型をリテラルの文脈とする。\
+`value as T`の直接のoperandが未確定の数値リテラルで、変換先が浮動小数点型または固定小数点型なら、その型をリテラルの文脈とする。\
 リテラルだけを囲む括弧にも同じ文脈が届く。\
 固定小数点型の文脈では、リテラルだけを括弧で囲むか単項`+`、`-`で修飾する式を、符号を反映した正確なリテラル値として一度量子化する。\
 例えば `(-32768.0) as q16` はq16の最小値になり、`-32768.0 as q16` はpostfixの変換が先にかかるため正の32768で範囲外となる。\
@@ -124,6 +124,24 @@ raw pointer型が関わる変換には[unsafeと変換の条件](./static-checki
 成立しない変換は、定数評価ではcompile error、実行時には[変換fault](../../targets/kagura-v1/machine.md#faultと観測結果)となる。
 
 Kagura target における型のサイズ、alignment、zero value は [Ond for Kagura Machine Profile v1](../../targets/kagura-v1/machine.md) に従う。
+
+### 格納bitsの再解釈
+<!-- ond-spec-id: type-system/fixed-point-bit-reinterpretation -->
+
+`value as bits T`では、変換元と変換先の最外層のdefined typeを型同一性の節と同様に辿り、次のいずれかの組に対応することを要求する。\
+各組は双方向に適用でき、組に対応しない変換はcompile errorとなる。
+
+| 固定小数点型 | 整数型 |
+| --- | --- |
+| `q16` | `u32`、`i32` |
+| `q32` | `u64`、`i64` |
+
+operandの型は通常のリテラルの既定型を含む元の式の型規則で定める。\
+変換先の型はoperandの型文脈を与えない。\
+operandを一度評価し、[整数定数の範囲検査](./static-checking.md#integer-constant-arithmetic)を含むoperandの値の成立条件を適用する。\
+得た値の格納bitsを`T`の[固定小数点表現](#型)または[整数表現](./runtime-behavior.md#integer-arithmetic)で解釈し、`T`型の結果を返す。\
+再解釈は結果の範囲検査や丸めを伴わず、`unsafe`の内外で成立する。\
+定数式でも同じ規則を適用し、短絡時の名前解決、型検査と値評価は[静的評価条件](./static-checking.md#式の静的評価条件)に従う。
 
 ### 狭い整数とf32の実行時往復変換
 <!-- ond-spec-id: type-system/narrow-f32-roundtrip -->

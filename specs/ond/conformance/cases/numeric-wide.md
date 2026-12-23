@@ -121,6 +121,77 @@ func check(a: q32, b: q32, step: q16, f: f32) -> u32 {
 func main() { unsafe { *(4294934608 as raw *u32) = check(2, 3, 0x1p-16, 0.1) } }
 ```
 
+## WIDE.fixed-bits
+<!-- ond-spec-id: conformance/numeric-wide/fixed-bits -->
+
+要件は `FIX-02`、`CAST-03`。\
+Q16.16で-0.25と-2^-16の下位16 bitは、それぞれ`0xc000`と`0xffff`となる。\
+それぞれの8 bit左シフトは192と255 + 255/256を表すため、整数と小数部は`(192, 0)`と`(255, 0.99609375)`になる。\
+下のcaseでは、これらの値、32 bitと64 bitのシフトとマスク結果、各変換結果、複合代入での代入先評価回数を照合する。\
+すべて一致すると正常終了し、出力は1となる。
+
+```ond
+package main
+type Phase q16
+type bits i32
+const LowBit: i32 = -1
+const Sign64: u64 = 0x8000000000000000
+const Min64: q32 = Sign64 as bits q32
+const Min32: q16 = LowBit as bits q16 << 31
+const Shift32: q16 = Min32 << 33
+const Shift64: i64 = (Min64 >> 65) as bits i64
+const Max64: u64 = (^Min64) as bits u64
+const Mask32: u32 = ((LowBit as bits q16) & 0x0000ffff) as bits u32
+const DefaultBits: q16 = 1 as bits q16
+const MaxWord: u32 = 0xffffffff
+const Skipped: bool = false && ((MaxWord + 1) as bits q16 == 0)
+var Calls: u32
+
+func index() -> u32 { Calls += 1; return 0 }
+func lookup(phase: q16) -> (u32, q16) {
+    pos := (phase & 0xffff) << 8
+    return pos as u32, pos & 0xffff
+}
+func check(phase: Phase, raw: i32, wide: u64, mask: u64, count: u32) -> u32 {
+    if Shift32 != 0 || Shift64 != -4611686018427387904 || Max64 != 0x7fffffffffffffff || Mask32 != 0xffff || Skipped { return 0 }
+    if DefaultBits != 0x1p-16 { return 0 }
+    if (raw as bits * 3) as i32 != -3 { return 0 }
+    var signed: i32 = phase as bits i32
+    if signed != raw || (signed as bits Phase) != phase { return 0 }
+    var right: Phase = phase >> count
+    if right as bits u32 != 0xffffffff { return 0 }
+    var mask32: u32 = 0x80000000
+    var array = [1]Phase{phase}
+    array[index()] &= mask32
+    array[0] >>= count
+    array[0] |= 0x40
+    array[0] ^= 0x20
+    array[0] &^= 0x10
+    array[0] <<= count
+    if Calls != 1 || array[0] as bits u32 != 0x800000c0 { return 0 }
+    var q: q32 = wide as bits q32
+    if q != Min64 || (q << count) as bits u64 != 0 || (q >> count) as bits i64 != Shift64 { return 0 }
+    if (q >> 96) as bits u64 != 0xffffffff80000000 { return 0 }
+    if ((^q) & mask) as bits u64 != 0x7fffffff00000001 || (q ^ mask) as bits u64 != 0x7fffffff00000001 { return 0 }
+    if (q &^ mask) as bits u64 != 0 || (q | mask) as bits u64 != mask { return 0 }
+    if (Shift64 as bits q32) != q >> count || q as i64 != -2147483648 { return 0 }
+    var cross = q
+    cross |= mask
+    cross &= 0x8000000000000001
+    cross ^= 1
+    cross &^= 1
+    cross >>= 96
+    cross <<= 96
+    if cross != q { return 0 }
+    var integer, fraction = lookup(-0.25)
+    if integer != 192 || fraction != 0 { return 0 }
+    integer, fraction = lookup(raw as bits q16)
+    if integer != 255 || fraction != 0.99609375 { return 0 }
+    return 1
+}
+func main() { unsafe { *(4294934608 as raw *u32) = check((-0x1p-16) as Phase, -1, Sign64, 0xffffffff00000001, 65) } }
+```
+
 ## WIDE.fault
 <!-- ond-spec-id: conformance/numeric-wide/fault -->
 
@@ -157,7 +228,7 @@ func main() {
 ## WIDE.reject
 <!-- ond-spec-id: conformance/numeric-wide/reject -->
 
-要件は `NUM-02`、`FIX-01`、`CAST-03`、`OP-01`、`ASM-02`、`NAME-03`。\
+要件は `NUM-02`、`FIX-01`、`FIX-02`、`CAST-03`、`OP-01`、`ASM-02`、`NAME-03`。\
 次のprojectはCoreで受理する。\
 `DECLARATION` を表の各宣言へ置き換えると、記載された原因でCoreは拒否する。
 
@@ -179,7 +250,14 @@ var ValidQ32: q32 = 1.0
 | `const value: q16 = -((-32768.0) as q16)` | 定数単項演算の範囲外 |
 | `const value: q16 = (1 as q16) % 0` | 固定小数点剰余の除数zero |
 | `const value: f32 = (1e300 as f64) as f32` | 有限値を変換すると範囲外 |
-| `func check(v: q16) -> q16 { return v << 1 }` | 固定小数点型のshift |
+| `func check(v: q16, n: u64) -> q16 { return v << n }` | シフト幅の型が`u32`と不一致 |
+| `func check(v: q16, mask: i32) -> q16 { return v & mask }` | マスクの型が`u32`と不一致 |
+| `func check(v: q32, mask: u32) -> q32 { v ^= mask; return v }` | 複合代入のマスクの型が`u64`と不一致 |
+| `const value: q16 = (0 as q16) & 0x100000000` | マスクの値が`u32`の範囲外 |
+| `const value: q16 = 2147483648 as bits q16` | 変換元の定数値が`i32`の範囲外 |
+| `const value: u32 = (0 as q32) as bits u32` | 格納幅が不一致 |
+| `const value: u32 = (0 as f32) as bits u32` | 再解釈の型の組が不成立 |
+| `const value: bool = false && ((0 as f32) as bits q16 == 0)` | 短絡する右辺で再解釈の型の組が不成立 |
 | `var q16:i32=0` | 組み込み型名のbinding |
 | `func check(v: u64) { unsafe { asm (r1 <- v) { ADD r0, r0, r0, 0 } } }` | Direct-2を単一registerにbinding |
 

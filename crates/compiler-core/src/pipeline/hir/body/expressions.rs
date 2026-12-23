@@ -1,6 +1,9 @@
 //! Expression typing and name resolution.
 use super::BodyLowerer;
-use crate::ir::{ast, hir};
+use crate::{
+    ir::{ast, hir},
+    semantic::{TypeId, TypeTable},
+};
 
 impl BodyLowerer<'_> {
     pub(super) fn lower_expr(
@@ -293,6 +296,7 @@ impl BodyLowerer<'_> {
                     {
                         true
                     }
+                    ast::UnaryOp::BitNot if self.types.fixed_fraction(operand.ty).is_some() => true,
                     ast::UnaryOp::Plus | ast::UnaryOp::Minus
                         if self.types.is_float(operand.ty)
                             || self.types.fixed_fraction(operand.ty).is_some() =>
@@ -427,9 +431,8 @@ impl BodyLowerer<'_> {
                         }
                         let rhs = if let Some(rhs) = known_rhs {
                             rhs
-                        } else if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight)
-                        {
-                            self.lower_value(rhs, Some(TypeId::U32))?
+                        } else if let Some(rhs_ty) = bitwise_rhs_boundary(self.types, *op, lhs.ty) {
+                            self.lower_value(rhs, Some(rhs_ty))?
                         } else {
                             self.lower_expr(rhs, Some(inferred.unwrap_or(lhs.ty)))?
                         };
@@ -458,7 +461,12 @@ impl BodyLowerer<'_> {
                     true
                 } else {
                     match operand_kind {
-                        Some(TypeKind::Q16 | TypeKind::Q32) if *op == ast::BinaryOp::Rem => true,
+                        Some(TypeKind::Q16 | TypeKind::Q32)
+                            if *op == ast::BinaryOp::Rem
+                                || bitwise_rhs_boundary(self.types, *op, lhs.ty).is_some() =>
+                        {
+                            true
+                        }
                         Some(TypeKind::F32 | TypeKind::F64 | TypeKind::Q16 | TypeKind::Q32) => {
                             matches!(
                                 op,
@@ -517,10 +525,8 @@ impl BodyLowerer<'_> {
                         _ => false,
                     }
                 };
-                if !valid
-                    || (!matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight)
-                        && lhs.ty != rhs.ty)
-                {
+                let builtin_rhs = bitwise_rhs_boundary(self.types, *op, lhs.ty).unwrap_or(lhs.ty);
+                if !valid || builtin_rhs != rhs.ty {
                     if lhs.ty != rhs.ty {
                         let parameter = binary_operator_name(*op)
                             .filter(|_| custom_receiver)
@@ -536,7 +542,7 @@ impl BodyLowerer<'_> {
                         if valid || parameter.is_some_and(|parameter| parameter != rhs.ty) {
                             return self.type_mismatch(
                                 rhs.span,
-                                parameter.unwrap_or(lhs.ty),
+                                parameter.unwrap_or(builtin_rhs),
                                 rhs.ty,
                             );
                         }
@@ -646,6 +652,24 @@ impl BodyLowerer<'_> {
                 }
                 (
                     hir::ExprKind::Cast {
+                        value: Box::new(value),
+                    },
+                    ty,
+                )
+            }
+            ast::Expr::BitCast { expr, ty, span } => {
+                let ty = self.resolve_type(ty)?;
+                let value = self.lower_expr(expr, None)?;
+                if !self.types.allows_fixed_bit_cast(value.ty, ty) {
+                    return self.fail(*span, "invalid types for bit reinterpretation");
+                }
+                if let Some(expected) = expected
+                    && expected != ty
+                {
+                    return self.type_mismatch(*span, expected, ty);
+                }
+                (
+                    hir::ExprKind::BitCast {
                         value: Box::new(value),
                     },
                     ty,
@@ -762,8 +786,10 @@ impl BodyLowerer<'_> {
             ty,
             span: expr.span(),
         };
-        if matches!(result.kind, hir::ExprKind::Cast { .. })
-            && !self.defer_value_evaluation
+        if matches!(
+            result.kind,
+            hir::ExprKind::Cast { .. } | hir::ExprKind::BitCast { .. }
+        ) && !self.defer_value_evaluation
             && crate::constant::is_constant(&result, self.types)
         {
             return match crate::constant::evaluate(&result, self.types) {
@@ -787,6 +813,19 @@ pub(super) fn binary_operator_name(op: ast::BinaryOp) -> Option<ast::OperatorNam
         ast::BinaryOp::Rem => ast::OperatorName::Rem,
         _ => return None,
     })
+}
+
+pub(super) fn bitwise_rhs_boundary(
+    types: &TypeTable,
+    op: ast::BinaryOp,
+    lhs: TypeId,
+) -> Option<TypeId> {
+    use ast::BinaryOp::*;
+    match op {
+        ShiftLeft | ShiftRight => Some(TypeId::U32),
+        BitAnd | BitOr | BitXor | BitAndNot => types.fixed_bitwise_mask(lhs),
+        _ => None,
+    }
 }
 
 fn signed_literal(source: &ast::Expr) -> Option<(&str, bool)> {

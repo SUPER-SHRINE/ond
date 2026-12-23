@@ -1169,6 +1169,25 @@ mod tests {
     }
 
     #[test]
+    fn fixed_bits_hover_resolves_operand_and_destination() {
+        let text = "package main\ntype Word u32\nfunc f(bits: q16) { encoded := bits as bits Word; _ = encoded }\n";
+        for (name, contents) in [
+            ("bits", "bits: q16"),
+            ("Word", "type Word u32"),
+            ("encoded", "encoded: Word"),
+        ] {
+            let hover = hover_at(text, name, 1).expect("bit cast hover");
+            assert!(
+                hover["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains(contents)
+            );
+        }
+        assert!(hover_at(text, "bits", 2).is_none());
+    }
+
+    #[test]
     fn displays_operator_parameter_types_at_declarations_and_uses() {
         let text = "package main\ntype List struct {}\noperator (list: *List) +(index: u32) -> *u32 { _ = index; trap \"unused\" }\n";
 

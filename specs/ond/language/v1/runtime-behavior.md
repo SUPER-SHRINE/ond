@@ -208,3 +208,25 @@ Infへ丸められるリテラルはcompile errorとし、underflowによるzero
 部分式ごとに結果を確定して後続のoperandとし、定数評価でも各primitiveに同じ規則を適用する。\
 量子化した格納整数が範囲外の場合または `/` と `%` の除数がzeroの場合は、定数評価ではcompile error、実行時には[targetのfault](../../targets/kagura-v1/machine.md#faultと観測結果)となる。\
 compound assignmentと更新文の評価は[代入評価](#代入評価)に従う。
+
+## 固定小数点のビット演算
+<!-- ond-spec-id: expressions/fixed-point-bitwise -->
+
+固定小数点のビット演算は、underlying型が`q16`または`q32`の左operandを取り、その左operandと同じ型の結果を返す。\
+単項`^`では唯一のoperandを左operandとする。
+
+| 演算 | 右operandの要求型 |
+| --- | --- |
+| 単項 `^` | なし |
+| `&`、<code>&#124;</code>、`^`、`&^` | 左operandのunderlying型が`q16`なら`u32`、`q32`なら`u64` |
+| `<<`、`>>` | `u32` |
+
+右operandを要求型の文脈で型検査し、その型との同一性を要求する。\
+右operandが整数定数式なら、[値要求境界](./static-checking.md#integer-constant-arithmetic)としてその値を検査する。\
+[式の評価順](#式の評価)に従ってoperandを評価し、左operandの格納幅を`N`とする。\
+単項`^`と二項`&`、`|`、`^`、`&^`は[整数演算のbit関数](#integer-arithmetic)を格納bitsに適用する。\
+shiftは同じ節の`N` bitの符号付き整数に対する規則を使い、結果の格納bitsを得る。\
+いずれも、得られたbitsを左operandの型で解釈して返す。
+
+定数式にも同じbit演算を適用する。\
+`&=`、`|=`、`^=`、`&^=`、`<<=`、`>>=`は、対応する二項のビット演算を使い、[複合代入](#代入評価)として評価する。

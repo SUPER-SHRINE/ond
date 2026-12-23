@@ -811,19 +811,38 @@ impl ServerState {
         };
 
         if let Some(marker) = marker {
-            if let Some((base, function)) = find_completion_selector(&file, marker) {
-                let package = ast::Package {
+            let project = ast::Project {
+                packages: vec![ast::Package {
                     logical_path: ".".to_string(),
-                    files: vec![file.clone()],
-                };
-                if let Some(fields) = resolve_completion_struct_fields(&package, function, &base) {
-                    let mut items = struct_field_completion_items(&fields);
+                    files: vec![file],
+                }],
+            };
+            let package = &project.packages[0];
+            let file = &package.files[0];
+            if let Some((base, function)) = find_completion_selector(file, marker) {
+                if project_completion_base_has_known_type(&project, package, file, function, &base)
+                {
+                    let mut items = resolve_project_completion_struct_fields(
+                        &project, package, file, function, &base,
+                    )
+                    .map(|fields| struct_field_completion_items(&fields))
+                    .unwrap_or_default();
                     items.extend(
-                        resolve_completion_methods(&package, function, &base).unwrap_or_default(),
+                        resolve_project_completion_methods(
+                            &project, package, file, function, &base,
+                        )
+                        .unwrap_or_default(),
                     );
                     return Ok(items);
                 }
-                if let Some(methods) = resolve_completion_methods(&package, function, &base)
+                if let Some(fields) = resolve_completion_struct_fields(package, function, &base) {
+                    let mut items = struct_field_completion_items(&fields);
+                    items.extend(
+                        resolve_completion_methods(package, function, &base).unwrap_or_default(),
+                    );
+                    return Ok(items);
+                }
+                if let Some(methods) = resolve_completion_methods(package, function, &base)
                     && !methods.is_empty()
                 {
                     return Ok(methods);
@@ -4292,6 +4311,9 @@ var packageBase: u16
 const packageConstant: u16 = 2
 type Box struct { Value: u8 }
 type Bytes buffer
+type Phase q16
+type PhaseValue Phase
+type WidePhase q32
 type CallBox struct { Next: func() -> u8 }
 type Wrapper struct { Inner: Box; Callbacks: [1]func() -> u8 }
 func (box: Box) Get() -> u8 { return box.Value }
@@ -4329,6 +4351,50 @@ func reusedDemo(value: u16, other: u16) {
 func callbackDemo(next: func() -> u8) {
     parameterCall := next() + 1
     _ = parameterCall
+}
+func fixedBits(fixed: q16, wideFixed: q32, mask: u32, wideWord: u64, count: u32, phase: PhaseValue, widePhase: WidePhase) {
+    fixedComplement := ^fixed
+    fixedMask := fixed & mask
+    fixedShift := fixed >> count
+    wideMask := (wideFixed & 0xffffffff) << 8
+    wideBits := wideFixed | wideWord
+    namedComplement := ^phase
+    namedMask := (phase & 0xffff) >> count
+    namedWide := widePhase &^ wideWord
+    literalMask := fixed + (1.5 & 0xffff)
+    literalRightShift := wideFixed + (1.5 >> 1)
+    literalComplement := wideFixed + ^1
+    firstLiteralMask := (1.5 & 0xffff) + fixed
+    literalLeftShift := fixed + (1 << 8)
+    shiftMask := fixed & (1 << count)
+    shiftCount := fixed >> (1 << count)
+    shiftWide := wideFixed & (1 << count)
+    maskedCount := fixed >> (mask & (1 << count))
+    nestedWideAnd := wideFixed & (wideWord & (1 << count))
+    nestedWideOr := wideFixed & (wideWord | (1 << count))
+    contextualWideMask := wideFixed & (1 | (1 << count))
+    contextualNarrowMask := fixed & (1 | (1 << count))
+    _ = fixedComplement
+    _ = fixedMask
+    _ = fixedShift
+    _ = wideMask
+    _ = wideBits
+    _ = namedComplement
+    _ = namedMask
+    _ = namedWide
+    _ = literalMask
+    _ = literalRightShift
+    _ = literalComplement
+    _ = firstLiteralMask
+    _ = literalLeftShift
+    _ = shiftMask
+    _ = shiftCount
+    _ = shiftWide
+    _ = maskedCount
+    _ = nestedWideAnd
+    _ = nestedWideOr
+    _ = contextualWideMask
+    _ = contextualNarrowMask
 }
 func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box: Box, p: *u8, buf: [1]u8) {
     shortBinary := argument + 1
@@ -4416,7 +4482,7 @@ func demo(argument: i32, narrow: u16, count: u32, fraction: f64, fixed: q16, box
         _ = outer
     }
 }
-func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
+func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = fixedBits; _ = demo }
 ";
         std::fs::write(&path, source).unwrap();
 
@@ -4442,6 +4508,27 @@ func main() { _ = computedCallee; _ = reusedDemo; _ = callbackDemo; _ = demo }
                 ("comparison", "bool"),
                 ("negated", "i32"),
                 ("bits", "u16"),
+                ("fixedComplement", "q16"),
+                ("fixedMask", "q16"),
+                ("fixedShift", "q16"),
+                ("wideMask", "q32"),
+                ("wideBits", "q32"),
+                ("namedComplement", "PhaseValue"),
+                ("namedMask", "PhaseValue"),
+                ("namedWide", "WidePhase"),
+                ("literalMask", "q16"),
+                ("literalRightShift", "q32"),
+                ("literalComplement", "q32"),
+                ("firstLiteralMask", "q16"),
+                ("literalLeftShift", "q16"),
+                ("shiftMask", "q16"),
+                ("shiftCount", "q16"),
+                ("shiftWide", "q32"),
+                ("maskedCount", "q16"),
+                ("nestedWideAnd", "q32"),
+                ("nestedWideOr", "q32"),
+                ("contextualWideMask", "q32"),
+                ("contextualNarrowMask", "q16"),
                 ("floating", "f64"),
                 ("quantized", "q16"),
                 ("inferred", "i32"),
@@ -4722,6 +4809,49 @@ func main() { _ = create; _ = demo }
     }
 
     #[test]
+    fn standalone_fixed_bits_results_keep_named_methods_in_completion() {
+        let root = test_project_root("completion-fixed-bits");
+        let path = root.join("main.ond");
+        let uri = uri_from_path(&path).unwrap();
+        let source = "package main
+type Phase q16
+type Other struct { OuterField: u32 }
+var value: Other
+func (o: Other) Wrong() -> u32 { return o.OuterField }
+func (p: Phase) Word() -> u32 { return p as bits u32 }
+func sample(p: Phase) {
+    value := p & 1
+    _ = value.Word()
+}
+func main() { _ = sample; _ = value }
+";
+        let mut state = ServerState::default();
+        let mut output = Vec::new();
+        state
+            .open_document(uri.clone(), source.to_string(), &mut output)
+            .unwrap();
+        let (line, text) = source
+            .lines()
+            .enumerate()
+            .find(|(_, text)| text.contains("value.Word"))
+            .unwrap();
+        let items = state
+            .completions(&uri, line as u32, (text.find('.').unwrap() + 1) as u32)
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(
+            items.iter().any(|item| item["label"] == "Word"),
+            "{items:?}"
+        );
+        assert!(
+            items
+                .iter()
+                .all(|item| item["label"] != "Wrong" && item["label"] != "OuterField"),
+            "{items:?}"
+        );
+    }
+
+    #[test]
     fn hover_shows_expression_types_for_imported_package_values() {
         let root = test_project_root("hover-imported-expression");
         let path = root.join("main.ond");
@@ -4736,6 +4866,17 @@ func main() {
     _ = local
     importedVar := numbers.Base + 1
     importedConst := numbers.Offset + 1
+    importedPhase := numbers.CurrentPhase ^ 0xffff
+    importedPhaseWord := importedPhase.Word()
+    var _: u32 = importedPhaseWord
+    leafAdd := numbers.Leaf.Count + 1
+    leafNegated := -numbers.Leaf.Count
+    leafShift := numbers.Leaf.Count >> 1
+    leafMask := numbers.Leaf.Phase & 0xffff
+    leafComplement := ^numbers.Leaf.Phase
+    leafComparison := numbers.Leaf.Phase == 0
+    transitiveMask := numbers.Leaf.Named & 0xffff
+    transitiveComplement := ^numbers.Leaf.Named
     importedField := numbers.Global.Call
     importedMethod := numbers.CounterValue.Read
     var _: func() -> u16 = importedMethod
@@ -4746,6 +4887,14 @@ func main() {
     var _: u8 = importedFieldCall
     _ = importedVar
     _ = importedConst
+    _ = leafAdd
+    _ = leafNegated
+    _ = leafShift
+    _ = leafMask
+    _ = leafComplement
+    _ = leafComparison
+    _ = transitiveMask
+    _ = transitiveComplement
 }
 ";
         std::fs::write(root.join("ond.toml"), "[project]\nname = \"app\"\n").unwrap();
@@ -4754,8 +4903,14 @@ func main() {
         std::fs::write(
             root.join("dep").join("values.ond"),
             "package dep
+import \"app/leaf\"
 var Base: u16
 const Offset: u16 = 2
+type phaseBase q16
+type Phase phaseBase
+var CurrentPhase: Phase
+var Leaf: leaf.Box
+func (p: Phase) Word() -> u32 { return p as bits u32 }
 type S struct { Call: func() -> u8 }
 type P *S
 func (p: P) Call() -> u16 { _ = p; return 2 }
@@ -4764,6 +4919,12 @@ type Counter struct { value: u16 }
 func (c: Counter) Read() -> u16 { return c.value }
 var CounterValue: Counter
 ",
+        )
+        .unwrap();
+        std::fs::create_dir(root.join("leaf")).unwrap();
+        std::fs::write(
+            root.join("leaf").join("box.ond"),
+            "package leaf\ntype LeafPhase q16\ntype Box struct { Count: u16; Phase: q16; Named: LeafPhase }\n",
         )
         .unwrap();
 
@@ -4781,6 +4942,16 @@ var CounterValue: Counter
             for (name, ty) in [
                 ("importedVar", "u16"),
                 ("importedConst", "u16"),
+                ("importedPhase", "numbers.Phase"),
+                ("importedPhaseWord", "u32"),
+                ("leafAdd", "u16"),
+                ("leafNegated", "u16"),
+                ("leafShift", "u16"),
+                ("leafMask", "q16"),
+                ("leafComplement", "q16"),
+                ("leafComparison", "bool"),
+                ("transitiveMask", "leaf.LeafPhase"),
+                ("transitiveComplement", "leaf.LeafPhase"),
                 ("importedFieldCall", "u8"),
                 ("importedField", "func"),
                 ("localMethodCall", "u16"),
@@ -4791,7 +4962,23 @@ var CounterValue: Counter
                 }
             }
         }
+
+        let conflict_path = root.join("conflict.ond");
+        let conflict_uri = uri_from_path(&conflict_path).unwrap();
+        let conflict_source = "package main
+import leaf \"app/dep\"
+func conflict() {
+    masked := leaf.Leaf.Named & 1
+    _ = masked
+}
+";
+        std::fs::write(&conflict_path, conflict_source).unwrap();
+        state
+            .open_document(conflict_uri.clone(), conflict_source.into(), &mut output)
+            .unwrap();
+        let conflicting_hover = state.hover(&conflict_uri, 4, 8).unwrap();
         std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(conflicting_hover, Value::Null);
         for (name, ty, hover) in hovers {
             assert!(
                 hover["contents"]["value"]
@@ -4822,6 +5009,40 @@ var CounterValue: Counter
             .hover(&uri, 1, 5)
             .expect("hover request should not fail");
         assert_eq!(hover, Value::Null);
+    }
+
+    #[test]
+    fn hover_does_not_infer_invalid_fixed_bits_types() {
+        let path = normalize_path(
+            std::env::current_dir()
+                .unwrap()
+                .join("invalid-fixed-bits-hover.ond"),
+        );
+        let uri = uri_from_path(&path).unwrap();
+        for expression in [
+            "1 & p",
+            "p & p",
+            "p & (1 as u64)",
+            "p + (1.5 << 1.5)",
+            "p & (1 << (n as u64))",
+            "p & ((1 << n) - 1)",
+            "q | ^(1 << n)",
+        ] {
+            let mut state = ServerState::default();
+            state.documents.insert(
+                path.clone(),
+                DocumentState {
+                    text: format!(
+                        "package main\nfunc sample(p: q16, q: q32, n: u32) {{\n    value := {expression}\n    _ = value\n}}\n"
+                    ),
+                },
+            );
+            assert_eq!(
+                state.hover(&uri, 3, 8).unwrap(),
+                Value::Null,
+                "{expression}"
+            );
+        }
     }
 
     #[test]

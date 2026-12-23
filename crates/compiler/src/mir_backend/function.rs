@@ -715,8 +715,8 @@ impl Context<'_> {
                 self.load_first(*operand, layout::words(&self.p.types, ty));
                 if *op == mir::UnaryOp::FloatPlus {
                     self.float_positive(ty, i.span);
-                } else if let Some(fraction) = self.p.types.fixed_fraction(ty) {
-                    fixed::negate_loaded(self.e, fraction, i.span);
+                } else if *op == mir::UnaryOp::FixedNegate {
+                    fixed::negate_loaded(self.e, self.p.types.fixed_fraction(ty).unwrap(), i.span);
                 } else if self.p.types.underlying_id(ty) == Some(mir::TypeId::F64) {
                     self.e.call(&runtime::Helper::Neg64.symbol(), i.span)?;
                 } else if self.float(ty) {

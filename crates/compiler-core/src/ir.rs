@@ -385,6 +385,11 @@ pub mod ast {
             ty: Type,
             span: Span,
         },
+        BitCast {
+            expr: Box<Expr>,
+            ty: Type,
+            span: Span,
+        },
         Composite {
             ty: Type,
             elements: Vec<CompositeElement>,
@@ -452,6 +457,7 @@ pub mod ast {
                 | Self::Selector { span, .. }
                 | Self::Index { span, .. }
                 | Self::Cast { span, .. }
+                | Self::BitCast { span, .. }
                 | Self::Composite { span, .. } => *span,
             }
         }
@@ -895,6 +901,9 @@ pub mod hir {
             rhs: Box<Expr>,
         },
         Cast {
+            value: Box<Expr>,
+        },
+        BitCast {
             value: Box<Expr>,
         },
     }

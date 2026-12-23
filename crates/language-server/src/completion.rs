@@ -738,9 +738,9 @@ fn find_completion_selector_in_expr<'a>(
         ast::Expr::MakeSlice { args, .. } => args
             .iter()
             .find_map(|arg| find_completion_selector_in_expr(arg, marker, function)),
-        ast::Expr::Cast { expr, .. } | ast::Expr::Spread(expr, _) => {
-            find_completion_selector_in_expr(expr, marker, function)
-        }
+        ast::Expr::Cast { expr, .. }
+        | ast::Expr::BitCast { expr, .. }
+        | ast::Expr::Spread(expr, _) => find_completion_selector_in_expr(expr, marker, function),
         ast::Expr::Composite { elements, .. } => elements.iter().find_map(|element| {
             element
                 .key
@@ -1159,12 +1159,42 @@ pub(crate) fn project_value_type_for_name(
             .as_ref()
             .map(|alias| alias.name.clone())
             .or_else(|| logical_path.rsplit('/').next().map(str::to_string))
-    })?;
+    });
+    let label =
+        alias.or_else(|| transitive_type_label(project, file, &resolved).map(str::to_owned))?;
     Some(qualify_project_value_type(
         resolved.ty,
-        &alias,
+        &label,
         resolved.package,
     ))
+}
+
+fn transitive_type_label<'a>(
+    project: &ast::Project,
+    file: &ast::File,
+    resolved: &ProjectCompletionType<'a>,
+) -> Option<&'a str> {
+    let ast::Type::Named(path) = &resolved.ty else {
+        return None;
+    };
+    let [name] = path.segments.as_slice() else {
+        return None;
+    };
+    completion_type_spec(resolved.package, &name.name)?;
+    let label = resolved.file.package.name.as_str();
+    let alias_conflict = file.imports.iter().any(|import| {
+        if let Some(alias) = &import.alias {
+            alias.name == label
+        } else {
+            compiler::decode_import_path(&import.path)
+                .is_ok_and(|path| path.rsplit('/').next() == Some(label))
+        }
+    });
+    let package_conflict = project.packages.iter().any(|package| {
+        package.logical_path != resolved.package.logical_path
+            && package.files.iter().any(|file| file.package.name == label)
+    });
+    (!alias_conflict && !package_conflict).then_some(label)
 }
 
 fn qualify_project_value_type(
@@ -1342,6 +1372,7 @@ fn resolve_project_completion_expr_type_with<'a>(
             })
         }
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(typed(ty.clone())),
         ast::Expr::SliceRange { base, .. } => {
@@ -1383,11 +1414,14 @@ fn resolve_project_completion_expr_type_with<'a>(
             Some(resolved)
         }
         ast::Expr::Unary { .. } | ast::Expr::Binary { .. } => {
-            expression::operator_type(expr, |operand| {
+            let result = expression::operator_type(project, expr, |operand| {
                 resolve_project_completion_expr_type_with(project, package, file, lookup, operand)
-                    .map(|resolved| resolved.ty)
-            })
-            .map(typed)
+            })?;
+            if expression::scalar_name(&result.ty).is_some() {
+                Some(typed(result.ty))
+            } else {
+                Some(result)
+            }
         }
         ast::Expr::Index { base, span, .. } => {
             let mut resolved =
@@ -2272,6 +2306,7 @@ fn resolve_completion_expr_type(
                 .map(|field| field.ty)
         }
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
@@ -2452,6 +2487,7 @@ fn completion_type_from_known_expr(
 ) -> Option<ast::Type> {
     match expr {
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
