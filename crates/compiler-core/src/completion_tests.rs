@@ -250,6 +250,50 @@ fn validator_rejects_wrong_operation_and_direct_target() {
 }
 
 #[test]
+fn validator_enforces_fixed_bits_cast_pairs_and_mask_types() {
+    for (from, to) in [
+        ("q16", "i64"),
+        ("q32", "u32"),
+        ("q16", "f32"),
+        ("i32", "u32"),
+    ] {
+        let mut bad = project(&format!(
+            "package main\nfunc main() {{ _ = convert }}\nfunc convert(a: {from}) -> {to} {{ return a as {to} }}\n"
+        ));
+        let cast = instructions(&mut bad.packages[0].functions[1])
+            .find_map(|i| match &mut i.kind {
+                InstructionKind::Cast { behavior, .. } => Some(behavior),
+                _ => None,
+            })
+            .unwrap();
+        *cast = CastBehavior::ReinterpretBits;
+        rejects(&bad, "operand/type/effect");
+    }
+
+    let source = "package main\nfunc main() { _ = mask; _ = shift }\nfunc mask(a: q16, b: u32) -> q16 { return a & b }\nfunc shift(a: q32, b: u32) -> q32 { return a >> b }\n";
+    let mut bad = project(source);
+    let binary = instructions(&mut bad.packages[0].functions[1])
+        .find_map(|i| match &mut i.kind {
+            InstructionKind::Binary { lhs, rhs, .. } => Some((*lhs, rhs)),
+            _ => None,
+        })
+        .unwrap();
+    *binary.1 = binary.0;
+    rejects(&bad, "binary right operand has type");
+
+    let mut bad = project(source);
+    let shift = instructions(&mut bad.packages[0].functions[2])
+        .find_map(|i| match &mut i.kind {
+            InstructionKind::Binary { op, .. } => Some(op),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(*shift, BinaryOp::ShiftRightArithmetic);
+    *shift = BinaryOp::ShiftRightLogical;
+    rejects(&bad, "operand/type/effect");
+}
+
+#[test]
 fn validator_requires_storage_live_before_taking_an_address() {
     let mut p = project("package main\nfunc main() { var x:u32; _ = &x }\n");
     let f = &mut p.packages[0].functions[0];

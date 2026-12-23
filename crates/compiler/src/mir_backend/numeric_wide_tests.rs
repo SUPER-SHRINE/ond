@@ -97,6 +97,7 @@ fn wide_case_inputs_are_available() {
         "integer",
         "float",
         "fixed",
+        "fixed-bits",
         "fault",
         "reject",
         "abi",
@@ -113,7 +114,7 @@ fn wide_case_inputs_are_available() {
             .unwrap_or_else(|error| panic!("WIDE.{name}: {error:?}"));
     }
     assert_eq!(tables(case(&CASES, "fault")).count(), 8);
-    assert_eq!(tables(case(&CASES, "reject")).count(), 8);
+    assert_eq!(tables(case(&CASES, "reject")).count(), 15);
 }
 
 #[test]
@@ -137,6 +138,11 @@ fn wide_fixed_rounding_remainder_and_casts() {
 }
 
 #[test]
+fn fixed_bits_preserve_storage_and_execute_masks_and_shifts() {
+    assert_eq!(execute_steps(&image("fixed-bits"), STEP_LIMIT), 1);
+}
+
+#[test]
 fn wide_numeric_faults_keep_committed_output() {
     for (operation, expected) in tables(case(&CASES, "fault")) {
         let source = source("fault").replace("OPERATION", operation);
@@ -145,7 +151,7 @@ fn wide_numeric_faults_keep_committed_output() {
 }
 
 #[test]
-fn wide_numeric_rejections_require_recognized_types() {
+fn wide_numeric_and_fixed_bits_rejections_require_recognized_types() {
     let source = source("reject");
     Fixture::new(source).core();
     for (declaration, cause) in tables(case(&CASES, "reject")) {

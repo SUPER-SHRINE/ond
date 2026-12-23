@@ -854,11 +854,24 @@ impl Parser {
                 TokenKind::As => {
                     let start = expr.span();
                     self.bump();
-                    let ty = self.parse_type_before_postfix(true)?;
-                    expr = ast::Expr::Cast {
-                        span: join_spans(start, type_span(&ty)),
-                        expr: Box::new(expr),
-                        ty,
+                    expr = if self.at(TokenKind::Identifier)
+                        && self.current().text == "bits"
+                        && self.peek_kind(1) == Some(TokenKind::Identifier)
+                    {
+                        self.bump();
+                        let ty = ast::Type::Named(self.parse_path()?);
+                        ast::Expr::BitCast {
+                            span: join_spans(start, type_span(&ty)),
+                            expr: Box::new(expr),
+                            ty,
+                        }
+                    } else {
+                        let ty = self.parse_type_before_postfix(true)?;
+                        ast::Expr::Cast {
+                            span: join_spans(start, type_span(&ty)),
+                            expr: Box::new(expr),
+                            ty,
+                        }
                     };
                 }
                 _ => break,

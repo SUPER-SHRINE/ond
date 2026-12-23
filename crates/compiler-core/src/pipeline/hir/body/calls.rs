@@ -2,6 +2,7 @@
 use super::{
     BodyLowerer,
     composition::{Member, Selection},
+    expressions::bitwise_rhs_boundary,
 };
 use crate::{
     diagnostic::Diagnostics,
@@ -109,11 +110,7 @@ impl BodyLowerer<'_> {
             ),
             ast::Expr::Unary { expr, .. } => self.literal_kind_matches(expr, ty),
             ast::Expr::Binary { op, lhs, rhs, .. } => {
-                let rhs_ty = if matches!(op, ast::BinaryOp::ShiftLeft | ast::BinaryOp::ShiftRight) {
-                    TypeId::U32
-                } else {
-                    ty
-                };
+                let rhs_ty = bitwise_rhs_boundary(self.types, *op, ty).unwrap_or(ty);
                 self.literal_kind_matches(lhs, ty) && self.literal_kind_matches(rhs, rhs_ty)
             }
             _ => false,

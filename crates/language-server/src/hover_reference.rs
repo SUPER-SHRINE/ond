@@ -1166,7 +1166,7 @@ fn find_in_expr<'a>(
                 .find_map(|arg| find_in_expr(arg, offset, function))
         }),
         ast::Expr::Spread(expr, _) => find_in_expr(expr, offset, function),
-        ast::Expr::Cast { expr, ty, .. } => {
+        ast::Expr::Cast { expr, ty, .. } | ast::Expr::BitCast { expr, ty, .. } => {
             find_in_expr(expr, offset, function).or_else(|| find_in_type(ty, offset, function))
         }
         ast::Expr::Composite { ty, elements, .. } => {
@@ -1347,6 +1347,7 @@ fn resolve_expr_type(
             }
         }
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
@@ -1755,6 +1756,7 @@ fn declared_type(
 fn known_expr_type(expr: &ast::Expr, locals: &VisibleLocals) -> Option<ast::Type> {
     match expr {
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {

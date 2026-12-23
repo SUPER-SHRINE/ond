@@ -187,6 +187,25 @@ impl TypeTable {
         self.kind(self.underlying_id(id)?)
     }
 
+    pub(crate) fn fixed_bitwise_mask(&self, id: TypeId) -> Option<TypeId> {
+        match self.underlying_kind(id) {
+            Some(TypeKind::Q16) => Some(TypeId::U32),
+            Some(TypeKind::Q32) => Some(TypeId::U64),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn allows_fixed_bit_cast(&self, from: TypeId, to: TypeId) -> bool {
+        use TypeKind::*;
+        matches!(
+            (self.underlying_kind(from), self.underlying_kind(to)),
+            (Some(Q16), Some(U32 | I32))
+                | (Some(U32 | I32), Some(Q16))
+                | (Some(Q32), Some(U64 | I64))
+                | (Some(U64 | I64), Some(Q32))
+        )
+    }
+
     pub fn is_integer(&self, id: TypeId) -> bool {
         matches!(
             self.underlying_kind(id),

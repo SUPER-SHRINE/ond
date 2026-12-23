@@ -90,6 +90,26 @@ fn shifts_use_lhs_width_and_exact_left_shift() {
 }
 
 #[test]
+fn fixed_bits_constant_operations_use_storage_width() {
+    let declarations = "const Small: q16 = -0x1p-16\nconst Wide: q32 = -2147483648.0";
+    for (expression, bits) in [
+        ("Small & 0xffff", 0xffff),
+        ("^Small", 0),
+        ("Small << 63", 0x80000000),
+        ("Small >> 63", 0xffffffff),
+        ("Wide << 65", 0),
+        ("Wide >> 96", 0xffffffff80000000),
+        ("Wide ^ 0xffffffffffffffff", 0x7fffffffffffffff),
+    ] {
+        let actual = value(declarations, expression);
+        assert!(
+            matches!(actual.kind, hir::ExprKind::Fixed(actual) if actual == bits),
+            "{expression}: {actual:?}",
+        );
+    }
+}
+
+#[test]
 fn nested_aggregate_constants_and_implicit_zeros() {
     let declarations = "type S struct { xs: [3]u8; label: string; p: *u8; }\nconst A = S{xs: [3]u8{1: 5 + 2}, label: \"abc\"}";
     integer(declarations, "A.xs[1]", 7);

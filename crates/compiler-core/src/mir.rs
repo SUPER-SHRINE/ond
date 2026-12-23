@@ -561,6 +561,7 @@ pub enum OverflowBehavior {
 pub enum CastBehavior {
     Infallible,
     Checked,
+    ReinterpretBits,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -609,6 +610,13 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    pub(crate) fn is_bitwise(self) -> bool {
+        matches!(
+            self,
+            Self::BitAnd | Self::BitOr | Self::BitXor | Self::BitAndNot
+        )
+    }
+
     pub fn is_comparison(self) -> bool {
         matches!(
             self,

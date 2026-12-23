@@ -318,6 +318,15 @@ impl Validator<'_> {
                                 format!("shift count has type {rhs_ty}, expected u32"),
                             );
                         }
+                    } else if op.is_bitwise()
+                        && let Some(expected_rhs) = self.types.fixed_bitwise_mask(*lhs_ty)
+                    {
+                        if *rhs_ty != expected_rhs {
+                            self.error(
+                                Some(block),
+                                format!("binary right operand has type {rhs_ty}, expected {expected_rhs}"),
+                            );
+                        }
                     } else if lhs_ty != rhs_ty {
                         self.error(
                             Some(block),

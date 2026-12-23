@@ -1,6 +1,6 @@
 # bit演算子
 
-二項の `&`、`|`、`^`、`&^` は同じ整数型の operand を受け取り、その型の値を返します。\
+整数の場合、二項の `&`、`|`、`^`、`&^` は同じ整数型の operand を受け取り、その型の値を返します。\
 単項の `^` は一つの整数operandを反転します。\
 シフトは左辺の整数型を結果型にし、 `u32` のcountを取ります。
 
@@ -82,3 +82,25 @@ func main() {
     _ = shifted
 }
 ```
+
+## 固定小数点の小数部を取り出す
+
+次は、周期的なテーブルを参照するため、`q16`の位相を256区間に分ける例です。\
+`phase & 0xffff`で位相の下位16ビットを残し、左シフトした値から区間番号と区間内の小数部を取り出します。
+
+```ond title="main.ond"
+package main
+
+func lookup(phase: q16) -> (u32, q16) {
+    pos := (phase & 0xffff) << 8
+    return pos as u32, pos & 0xffff
+}
+
+func main() {
+    var index, fraction = lookup(-0.25) // 192, 0
+    _ = index
+    _ = fraction
+}
+```
+
+マスクの型、符号付き右シフト、複合代入の条件は[固定小数点のビット演算](../../../../specs/ond/language/v1/runtime-behavior.md#固定小数点のビット演算)を参照してください。
