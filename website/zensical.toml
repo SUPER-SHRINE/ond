@@ -10,6 +10,7 @@ strict = true
 nav = [
   { "Home" = "index.md" },
   { "Release" = [
+    "docs/releases/0.8.0-notes.md",
     "docs/releases/0.7.1-notes.md",
     "docs/releases/0.7.0-notes.md",
     "docs/releases/0.6.0-notes.md",
