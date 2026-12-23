@@ -260,3 +260,70 @@ func main() {
     }
     panic!("expected slice bounds fault");
 }
+
+#[test]
+fn append_in_place_preserves_alias_and_exact_fit() {
+    use ond_protocol::debug::DebugOperation;
+    let fixture = Fixture::new(
+        r#"package main
+func calc() -> u32 {
+    s := make([]u32, 1, 2)
+    a := append(s, 20)
+    b := append(s, 21)
+    if len(s) != 1 || len(b) != 2 || cap(b) != 2 { return 0 }
+    return a[1] + b[1]
+}
+func main() { unsafe { *(4294934608 as raw *u32) = calc() } }
+"#,
+    );
+    let compiled = crate::pipeline::compile_project(&fixture.0).unwrap();
+    for line in [4, 5] {
+        let ranges: Vec<_> = compiled
+            .debug_objects
+            .iter()
+            .flat_map(|o| &o.ranges)
+            .filter(|r| {
+                r.source
+                    .as_ref()
+                    .is_some_and(|s| s.line == line && s.column == 10)
+            })
+            .map(|r| r.operation)
+            .collect();
+        assert!(ranges.contains(&DebugOperation::MemoryRead));
+        assert!(ranges.contains(&DebugOperation::MemoryWrite));
+        assert!(!ranges.contains(&DebugOperation::Call));
+        assert!(!ranges.contains(&DebugOperation::ExplicitTrap));
+    }
+    assert_eq!(
+        execute(&crate::test_support::build_compilation(&compiled).unwrap()),
+        42
+    );
+}
+
+#[test]
+fn append_in_place_requires_proven_header_and_single_u32() {
+    for body in [
+        "s := make([]u32, 1, 1); _ = append(s, 1)",
+        "s := make([]u32, 0, n); _ = append(s, 1)",
+        "s := make([]u32, 0, 2); s = make([]u32, 0); _ = append(s, 1)",
+        "s := make([]u32, 0, 2); p := &s; *p = make([]u32, 0); _ = append(s, 1)",
+        "s := make([]u32, 0, 2); if n == 0 { s = make([]u32, 0) }; _ = append(s, 1)",
+        "s := make([]u32, 0, 2); _ = append(s, 1, 2)",
+        "s := make([]u32, 0, 2); _ = append(s, s...)",
+        "s := make([]buffer, 0, 2); var b:buffer; _ = append(s, b)",
+    ] {
+        let fixture = Fixture::new(&format!(
+            "package main\nfunc test(n:u32) {{ _ = n; {body} }}\nfunc main() {{ test(0) }}\n"
+        ));
+        let compiled = crate::pipeline::compile_project(&fixture.0).unwrap();
+        assert!(
+            compiled
+                .debug_objects
+                .iter()
+                .flat_map(|o| &o.ranges)
+                .any(|r| r.message.as_deref() == Some("slice capacity overflow")),
+            "{body}"
+        );
+        execute(&crate::test_support::build_compilation(&compiled).unwrap());
+    }
+}
