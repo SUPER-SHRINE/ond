@@ -225,3 +225,6 @@ func main() {
 | `ASM-R09.invalid-shift-immediate` | `ASM-03` | <code>package main<br>func main(){unsafe{asm{SHIFT r1,r0,r0,32}}}</code> | `SHIFT`のimm `32` | SHIFT reserved bit pattern |
 | `ASM-R10.invalid-compare-immediate` | `ASM-03` | <code>package main<br>func main(){unsafe{asm{CMP r1,r0,r0,3}}}</code> | `CMP`のimm `3` | CMP reserved comparison encoding |
 | `ASM-R11.noreturn-output-binding` | `ASM-04` | <code>package main<br>func main(){unsafe{var x:u32;asm noreturn(r1-&gt;x){ADD r1,r0,r0,1;JZ r0,r0,r1,0}}}</code> | `asm noreturn`のoutput binding `r1-&gt;x` | noreturnはoutput bindingを持たない |
+| `ASM-R12.map-input` | `ASM-02` | <code>package main<br>func main(){var table:map[u32]u32;unsafe{asm(r1&lt;-table){}}}</code> | `r1 <- table`の`table` | map型はbindingの許容型に含まれない |
+| `ASM-R13.map-output` | `ASM-02` | <code>package main<br>func main(){var table:map[u32]u32;unsafe{asm(r1-&gt;table){ADD r1,r0,r0,0}}}</code> | `r1 -> table`の`table` | map型はbindingの許容型に含まれない |
+| `ASM-R14.defined-map-inout` | `ASM-02` | <code>package main<br>type Table map[u32]u32<br>func main(){var table:Table;unsafe{asm(r1&lt;-&gt;table){ADD r1,r1,r0,0}}}</code> | `r1 <-> table`の`table` | `Table`のunderlying型はmap型であり、bindingの許容型に含まれない |

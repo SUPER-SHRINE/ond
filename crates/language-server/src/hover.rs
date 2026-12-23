@@ -81,15 +81,15 @@ pub fn hover_for_project_with_placements(
         return Some(hover);
     }
 
-    if let Some(reference) = resolve_local_value_reference(file, offset) {
+    if let Some(reference) = resolve_local_value_reference(project, package, file, offset) {
         let ty = reference.ty.or_else(|| {
             project_value_type_for_name(project, package, file, &reference.name, offset)
         });
         if let Some(ty) = ty {
             let mut hover = render_value_hover(&reference.name, &ty, reference.reference, source);
             if let Some(placements) = placements {
-                let placement =
-                    resolve_local_binding_declaration(file, offset).and_then(|declaration| {
+                let placement = resolve_local_binding_declaration(project, package, file, offset)
+                    .and_then(|declaration| {
                         placements.get(&(source.path().to_path_buf(), declaration.start))
                     });
                 append_placement(
@@ -1166,6 +1166,25 @@ mod tests {
                 .unwrap()
                 .contains("inferred: *List")
         );
+    }
+
+    #[test]
+    fn fixed_bits_hover_resolves_operand_and_destination() {
+        let text = "package main\ntype Word u32\nfunc f(bits: q16) { encoded := bits as bits Word; _ = encoded }\n";
+        for (name, contents) in [
+            ("bits", "bits: q16"),
+            ("Word", "type Word u32"),
+            ("encoded", "encoded: Word"),
+        ] {
+            let hover = hover_at(text, name, 1).expect("bit cast hover");
+            assert!(
+                hover["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains(contents)
+            );
+        }
+        assert!(hover_at(text, "bits", 2).is_none());
     }
 
     #[test]

@@ -9,7 +9,8 @@
 初期値がない`var`には型注釈が必要である。定数のfield・要素はaddressableであり、定数を根とする代入はcompile errorとなる。
 
 - `VarSpec` の `IdentifierList "=" ExpressionList` は初期値から型推論する
-- `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
+- 関数内の `VarSpec` は右辺全体が 1 個の multi-value function call の場合、その戻り値を同数の左辺へ展開できる
+- package-level `VarSpec`の初期値は[パッケージレベルの初期値の規則](./execution.md#パッケージレベルの変数の初期値)に従う
 - 関数宣言の `Signature` では parameter 名を必須とする
   - 関数型の `TypeSignature` では各 parameter 名を省略しても記載してもよい
   - parameter名の解釈は[関数の宣言と型](./declarations.md#関数)に従う
@@ -47,7 +48,7 @@ argumentは対応するparameter型を型文脈とする単一値の式であり
 - 文法上 `Expression` は任意の式を許すが、型検査で `if` と条件付き `for` の条件は `bool` に制限する
 - `switch`と`fallthrough`は[switchの成立条件](./statements.md#switch)に従う
 - `break`と`continue`は現在の関数内の`for`に囲まれる位置で成立する
-- multi-value function call は `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
+- multi-value function call は関数内の `VarSpec`、`Assignment`、`ShortVarDecl`、および戻り値がすべて無名の関数の `ReturnStmt` で使える
   - multi-value展開を記した位置以外は単一値の式を要求する
 - map indexの読取り、2結果形式、代入の静的条件は[Map操作](./builtins.md#map操作)に従う
 - assignmentの左辺は`_`、書き込み可能な変数・参照外し・成立するindex・struct fieldとする
@@ -81,7 +82,7 @@ RoleStmtの選択、block scopeと検査範囲は[role規則](./roles.md)に従�
 - builtin index/slicingでsliceへのmanaged referenceを使うときは明示的な`*`を要求する
 - `make`と`append`の形、引数型、計算範囲は[builtins](./builtins.md#5-slice組み込み)に従う
 - builtin raw pointer indexは型`u32`のindexを要求する
-- raw pointerを含む明示`as`変換は、`u32`と`raw *T`の間、および同じ`raw *T`をunderlying型とする型の間で成立する。変換はaddressを保つ。unsuffixed integer literalは変換元文脈の`u32`として解釈する
+- raw pointerを含む明示`as`変換は、`u32`と`raw *T`の間、および同じ`raw *T`をunderlying型とする型の間で成立する。これらの変換はaddressを保つ。unsuffixed integer literalは変換元文脈の`u32`として解釈する。bufferからの変換は[Buffer操作](./builtins.md#buffer操作)に従う
 - builtin raw dereference/indexは`bool`、幅32bit以下の整数、`f32`、`q16`、およびそれらをunderlying型とするdefined typeに限る
 - 埋め込みfieldおよびinterfaceの構成条件は[型の定義](./types.md#structの埋め込み)と[interface](./types.md#interface)に従う
 - `NamedType` と `QualifiedIdent` は type 名としても value 名としても文脈で解釈する
@@ -100,7 +101,7 @@ const適格性は式全体を検査し、通常callを含むconst initializerは
 
 v1 は次の式を持つ。
 
-- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、structおよび[関数](./expressions.md#関数リテラル)のliteral
+- 整数、浮動小数点、`true`、`false`、`nil`、文字列、array、struct、[slice](./types.md#slice)、[map](./types.md#mapリテラル)および[関数](./expressions.md#関数リテラル)のliteral
 - 関数 call、method call、配列・sliceおよび配列へのmanaged referenceのindex、raw pointer index、struct field access
 - `&value`はaddressableな型`T`のstorageを対象とし、結果型を`*T`とする
   - addressableなstorageには変数、managed referenceの指し先、addressableな配列の要素とstruct fieldを含む
@@ -111,8 +112,10 @@ v1 は次の式を持つ。
 - integer の `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `&^`, `<<`, `>>`
 - 浮動小数点型の `+`, `-`, `*`, `/`
 - 固定小数点型の `+`, `-`, `*`, `/`, `%`
+- 固定小数点型の[ビット演算](./runtime-behavior.md#固定小数点のビット演算)と[格納bitsの再解釈](./types.md#格納bitsの再解釈)
 - [比較可能型](./expressions.md#組み込み等値比較)の同じ型の二値に対する `==`, `!=`
 - [文字列](./types.md#文字列型)の `+`、index、slicing
+- [buffer](./builtins.md#buffer操作)のindex、長さ、確保、raw pointerへの変換
 - 関数型の式と`nil`に対する[比較](./types.md#関数型)
 - interface型の式と`nil`に対する[比較](./types.md#interface)
 - mapのindexと[比較](./types.md#map)
@@ -154,4 +157,5 @@ const C: u8 = 250 + 10   // 260はu8で表現できないためcompile error
 
 定数式としての意味は最適化の有無に依存しない。\
 runtime 式を最適化で定数畳み込みする場合は、元のruntime式のwrap・fault規則を保持する。\
-浮動小数点型と固定小数点型の定数演算はそれぞれ[Floating-Point Arithmetic](./runtime-behavior.md#floating-point-arithmetic)と[Fixed-Point Arithmetic](./runtime-behavior.md#fixed-point-arithmetic)に従う。
+浮動小数点型と固定小数点型の定数算術はそれぞれ[Floating-Point Arithmetic](./runtime-behavior.md#floating-point-arithmetic)と[Fixed-Point Arithmetic](./runtime-behavior.md#fixed-point-arithmetic)に従う。\
+定数式での固定小数点型のビット演算は[固定小数点のビット演算](./runtime-behavior.md#固定小数点のビット演算)に従う。

@@ -55,6 +55,7 @@ Kagura target の関数呼び出し規約は [Ond ABI for Kagura v1](../../targe
   - 配列またはsliceの要素を代入先とする場合は、左辺の評価時にbounds checkを行う
   - 対応二項演算の左operandを確定してから、右辺を1回評価する。index要素を指す暗黙参照化では、要素の値を読む代わりに検査済みの参照を渡す
   - 対応二項演算を1回行い、その結果を同じ代入先へ書き込む
+- buffer要素を代入先とする場合は[Buffer操作](./builtins.md#buffer操作)のアクセス検査を適用する
 - 各代入段階でfaultした場合は後続段階を実行せず、完了済みwriteと他のeffectを保持して停止する
 
 ## Managed reference
@@ -77,7 +78,7 @@ nilのmanaged referenceを参照外ししようとするとtrapで停止する�
 ## Slice viewとappend
 <!-- ond-spec-id: expressions/slice-runtime -->
 
-sliceの要素読取り、書込み、address取得はviewの`start`を加えたbacking storageの要素位置を使う。slicing境界`lo`と`hi`は明示する。\
+sliceの要素読取り、書込み、address取得はviewの`start`を加えたbacking storageの要素位置を使う。\
 slice式とindex・境界式はsource順に各一度評価する。\
 slice literal、`make`、`append`のlength/capacityおよびbacking storageのbyte size、sliceのindexとslicing境界の成立条件を数学的整数で検査する。静的に算出できる不成立はcompile error、実行時に初めて決まる不成立はtrapとする。\
 `append`は引数sliceと追加sourceを評価した後、追加前のsource値を保ったまま、必要なcopyを行う。\
@@ -207,3 +208,25 @@ Infへ丸められるリテラルはcompile errorとし、underflowによるzero
 部分式ごとに結果を確定して後続のoperandとし、定数評価でも各primitiveに同じ規則を適用する。\
 量子化した格納整数が範囲外の場合または `/` と `%` の除数がzeroの場合は、定数評価ではcompile error、実行時には[targetのfault](../../targets/kagura-v1/machine.md#faultと観測結果)となる。\
 compound assignmentと更新文の評価は[代入評価](#代入評価)に従う。
+
+## 固定小数点のビット演算
+<!-- ond-spec-id: expressions/fixed-point-bitwise -->
+
+固定小数点のビット演算は、underlying型が`q16`または`q32`の左operandを取り、その左operandと同じ型の結果を返す。\
+単項`^`では唯一のoperandを左operandとする。
+
+| 演算 | 右operandの要求型 |
+| --- | --- |
+| 単項 `^` | なし |
+| `&`、<code>&#124;</code>、`^`、`&^` | 左operandのunderlying型が`q16`なら`u32`、`q32`なら`u64` |
+| `<<`、`>>` | `u32` |
+
+右operandを要求型の文脈で型検査し、その型との同一性を要求する。\
+右operandが整数定数式なら、[値要求境界](./static-checking.md#integer-constant-arithmetic)としてその値を検査する。\
+[式の評価順](#式の評価)に従ってoperandを評価し、左operandの格納幅を`N`とする。\
+単項`^`と二項`&`、`|`、`^`、`&^`は[整数演算のbit関数](#integer-arithmetic)を格納bitsに適用する。\
+shiftは同じ節の`N` bitの符号付き整数に対する規則を使い、結果の格納bitsを得る。\
+いずれも、得られたbitsを左operandの型で解釈して返す。
+
+定数式にも同じbit演算を適用する。\
+`&=`、`|=`、`^=`、`&^=`、`<<=`、`>>=`は、対応する二項のビット演算を使い、[複合代入](#代入評価)として評価する。

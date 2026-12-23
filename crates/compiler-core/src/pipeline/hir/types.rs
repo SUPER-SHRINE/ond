@@ -388,6 +388,7 @@ pub(super) fn resolve_type_in_scope(
                 "q16" => Some(TypeId::Q16),
                 "q32" => Some(TypeId::Q32),
                 "string" => Some(TypeId::STRING),
+                "buffer" => Some(TypeId::BUFFER),
                 _ => None,
             };
             if builtin.is_some() {
@@ -549,7 +550,7 @@ pub(super) fn resolve_type_in_scope(
                 if let Some(scope) = scope {
                     scope.apply(&mut lowerer);
                 }
-                let evaluated = lowerer.constant_expr(len, None);
+                let evaluated = lowerer.constant_array_length(len);
                 match evaluated {
                     Some(hir::Expr {
                         kind: hir::ExprKind::Integer(value),

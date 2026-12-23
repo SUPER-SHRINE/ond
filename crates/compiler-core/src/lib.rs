@@ -171,6 +171,8 @@ pub fn compile_loaded_project_with_generation(
 #[cfg(test)]
 mod array_layout_tests;
 #[cfg(test)]
+mod buffer_tests;
+#[cfg(test)]
 mod call_tests;
 #[cfg(test)]
 mod completion_tests;
@@ -196,6 +198,8 @@ mod inferred_array_tests;
 mod inline_asm_tests;
 #[cfg(test)]
 mod interface_tests;
+#[cfg(test)]
+mod map_literal_tests;
 #[cfg(test)]
 mod memory_test_vm;
 #[cfg(test)]

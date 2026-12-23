@@ -104,10 +104,37 @@ pub(super) fn validate(project: &Project) -> Vec<ValidationError> {
             }
         }
         if let Some(init) = &package.initializer {
-            error(
-                &init.name,
-                "automatic package initializer is not supported".into(),
-            );
+            if !init.parameters.is_empty() || !init.returns.is_empty() {
+                error(
+                    &init.name,
+                    "package initializer must take and return no values".into(),
+                );
+            }
+            if package
+                .globals
+                .iter()
+                .any(|global| global.initializer.is_some())
+            {
+                error(
+                    &init.name,
+                    "package initializer conflicts with static global initializers".into(),
+                );
+            }
+            if project
+                .packages
+                .iter()
+                .flat_map(|candidate| {
+                    candidate
+                        .functions
+                        .iter()
+                        .chain(candidate.initializer.iter())
+                })
+                .filter(|function| function.name == init.name)
+                .count()
+                != 1
+            {
+                error(&init.name, "duplicate package initializer symbol".into());
+            }
         }
         for f in package.functions.iter().chain(package.initializer.iter()) {
             for i in f.blocks.iter().flat_map(|b| &b.instructions) {

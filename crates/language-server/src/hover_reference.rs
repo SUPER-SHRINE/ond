@@ -1,9 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use compiler::ir::ast;
 use compiler::source::Span;
 
-use crate::completion::CompletionScope;
+use crate::completion::{
+    CompletionScope, ProjectCompletionType, buffer_index_type, builtin_result_type,
+    completion_imported_package, completion_type_declaration, project_completion_type_for_name,
+    resolve_project_completion_struct_type,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedReference {
@@ -43,7 +47,7 @@ pub fn resolve_field_reference(
             path,
             segment: 1,
             function,
-            type_position: false,
+            position: NamePosition::Value | NamePosition::Captured,
         } if path.segments.len() == 2 => {
             let base = &path.segments[0];
             let ty = type_for_name(package, function, &base.name, offset).or_else(|| {
@@ -61,7 +65,7 @@ pub fn resolve_field_reference(
             resolve_expr_type(project, package, file, function, base, offset)?,
             field,
         ),
-        Reference::CompositeField { ty, field } => (ty.clone(), field),
+        Reference::CompositeKey { ty, path, .. } => (ty.clone(), &path.segments[0]),
         _ => return None,
     };
     let declaration = resolve_composite_field(project, package, file, &ty, &field.name, 0)?;
@@ -75,6 +79,8 @@ pub fn resolve_field_reference(
 }
 
 pub fn resolve_local_value_reference(
+    project: &ast::Project,
+    package: &ast::Package,
     file: &ast::File,
     offset: usize,
 ) -> Option<LocalValueReference> {
@@ -93,13 +99,13 @@ pub fn resolve_local_value_reference(
                 .and_then(|binding| binding.ty),
         });
     }
-    let (function, name) = match find_reference(file, offset)? {
+    let (function, name) = match reference_with_literal_key(project, package, file, offset)? {
         Reference::LocalDeclaration { name, function, .. } => (function, name),
         Reference::Name {
             path,
             segment: 0,
             function: Some(function),
-            type_position: false,
+            position: NamePosition::Value | NamePosition::Captured,
         } => (function, path.segments.first()?),
         _ => return None,
     };
@@ -111,7 +117,12 @@ pub fn resolve_local_value_reference(
     })
 }
 
-pub fn resolve_local_binding_declaration(file: &ast::File, offset: usize) -> Option<Span> {
+pub fn resolve_local_binding_declaration(
+    project: &ast::Project,
+    package: &ast::Package,
+    file: &ast::File,
+    offset: usize,
+) -> Option<Span> {
     if let Some((function, declaration, name, scope_depth)) = find_short_declaration(file, offset) {
         return Some(
             local_binding_info(Some(function), &name.name, declaration.span.start)
@@ -122,13 +133,13 @@ pub fn resolve_local_binding_declaration(file: &ast::File, offset: usize) -> Opt
     if let Some((_function, name)) = find_local_declaration(file, offset) {
         return Some(name.span);
     }
-    match find_reference(file, offset)? {
+    match reference_with_literal_key(project, package, file, offset)? {
         Reference::LocalDeclaration { name, .. } => Some(name.span),
         Reference::Name {
             path,
             segment: 0,
             function: Some(function),
-            type_position: false,
+            position: NamePosition::Value | NamePosition::Captured,
         } => local_binding_info(Some(function), &path.segments.first()?.name, offset)
             .map(|binding| binding.declaration),
         _ => None,
@@ -150,7 +161,7 @@ pub fn resolve_reference(
             reference: name.span,
         });
     }
-    let reference = find_reference(file, offset)?;
+    let reference = reference_with_literal_key(project, package, file, offset)?;
     match reference {
         Reference::LocalDeclaration { name, function, .. } => {
             let target = if let Some((_, decl, _, depth)) =
@@ -171,16 +182,9 @@ pub fn resolve_reference(
             path,
             segment,
             function,
-            type_position,
+            position,
         } => resolve_name(
-            project,
-            package,
-            file,
-            function,
-            path,
-            segment,
-            offset,
-            type_position,
+            project, package, file, function, path, segment, offset, position,
         ),
         Reference::Field {
             base,
@@ -200,7 +204,8 @@ pub fn resolve_reference(
                 reference: field.span,
             })
         }
-        Reference::CompositeField { ty, field } => {
+        Reference::CompositeKey { ty, path, .. } => {
+            let field = &path.segments[0];
             let declaration = resolve_composite_field(project, package, file, ty, &field.name, 0)?;
             Some(ResolvedReference {
                 target: ResolvedTarget::Declaration(declaration),
@@ -552,6 +557,13 @@ fn find_short_in_stmt<'a>(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NamePosition {
+    Value,
+    Captured,
+    Type,
+}
+
 enum Reference<'a> {
     LocalDeclaration {
         name: &'a ast::Ident,
@@ -562,17 +574,70 @@ enum Reference<'a> {
         path: &'a ast::Path,
         segment: usize,
         function: Option<CompletionScope<'a>>,
-        type_position: bool,
+        position: NamePosition,
     },
     Field {
         base: &'a ast::Expr,
         field: &'a ast::Ident,
         function: Option<CompletionScope<'a>>,
     },
-    CompositeField {
+    CompositeKey {
         ty: &'a ast::Type,
-        field: &'a ast::Ident,
+        path: &'a ast::Path,
+        function: Option<CompletionScope<'a>>,
     },
+}
+
+fn reference_with_literal_key<'a>(
+    project: &'a ast::Project,
+    package: &'a ast::Package,
+    file: &'a ast::File,
+    offset: usize,
+) -> Option<Reference<'a>> {
+    let reference = find_reference(file, offset)?;
+    if let Reference::CompositeKey { ty, path, function } = reference
+        && is_map_literal_type(project, package, file, ty)
+    {
+        return Some(Reference::Name {
+            path,
+            segment: 0,
+            function,
+            position: NamePosition::Value,
+        });
+    }
+    Some(reference)
+}
+
+fn is_map_literal_type<'a>(
+    project: &'a ast::Project,
+    mut package: &'a ast::Package,
+    mut file: &'a ast::File,
+    mut ty: &'a ast::Type,
+) -> bool {
+    let mut visited = HashSet::new();
+    loop {
+        let ast::Type::Named(path) = ty else {
+            return matches!(ty, ast::Type::Map { .. });
+        };
+        let name = match path.segments.as_slice() {
+            [name] => name,
+            [alias, name] if is_exported(&name.name) => {
+                let Some(imported) = completion_imported_package(project, file, &alias.name) else {
+                    return false;
+                };
+                package = imported;
+                name
+            }
+            _ => return false,
+        };
+        let Some(declaration) = completion_type_declaration(package, &name.name) else {
+            return false;
+        };
+        if !visited.insert((package.logical_path.as_str(), name.name.as_str())) {
+            return false;
+        }
+        (ty, file) = declaration;
+    }
 }
 
 pub(crate) fn callable_declaration_at(file: &ast::File, offset: usize) -> Option<(Span, bool)> {
@@ -587,10 +652,15 @@ pub(crate) fn callable_declaration_at(file: &ast::File, offset: usize) -> Option
     Some((function.body().span, named_result))
 }
 
-pub(crate) fn is_value_name_reference(file: &ast::File, span: Span) -> bool {
+pub(crate) fn is_value_name_reference(
+    project: &ast::Project,
+    package: &ast::Package,
+    file: &ast::File,
+    span: Span,
+) -> bool {
     matches!(
-        find_reference(file, span.start),
-        Some(Reference::Name { path, segment: 0, type_position: false, .. })
+        reference_with_literal_key(project, package, file, span.start),
+        Some(Reference::Name { path, segment: 0, position: NamePosition::Value | NamePosition::Captured, .. })
             if path.segments[0].span == span
     )
 }
@@ -656,8 +726,9 @@ fn resolve_name(
     path: &ast::Path,
     segment: usize,
     offset: usize,
-    type_position: bool,
+    position: NamePosition,
 ) -> Option<ResolvedReference> {
+    let type_position = position == NamePosition::Type;
     let ident = path.segments.get(segment)?;
     if path.segments.len() == 1 {
         if !type_position && let Some(binding) = local_binding_info(function, &ident.name, offset) {
@@ -677,13 +748,13 @@ fn resolve_name(
         });
     }
 
-    if path.segments.len() != 2 {
+    if type_position && path.segments.len() >= 3 {
         return None;
     }
 
     let base = &path.segments[0];
     if segment == 0 {
-        if let Some(binding) = local_binding_info(function, &base.name, offset) {
+        if !type_position && let Some(binding) = local_binding_info(function, &base.name, offset) {
             return Some(ResolvedReference {
                 target: ResolvedTarget::Declaration(binding.declaration),
                 reference: base.span,
@@ -700,13 +771,12 @@ fn resolve_name(
         });
     }
 
-    if segment != 1 {
-        return None;
-    }
-
-    if !has_local_binding(function, &base.name, offset)
+    if (type_position || !has_local_binding(function, &base.name, offset))
         && let Some(import_path) = import_path_for_alias(file, &base.name)
     {
+        if path.segments.len() != 2 {
+            return None;
+        }
         let imported = project
             .packages
             .iter()
@@ -725,15 +795,70 @@ fn resolve_name(
         });
     }
 
-    let ty = type_for_name(package, function, &base.name, offset).or_else(|| {
-        crate::completion::project_value_type_for_name(project, package, file, &base.name, offset)
-    })?;
-    let declaration = resolve_composite_field(project, package, file, &ty, &ident.name, 0)
-        .or_else(|| resolve_method(project, package, file, &ty, &ident.name, true))?;
+    if type_position {
+        return None;
+    }
+
+    let declaration = if path.segments.len() > 2 {
+        let mut current =
+            project_completion_type_for_name(project, package, file, function, &base.name, offset)?;
+        let mut addressable = position != NamePosition::Captured;
+        for member in &path.segments[1..segment] {
+            let (_, next, dereferenced) = resolve_chain_field(project, current, &member.name)?;
+            addressable |= dereferenced;
+            current = next;
+        }
+        resolve_chain_field(project, current.clone(), &ident.name)
+            .map(|(span, ..)| span)
+            .or_else(|| {
+                if current.external && !is_exported(&ident.name) {
+                    return None;
+                }
+                resolve_method(
+                    project,
+                    current.package,
+                    current.file,
+                    &current.ty,
+                    &ident.name,
+                    addressable,
+                )
+            })?
+    } else {
+        let ty = type_for_name(package, function, &base.name, offset).or_else(|| {
+            crate::completion::project_value_type_for_name(
+                project, package, file, &base.name, offset,
+            )
+        })?;
+        resolve_composite_field(project, package, file, &ty, &ident.name, 0)
+            .or_else(|| resolve_method(project, package, file, &ty, &ident.name, true))?
+    };
     Some(ResolvedReference {
         target: ResolvedTarget::Declaration(declaration),
         reference: ident.span,
     })
+}
+
+fn resolve_chain_field<'a>(
+    project: &'a ast::Project,
+    current: ProjectCompletionType<'a>,
+    name: &str,
+) -> Option<(Span, ProjectCompletionType<'a>, bool)> {
+    let (fields, package, file, external, pointer_depth) =
+        resolve_project_completion_struct_type(project, current, 0, 0)?;
+    if external && !is_exported(name) {
+        return None;
+    }
+    let field = fields.into_iter().find(|field| field.name.name == name)?;
+    Some((
+        field.name.span,
+        ProjectCompletionType {
+            ty: field.ty,
+            package,
+            file,
+            external,
+        },
+        pointer_depth > 0,
+    ))
 }
 
 fn type_declaration(package: &ast::Package, name: &str) -> Option<Span> {
@@ -970,7 +1095,12 @@ fn find_in_expr<'a>(
                     Reference::Name {
                         path,
                         function: current,
-                        type_position: false,
+                        position: NamePosition::Value | NamePosition::Captured,
+                        ..
+                    }
+                    | Reference::CompositeKey {
+                        path,
+                        function: current,
                         ..
                     } => path.segments.first().map(|name| (name, current)),
                     Reference::Field {
@@ -984,7 +1114,12 @@ fn find_in_expr<'a>(
                     && current.is_some_and(|current| current.body().span == body.span)
                     && !has_local_binding(*current, &name.name, offset)
                 {
+                    let captured = local_binding_info(function, &name.name, offset)
+                        .is_some_and(|binding| !binding.is_const);
                     *current = function;
+                    if captured && let Reference::Name { position, .. } = &mut reference {
+                        *position = NamePosition::Captured;
+                    }
                 }
                 Some(reference)
             })
@@ -997,7 +1132,7 @@ fn find_in_expr<'a>(
                 path,
                 segment,
                 function,
-                type_position: false,
+                position: NamePosition::Value,
             }),
         ast::Expr::Selector { base, field, .. } => {
             if contains(field.span, offset) {
@@ -1031,7 +1166,7 @@ fn find_in_expr<'a>(
                 .find_map(|arg| find_in_expr(arg, offset, function))
         }),
         ast::Expr::Spread(expr, _) => find_in_expr(expr, offset, function),
-        ast::Expr::Cast { expr, ty, .. } => {
+        ast::Expr::Cast { expr, ty, .. } | ast::Expr::BitCast { expr, ty, .. } => {
             find_in_expr(expr, offset, function).or_else(|| find_in_type(ty, offset, function))
         }
         ast::Expr::Composite { ty, elements, .. } => {
@@ -1039,10 +1174,7 @@ fn find_in_expr<'a>(
                 elements.iter().find_map(|element| {
                     if let Some(ast::Expr::Name(path)) = element.key.as_ref() {
                         if path.segments.len() == 1 && contains(path.segments[0].span, offset) {
-                            return Some(Reference::CompositeField {
-                                ty,
-                                field: &path.segments[0],
-                            });
+                            return Some(Reference::CompositeKey { ty, path, function });
                         }
                     }
                     element
@@ -1147,7 +1279,7 @@ fn type_path_reference<'a>(
         path,
         segment,
         function,
-        type_position: true,
+        position: NamePosition::Type,
     })
 }
 
@@ -1200,8 +1332,9 @@ fn resolve_expr_type(
             ast::Type::Pointer(inner, _) | ast::Type::RawPointer(inner, _) => Some(*inner),
             _ => None,
         },
-        ast::Expr::Index { base, .. } => {
+        ast::Expr::Index { base, span, .. } => {
             match resolve_expr_type(project, package, file, function, base, limit)? {
+                ast::Type::Named(path) => buffer_index_type(&path, *span),
                 ast::Type::Array { element, .. }
                 | ast::Type::Slice(element, _)
                 | ast::Type::Map { value: element, .. } => Some(*element),
@@ -1214,6 +1347,7 @@ fn resolve_expr_type(
             }
         }
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
@@ -1308,22 +1442,6 @@ fn package_declares_value(package: &ast::Package, name: &str) -> bool {
     })
 }
 
-fn builtin_result_type(name: &ast::Ident) -> Option<ast::Type> {
-    let primitive = |text: &str| {
-        ast::Type::Named(ast::Path {
-            segments: vec![ast::Ident {
-                name: text.to_string(),
-                span: name.span,
-            }],
-            span: name.span,
-        })
-    };
-    match name.name.as_str() {
-        "here" => Some(primitive("string")),
-        _ => None,
-    }
-}
-
 fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
     match ty {
         ast::Type::Named(path)
@@ -1344,6 +1462,7 @@ fn qualify_imported_type(ty: ast::Type, alias: &ast::Ident) -> ast::Type {
                         | "q16"
                         | "q32"
                         | "string"
+                        | "buffer"
                 ) =>
         {
             ast::Type::Named(path)
@@ -1430,6 +1549,14 @@ struct LocalBinding {
     ty: Option<ast::Type>,
     declaration: Span,
     scope_depth: usize,
+    is_const: bool,
+}
+
+#[derive(Clone, Copy)]
+enum BindingKind {
+    Const,
+    Var,
+    ShortVar,
 }
 
 type VisibleLocals = BTreeMap<String, LocalBinding>;
@@ -1445,6 +1572,7 @@ fn visible_locals(function: CompletionScope<'_>, offset: usize) -> VisibleLocals
                 ty: Some(receiver.ty.clone()),
                 declaration: receiver.name.span,
                 scope_depth: 0,
+                is_const: false,
             },
         );
     }
@@ -1456,6 +1584,7 @@ fn visible_locals(function: CompletionScope<'_>, offset: usize) -> VisibleLocals
                     ty: Some(param.ty.clone()),
                     declaration: param.name.span,
                     scope_depth: 0,
+                    is_const: false,
                 },
             );
         }
@@ -1467,6 +1596,7 @@ fn visible_locals(function: CompletionScope<'_>, offset: usize) -> VisibleLocals
                 ty: Some(ty.clone()),
                 declaration: name.span,
                 scope_depth: 0,
+                is_const: false,
             },
         );
     }
@@ -1492,7 +1622,7 @@ fn collect_visible_in_block(
             collect_visible_in_current_stmt(stmt, offset, scope_depth, locals);
             break;
         }
-        add_direct_bindings(stmt, scope_depth, locals);
+        add_direct_bindings(stmt, scope_depth, locals, offset);
     }
 }
 
@@ -1503,6 +1633,9 @@ fn collect_visible_in_current_stmt(
     locals: &mut VisibleLocals,
 ) {
     match stmt {
+        ast::Stmt::Var(_) | ast::Stmt::Const(_) => {
+            add_direct_bindings(stmt, scope_depth, locals, offset)
+        }
         ast::Stmt::Block(block) | ast::Stmt::Unsafe(block) => {
             collect_visible_in_block(block, offset, scope_depth + 1, locals)
         }
@@ -1517,7 +1650,7 @@ fn collect_visible_in_current_stmt(
                     return;
                 }
                 if stmt_span(init).end <= offset {
-                    add_direct_bindings(init, scope_depth + 1, locals);
+                    add_direct_bindings(init, scope_depth + 1, locals, offset);
                 }
             }
             if contains_offset(stmt.then_block.span, offset) {
@@ -1540,7 +1673,7 @@ fn collect_visible_in_current_stmt(
                         return;
                     }
                     if stmt_span(init).end <= offset {
-                        add_direct_bindings(init, scope_depth + 1, locals);
+                        add_direct_bindings(init, scope_depth + 1, locals, offset);
                     }
                 }
                 if post
@@ -1558,7 +1691,7 @@ fn collect_visible_in_current_stmt(
                     .and_then(|ty| crate::util::iteration_binding_types(ty, source.span()));
                 for (index, name) in bindings.iter().take(2).enumerate() {
                     let ty = types.as_ref().map(|types| types[index].clone());
-                    insert_binding(locals, name, ty, scope_depth + 2, false);
+                    insert_binding(locals, name, ty, scope_depth + 2, BindingKind::Var);
                 }
             }
             if in_body {
@@ -1569,21 +1702,32 @@ fn collect_visible_in_current_stmt(
     }
 }
 
-fn add_direct_bindings(stmt: &ast::Stmt, scope_depth: usize, locals: &mut VisibleLocals) {
+fn add_direct_bindings(
+    stmt: &ast::Stmt,
+    scope_depth: usize,
+    locals: &mut VisibleLocals,
+    offset: usize,
+) {
     match stmt {
         ast::Stmt::Const(decl) => {
             for spec in &decl.specs {
+                if spec.span.end > offset {
+                    break;
+                }
                 for (index, name) in spec.names.iter().enumerate() {
                     let ty = declared_type(spec.ty.as_ref(), spec.values.get(index), locals);
-                    insert_binding(locals, name, ty, scope_depth, false);
+                    insert_binding(locals, name, ty, scope_depth, BindingKind::Const);
                 }
             }
         }
         ast::Stmt::Var(decl) => {
             for spec in &decl.specs {
+                if spec.span.end > offset {
+                    break;
+                }
                 for (index, name) in spec.names.iter().enumerate() {
                     let ty = declared_type(spec.ty.as_ref(), spec.values.get(index), locals);
-                    insert_binding(locals, name, ty, scope_depth, false);
+                    insert_binding(locals, name, ty, scope_depth, BindingKind::Var);
                 }
             }
         }
@@ -1593,7 +1737,7 @@ fn add_direct_bindings(stmt: &ast::Stmt, scope_depth: usize, locals: &mut Visibl
                     .values
                     .get(index)
                     .and_then(|value| known_expr_type(value, locals));
-                insert_binding(locals, name, ty, scope_depth, true);
+                insert_binding(locals, name, ty, scope_depth, BindingKind::ShortVar);
             }
         }
         _ => {}
@@ -1612,6 +1756,7 @@ fn declared_type(
 fn known_expr_type(expr: &ast::Expr, locals: &VisibleLocals) -> Option<ast::Type> {
     match expr {
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
@@ -1634,10 +1779,10 @@ fn insert_binding(
     name: &ast::Ident,
     ty: Option<ast::Type>,
     scope_depth: usize,
-    reuse_in_scope: bool,
+    kind: BindingKind,
 ) {
     if name.name != "_" {
-        if reuse_in_scope
+        if matches!(kind, BindingKind::ShortVar)
             && locals
                 .get(&name.name)
                 .is_some_and(|binding| binding.scope_depth == scope_depth)
@@ -1650,6 +1795,7 @@ fn insert_binding(
                 ty,
                 declaration: name.span,
                 scope_depth,
+                is_const: matches!(kind, BindingKind::Const),
             },
         );
     }

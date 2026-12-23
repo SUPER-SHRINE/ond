@@ -39,6 +39,13 @@ impl BodyLowerer<'_> {
             return self.fail(*span, "len expects 1 argument");
         }
         let value = self.lower_expr(&args[0], None)?;
+        if self.types.underlying_id(value.ty) == Some(TypeId::BUFFER) {
+            return Some(hir::Expr {
+                kind: hir::ExprKind::BufferLen(Box::new(self.finish_value(value)?)),
+                ty: TypeId::U32,
+                span: *span,
+            });
+        }
         if self.map_types(value.ty).is_some() {
             return Some(hir::Expr {
                 kind: hir::ExprKind::MapLen(Box::new(self.finish_value(value)?)),
@@ -69,13 +76,16 @@ impl BodyLowerer<'_> {
                 span: *span,
             });
         }
-        self.fail(*span, "len requires an array, slice, map, or string")
+        self.fail(
+            *span,
+            "len requires an array, slice, map, string, or buffer",
+        )
     }
 
     pub(super) fn value_builtin(&self, source: &ast::Expr) -> bool {
         matches!(
             self.builtin_name(source),
-            Some("len" | "cap" | "append" | "here")
+            Some("len" | "cap" | "append" | "here" | "alloc")
         )
     }
 

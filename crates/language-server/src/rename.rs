@@ -10,6 +10,7 @@ use crate::hover_reference::{
     resolve_reference,
 };
 use crate::protocol::{Position, lsp_offset};
+use crate::role_context::with_reference_context;
 use crate::symbols::span_to_range;
 use crate::util::uri_from_path;
 
@@ -334,9 +335,17 @@ fn changes_named_result_capture(
                 if target_body.is_some_and(|body| {
                     includes(body, span)
                         && compiler::roles::visible(sources, target, span)
-                        && is_value_name_reference(file, span)
-                        && crate::role_context::resolve_reference(
-                            project, sources, file, span.start,
+                        && with_reference_context(
+                            project,
+                            sources,
+                            file,
+                            span.start,
+                            |project, package, file| {
+                                if !is_value_name_reference(project, package, file, span) {
+                                    return None;
+                                }
+                                resolve_reference(project, package, file, span.start)
+                            },
                         )
                         .is_some_and(|resolved| match resolved.target {
                             ResolvedTarget::Declaration(declaration) => {
@@ -354,8 +363,22 @@ fn changes_named_result_capture(
                     && occurrences.iter().any(|&occurrence| {
                         includes(body, occurrence)
                             && compiler::roles::visible(sources, span, occurrence)
-                            && is_value_name_reference(file, occurrence)
-                            && callable_binding_visible_at(file, span, occurrence.start)
+                            && with_reference_context(
+                                project,
+                                sources,
+                                file,
+                                occurrence.start,
+                                |project, package, file| {
+                                    (is_value_name_reference(project, package, file, occurrence)
+                                        && callable_binding_visible_at(
+                                            file,
+                                            span,
+                                            occurrence.start,
+                                        ))
+                                    .then_some(())
+                                },
+                            )
+                            .is_some()
                     })
                 {
                     return true;
@@ -908,7 +931,7 @@ fn collect_expr_identifier_spans(expr: &ast::Expr, spans: &mut Vec<Span>) {
             }
         }
         ast::Expr::Spread(expr, _) => collect_expr_identifier_spans(expr, spans),
-        ast::Expr::Cast { expr, ty, .. } => {
+        ast::Expr::Cast { expr, ty, .. } | ast::Expr::BitCast { expr, ty, .. } => {
             collect_expr_identifier_spans(expr, spans);
             collect_type_identifier_spans(ty, spans);
         }
@@ -1100,6 +1123,60 @@ mod tests {
             .as_array()
             .unwrap();
         assert_eq!(edits.len(), 4, "{edit}");
+    }
+
+    #[test]
+    fn renames_keys_in_explicit_and_named_map_literals() {
+        let text = "package main\ntype Table map[u32]u32\nfunc run(key: u32) -> u32 {\n    explicit := map[u32]u32{key: 20}\n    named := Table{key: 22}\n    return explicit[key] + named[key]\n}\n";
+        let (sources, project, package, file) = fixture(text);
+        let edit = rename(
+            &project,
+            &package,
+            &file,
+            &sources,
+            &position(text, "key", 2),
+            None,
+            "index",
+        )
+        .unwrap();
+        let edits = edit["changes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert_eq!(edits.len(), 5, "{edit}");
+    }
+
+    #[test]
+    fn renames_keys_in_a_map_literal_with_a_deep_type_chain() {
+        let mut text = String::from("package main\ntype T0 map[u32]u32\n");
+        for i in 1..=16 {
+            text.push_str(&format!("type T{i} T{}\n", i - 1));
+        }
+        text.push_str("func run(key: u32) { _ = T16{key: 1} }\n");
+        let (sources, project, package, file) = fixture(&text);
+        let edit = rename(
+            &project,
+            &package,
+            &file,
+            &sources,
+            &position(&text, "key", 1),
+            None,
+            "index",
+        )
+        .unwrap();
+        let edits = edit["changes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert_eq!(edits.len(), 2, "{edit}");
     }
 
     #[test]

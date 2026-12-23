@@ -396,14 +396,20 @@ impl Parser {
     }
 
     fn parse_map_type_or_index(&mut self) -> Result<ast::Type, Diagnostics> {
+        // A conversion can also name a type called map followed by an index.
+        self.try_parse(|parser| parser.parse_map_type(true).ok())
+            .map_or_else(|| Ok(ast::Type::Named(self.parse_path()?)), Ok)
+    }
+
+    fn try_parse<T>(&mut self, parse: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let checkpoint = self.cursor;
         let owns_undo = self.format_marks.is_some() && self.format_mark_undo.is_none();
         if owns_undo {
             self.format_mark_undo = Some(Vec::new());
         }
         let undo_start = self.format_mark_undo.as_ref().map_or(0, Vec::len);
-        let parsed = self.parse_map_type(true);
-        if parsed.is_err() {
+        let parsed = parse(self);
+        if parsed.is_none() {
             if let (Some(marks), Some(undo)) = (&mut self.format_marks, &mut self.format_mark_undo) {
                 for (index, previous) in undo.drain(undo_start..).rev() {
                     marks[index] = previous;
@@ -414,8 +420,7 @@ impl Parser {
         if owns_undo {
             self.format_mark_undo = None;
         }
-        // A conversion can also name a type called map followed by an index.
-        parsed.or_else(|_| Ok(ast::Type::Named(self.parse_path()?)))
+        parsed
     }
 
     fn parse_map_type(&mut self, postfix: bool) -> Result<ast::Type, Diagnostics> {
@@ -849,11 +854,24 @@ impl Parser {
                 TokenKind::As => {
                     let start = expr.span();
                     self.bump();
-                    let ty = self.parse_type_before_postfix(true)?;
-                    expr = ast::Expr::Cast {
-                        span: join_spans(start, type_span(&ty)),
-                        expr: Box::new(expr),
-                        ty,
+                    expr = if self.at(TokenKind::Identifier)
+                        && self.current().text == "bits"
+                        && self.peek_kind(1) == Some(TokenKind::Identifier)
+                    {
+                        self.bump();
+                        let ty = ast::Type::Named(self.parse_path()?);
+                        ast::Expr::BitCast {
+                            span: join_spans(start, type_span(&ty)),
+                            expr: Box::new(expr),
+                            ty,
+                        }
+                    } else {
+                        let ty = self.parse_type_before_postfix(true)?;
+                        ast::Expr::Cast {
+                            span: join_spans(start, type_span(&ty)),
+                            expr: Box::new(expr),
+                            ty,
+                        }
                     };
                 }
                 _ => break,
@@ -917,6 +935,15 @@ impl Parser {
                     }
                     let end = self.expect(TokenKind::RParen, "`)`")?;
                     return Ok(ast::Expr::MakeSlice { ty, args, span: join_spans(start, end) });
+                }
+                if self.current().text == "map"
+                    && self.peek_kind(1) == Some(TokenKind::LBracket)
+                    && let Some(ty) = self.try_parse(|parser| {
+                        let ty = parser.parse_map_type(false).ok()?;
+                        parser.named_composite_literal_starts().then_some(ty)
+                    })
+                {
+                    return self.parse_composite_literal(ty);
                 }
                 let path = self.parse_path()?;
                 if self.at(TokenKind::LBrace) && self.named_composite_literal_starts() {
@@ -1119,7 +1146,7 @@ impl Parser {
         None
     }
 
-    fn named_composite_literal_starts(&self) -> bool {
+    fn named_composite_literal_starts(&mut self) -> bool {
         if !self.at(TokenKind::LBrace) {
             return false;
         }
@@ -1129,13 +1156,20 @@ impl Parser {
         if self.header == HeaderMode::None {
             return true;
         }
-        match self.peek_kind_skipping_semi(1) {
-            Some(TokenKind::RBrace) => self.empty_composite_in_header(),
-            Some(TokenKind::Identifier) => {
-                self.peek_kind_skipping_semi(2) == Some(TokenKind::Colon)
-            }
-            _ => false,
+        if self.peek_kind_skipping_semi(1) == Some(TokenKind::RBrace) {
+            return self.empty_composite_in_header();
         }
+        // A keyed element distinguishes a composite from a block in a header.
+        // Look through the whole key so constants and other expressions work too.
+        let mut keyed = false;
+        let _ = self.try_parse::<()>(|parser| {
+            parser.bump();
+            keyed = parser
+                .in_header(HeaderMode::None, Self::parse_expression)
+                .is_ok() && parser.at(TokenKind::Colon);
+            None
+        });
+        keyed
     }
 
     fn current(&self) -> &Token {

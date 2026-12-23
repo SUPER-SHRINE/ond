@@ -64,7 +64,7 @@ roles fieldはhash計算用であり、PackageArtifact、Object、CompilationMan
 source hashは選択前の原文全bytesを対象とし、非選択部分の編集もsource内容の変更として扱う。
 
 TypeExprは次の外部tag表現とし、構成要素の順序を型同一性の規則に対応づける。\
-primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`、`"U64"`、`"I64"`、`"F32"`、`"F64"`、`"Q16"`、`"Q32"`、`"String"`とする。
+primitiveは`"Bool"`、`"U8"`、`"I8"`、`"U16"`、`"I16"`、`"U32"`、`"I32"`、`"U64"`、`"I64"`、`"F32"`、`"F64"`、`"Q16"`、`"Q32"`、`"String"`、`"Buffer"`とする。
 
 | TypeExpr | 意味 |
 | --- | --- |

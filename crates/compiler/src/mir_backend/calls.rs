@@ -21,24 +21,34 @@ impl Context<'_> {
         if let Some(location) = abi.hidden {
             self.argument_address(location, returns);
         }
+        let target = match callee {
+            mir::Callee::Direct(name) => Some(name.as_str()),
+            mir::Callee::Indirect(value) => self.direct_adapters.get(value).map(String::as_str),
+        };
         let mut locations = abi.arguments.into_iter();
         if let mir::Callee::Indirect(value) = callee {
-            self.load(*value, 12);
-            self.e.emit(13, 12, 12, 0, 0);
-            let start = self.e.offset(i.span)?;
-            self.e.trap_if_nonzero(12);
-            let end = self.e.offset(i.span)?;
-            self.record_range(
-                start,
-                end,
-                DebugOperation::ExplicitTrap,
-                Some("nil function call".into()),
-                i.span,
-            );
+            if target.is_none() {
+                self.load(*value, 12);
+                self.e.emit(13, 12, 12, 0, 0);
+                let start = self.e.offset(i.span)?;
+                self.e.trap_if_nonzero(12);
+                let end = self.e.offset(i.span)?;
+                self.record_range(
+                    start,
+                    end,
+                    DebugOperation::ExplicitTrap,
+                    Some("nil function call".into()),
+                    i.span,
+                );
+            }
             let Some(layout::Argument::Register(register)) = locations.next() else {
                 unreachable!("the first ordinary ABI word is in a register");
             };
-            self.load_word(*value, 1, register);
+            if target.is_some() {
+                self.e.immediate(register, 0);
+            } else {
+                self.load_word(*value, 1, register);
+            }
         }
         for (value, copy) in arguments.iter().zip(copies) {
             if let Some(slot) = copy {
@@ -55,16 +65,16 @@ impl Context<'_> {
                 }
             }
         }
-        match callee {
-            mir::Callee::Direct(name) => {
-                self.record_user_safepoint(i)?;
-                self.e.call(name, i.span)?;
-            }
-            mir::Callee::Indirect(v) => {
-                self.load(*v, 12);
-                self.record_user_safepoint(i)?;
-                self.e.emit(12, 15, 0, 12, 0);
-            }
+        if let mir::Callee::Indirect(value) = callee
+            && target.is_none()
+        {
+            self.load(*value, 12);
+        }
+        self.record_user_safepoint(i)?;
+        if let Some(name) = target {
+            self.e.call(name, i.span)?;
+        } else {
+            self.e.emit(12, 15, 0, 12, 0);
         }
         if abi.hidden.is_some() {
             let relay = self.return_relay.filter(|relay| relay.call == i.id);

@@ -1,6 +1,7 @@
 //! Typed HIR to MIR CFG construction.
 mod closures;
 mod composition;
+mod initialization;
 mod inline_asm;
 mod memory;
 mod switch;
@@ -27,6 +28,7 @@ pub(crate) fn lower_to_mir(
                     function,
                     elide_narrow_roundtrips,
                     &mut adapters,
+                    false,
                 )?);
             }
         }
@@ -36,13 +38,20 @@ pub(crate) fn lower_to_mir(
                 function,
                 elide_narrow_roundtrips,
                 &mut adapters,
+                false,
             )?);
         }
         let initializer = package
             .initializer
             .as_ref()
             .map(|function| {
-                lower_function(&hir.types, function, elide_narrow_roundtrips, &mut adapters)
+                lower_function(
+                    &hir.types,
+                    function,
+                    elide_narrow_roundtrips,
+                    &mut adapters,
+                    true,
+                )
             })
             .transpose()?;
         for adapter in adapters {
@@ -51,6 +60,7 @@ pub(crate) fn lower_to_mir(
                 &adapter,
                 elide_narrow_roundtrips,
                 &mut Vec::new(),
+                false,
             )?);
         }
         packages.push(mir::Package {
@@ -74,6 +84,7 @@ pub(crate) fn lower_to_mir(
                         initializer: global
                             .initializer
                             .as_ref()
+                            .filter(|_| initializer.is_none())
                             .map(|value| lower_static_value(&hir.types, value))
                             .transpose()?,
                         span: global.span,
@@ -151,6 +162,7 @@ fn lower_function(
     function: &hir::FuncItem,
     elide_narrow_roundtrips: bool,
     adapters: &mut Vec<hir::FuncItem>,
+    package_initializer: bool,
 ) -> Result<mir::Function, FrontendError> {
     let (locals, parameters) = match &function.body {
         hir::Body::Typed(body) => {
@@ -194,6 +206,7 @@ fn lower_function(
         return_block: None,
         named_results: &body.named_results,
         direct_float_casts: elide_narrow_roundtrips.then(BTreeSet::new),
+        package_initializer,
     };
     let entry = builder.new_block(function.span);
     builder.current = Some(entry);
@@ -218,7 +231,12 @@ fn lower_function(
         }
     }
     {
-        if builder.lower_block(&body.block).is_none() {
+        let lowered = if package_initializer {
+            builder.lower_initializer(&body.block)
+        } else {
+            builder.lower_block(&body.block)
+        };
+        if lowered.is_none() {
             return Err(FrontendError::new(vec![crate::Diagnostic::error(
                 function.span,
                 "internal MIR lowering failure for a typed HIR body",
@@ -347,6 +365,7 @@ fn prepare_address_taken_parameters(function: &mut mir::Function, mut next_id: u
 }
 
 struct FunctionBuilder<'a> {
+    package_initializer: bool,
     types: &'a crate::semantic::TypeTable,
     function_name: &'a str,
     adapters: &'a mut Vec<hir::FuncItem>,
@@ -517,6 +536,10 @@ impl FunctionBuilder<'_> {
                             self.store_value(place, value, *span);
                         }
                     }
+                }
+                hir::Stmt::BufferFree { handle, span } => {
+                    let handle = self.lower_expr(handle)?;
+                    self.emit_effect(mir::InstructionKind::BufferFree { handle }, *span);
                 }
                 hir::Stmt::MapWrite {
                     map,
@@ -704,12 +727,43 @@ impl FunctionBuilder<'_> {
             hir::ExprKind::Call(call) => {
                 return self.lower_call(call)?.into_iter().next();
             }
+            hir::ExprKind::BufferAlloc(size) => mir::InstructionKind::BufferAlloc {
+                size: self.lower_expr(size)?,
+            },
+            hir::ExprKind::BufferLen(handle) => mir::InstructionKind::BufferLen {
+                handle: self.lower_expr(handle)?,
+            },
+            hir::ExprKind::BufferRaw(handle) => mir::InstructionKind::BufferRaw {
+                handle: self.lower_expr(handle)?,
+            },
             hir::ExprKind::MapMake(hint) => {
                 let hint = match hint {
                     Some(hint) => Some(self.lower_expr(hint)?),
                     None => None,
                 };
                 mir::InstructionKind::MapMake { hint }
+            }
+            hir::ExprKind::MapLiteral(entries) => {
+                let hint = self.emit_value(
+                    mir::TypeId::U32,
+                    mir::InstructionKind::Constant(mir::Constant::Integer {
+                        bits: u64::from(u32::try_from(entries.len()).ok()?),
+                        ty: mir::TypeId::U32,
+                    }),
+                    expr.span,
+                );
+                let map = self.emit_value(
+                    expr.ty,
+                    mir::InstructionKind::MapMake { hint: Some(hint) },
+                    expr.span,
+                );
+                for (key, value) in entries {
+                    let span = Span::new(key.span.file, key.span.start, value.span.end);
+                    let key = self.lower_expr(key)?;
+                    let value = Some(self.lower_expr(value)?);
+                    self.emit_effect(mir::InstructionKind::MapWrite { map, key, value }, span);
+                }
+                return Some(map);
             }
             hir::ExprKind::MapLookup { map, key } => mir::InstructionKind::MapLookup {
                 map: self.lower_expr(map)?,
@@ -961,6 +1015,11 @@ impl FunctionBuilder<'_> {
                     overflow: arithmetic_overflow(self.types, *op, lhs_type(self, lhs)?),
                 }
             }
+            hir::ExprKind::BitCast { value } => mir::InstructionKind::Cast {
+                value: self.lower_expr(value)?,
+                to: expr.ty,
+                behavior: mir::CastBehavior::ReinterpretBits,
+            },
             hir::ExprKind::Cast { value } => {
                 // Unary plus may lower to its operand. Record directness before lowering.
                 let direct_float_cast = value.ty == mir::TypeId::F32

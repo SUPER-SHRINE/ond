@@ -104,6 +104,8 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 | I::Unary { .. }
                 | I::Binary { .. }
                 | I::Cast { .. }
+                | I::BufferLen { .. }
+                | I::BufferRaw { .. }
                 | I::MapLen { .. }
                 | I::MapNext { .. }
                 | I::MapLookup { .. }
@@ -121,6 +123,8 @@ pub(super) fn plan(f: &mir::Function) -> Plan {
                 // Calls, assembly and indirect/compound accesses may observe
                 // or modify storage, including frame slots via raw addresses.
                 I::Call { .. }
+                | I::BufferAlloc { .. }
+                | I::BufferFree { .. }
                 | I::MapMake { .. }
                 | I::MapWrite { .. }
                 | I::SliceMake { .. }

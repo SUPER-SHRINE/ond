@@ -158,6 +158,18 @@ pub enum InstructionKind {
         to: TypeId,
         behavior: CastBehavior,
     },
+    BufferAlloc {
+        size: ValueId,
+    },
+    BufferFree {
+        handle: ValueId,
+    },
+    BufferLen {
+        handle: ValueId,
+    },
+    BufferRaw {
+        handle: ValueId,
+    },
     MapMake {
         hint: Option<ValueId>,
     },
@@ -300,7 +312,8 @@ impl InstructionKind {
                 may_trap: true,
                 calls: false,
             },
-            Self::MapMake { .. }
+            Self::BufferAlloc { .. }
+            | Self::MapMake { .. }
             | Self::MapWrite { value: Some(_), .. }
             | Self::SliceMake { .. }
             | Self::SliceAppend { .. }
@@ -310,6 +323,11 @@ impl InstructionKind {
                 memory: MemoryEffect::ReadWrite,
                 may_trap: true,
                 calls: true,
+            },
+            Self::BufferFree { .. } => Effects {
+                memory: MemoryEffect::ReadWrite,
+                may_trap: true,
+                calls: false,
             },
             Self::MapWrite { value: None, .. } => Effects {
                 memory: MemoryEffect::ReadWrite,
@@ -324,7 +342,7 @@ impl InstructionKind {
                 may_trap: false,
                 calls: false,
             },
-            Self::StringIndex { .. } => Effects {
+            Self::BufferLen { .. } | Self::BufferRaw { .. } | Self::StringIndex { .. } => Effects {
                 memory: MemoryEffect::Read,
                 may_trap: true,
                 calls: false,
@@ -415,7 +433,9 @@ impl Place {
     pub fn requires_ordered_access(&self) -> bool {
         matches!(
             self.base,
-            PlaceBase::Pointer(_) | PlaceBase::SliceElement { .. }
+            PlaceBase::Pointer(_)
+                | PlaceBase::SliceElement { .. }
+                | PlaceBase::BufferElement { .. }
         ) || self
             .projections
             .iter()
@@ -425,6 +445,7 @@ impl Place {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceBase {
+    BufferElement { handle: ValueId, index: ValueId },
     Local(LocalId),
     Static { symbol: String, ty: TypeId },
     Pointer(ValueId),
@@ -540,6 +561,7 @@ pub enum OverflowBehavior {
 pub enum CastBehavior {
     Infallible,
     Checked,
+    ReinterpretBits,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -588,6 +610,13 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    pub(crate) fn is_bitwise(self) -> bool {
+        matches!(
+            self,
+            Self::BitAnd | Self::BitOr | Self::BitXor | Self::BitAndNot
+        )
+    }
+
     pub fn is_comparison(self) -> bool {
         matches!(
             self,

@@ -11,6 +11,91 @@ const CAPACITY: u32 = 3;
 // The collector's two-word block header and rounding must also fit.
 pub(super) const MAX_PAYLOAD: u32 = u32::MAX - 11;
 
+// Facts are local to a straight-line block. Track the captured header separately
+// from the variable that held it. Appending can mutate cells, never that header.
+pub(super) fn in_place_appends(
+    types: &mir::TypeTable,
+    f: &mir::Function,
+    block: &mir::BasicBlock,
+) -> std::collections::BTreeSet<mir::InstructionId> {
+    use mir::{InstructionKind as I, PlaceBase};
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut plan = BTreeSet::new();
+    if !block
+        .instructions
+        .iter()
+        .any(|i| matches!(&i.kind, I::SliceAppend { spread:false, values, .. } if values.len()==1))
+    {
+        return plan;
+    }
+    let mut spare = BTreeSet::new();
+    let mut constants = BTreeMap::new();
+    let mut locals = BTreeSet::new();
+    for i in &block.instructions {
+        match &i.kind {
+            I::Constant(mir::Constant::Integer { bits, .. }) => {
+                constants.insert(i.results[0], *bits);
+            }
+            I::SliceMake { length, capacity } => {
+                if let (Some(len), Some(cap)) = (constants.get(length), constants.get(capacity))
+                    && len < cap
+                    && *cap <= u64::from(u32::MAX)
+                {
+                    spare.insert(i.results[0]);
+                }
+            }
+            I::Store {
+                place,
+                value,
+                access: mir::AccessKind::Local,
+            } if place.projections.is_empty() => {
+                let PlaceBase::Local(id) = place.base else {
+                    locals.clear();
+                    continue;
+                };
+                locals.remove(&id);
+                if !f.locals[id.0 as usize].address_taken && spare.contains(value) {
+                    locals.insert(id);
+                }
+            }
+            I::Load {
+                place,
+                access: mir::AccessKind::Local,
+            } => {
+                if let PlaceBase::Local(id) = place.base
+                    && place.projections.is_empty()
+                    && locals.contains(&id)
+                {
+                    spare.insert(i.results[0]);
+                }
+            }
+            I::SliceAppend {
+                slice,
+                values,
+                spread,
+            } => {
+                if !spread
+                    && values.len() == 1
+                    && spare.contains(slice)
+                    && matches!(
+                        types.underlying_kind(f.values[values[0].0 as usize].ty),
+                        Some(mir::TypeKind::U32)
+                    )
+                {
+                    plan.insert(i.id);
+                }
+            }
+            I::Constant(_) => {}
+            _ => {
+                locals.clear();
+                spare.clear();
+                constants.clear();
+            }
+        }
+    }
+    plan
+}
+
 impl Context<'_> {
     pub(super) fn slice_element_type(&self, ty: TypeId) -> TypeId {
         let Some(mir::TypeKind::Slice(element)) = self.p.types.underlying_kind(ty) else {
@@ -95,6 +180,7 @@ impl Context<'_> {
         slice: ValueId,
         values: &[ValueId],
         spread: bool,
+        in_place: bool,
     ) -> Result<(), Diagnostic> {
         let source = self.frame.value(slice);
         let result = self.frame.value(i.results[0]);
@@ -111,32 +197,37 @@ impl Context<'_> {
             );
         }
         self.e.emit(0, 3, 1, 2, 0);
-        self.e.emit(13, 4, 3, 1, 2); // wrapped length < old length
-        self.slice_trap(
-            i,
-            4,
-            DebugOperation::ExplicitTrap,
-            Some("slice capacity overflow"),
-        )?;
+        let write = self.e.label();
+        if !in_place {
+            self.e.emit(13, 4, 3, 1, 2); // wrapped length < old length
+            self.slice_trap(
+                i,
+                4,
+                DebugOperation::ExplicitTrap,
+                Some("slice capacity overflow"),
+            )?;
+        }
         self.e.store(3, result + 4 * LENGTH);
         self.load_word(slice, CAPACITY, 2);
-        self.e.emit(13, 4, 2, 3, 2); // old capacity < new length
-        let reuse = self.e.label();
-        let write = self.e.label();
-        self.e.branch(4, reuse, i.span);
+        if !in_place {
+            self.e.emit(13, 4, 2, 3, 2); // old capacity < new length
+            let reuse = self.e.label();
 
-        // Grow to exactly the required capacity. Only the original live range is copied.
-        self.e.store(3, result + 4 * CAPACITY);
-        self.e.emit(0, 1, 3, 0, 0);
-        self.allocate_slice(i, element, stride)?;
-        self.e.load(2, result + 4 * CAPACITY);
-        self.e.emit(11, 2, 1, 0, 0);
-        self.e.store(1, result + 4 * BASE);
-        self.e.store(0, result + 4 * START);
-        self.copy_slice_cells(i, result, 0, source, stride)?;
-        self.e.branch(0, write, i.span);
+            self.e.branch(4, reuse, i.span);
 
-        self.e.bind(reuse);
+            // Grow to exactly the required capacity. Only the original live range is copied.
+            self.e.store(3, result + 4 * CAPACITY);
+            self.e.emit(0, 1, 3, 0, 0);
+            self.allocate_slice(i, element, stride)?;
+            self.e.load(2, result + 4 * CAPACITY);
+            self.e.emit(11, 2, 1, 0, 0);
+            self.e.store(1, result + 4 * BASE);
+            self.e.store(0, result + 4 * START);
+            self.copy_slice_cells(i, result, 0, source, stride)?;
+            self.e.branch(0, write, i.span);
+
+            self.e.bind(reuse);
+        }
         for word in [BASE, START, CAPACITY] {
             self.load_word(slice, word, 1);
             self.e.store(1, result + 4 * word);

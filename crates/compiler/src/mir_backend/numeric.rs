@@ -161,7 +161,9 @@ impl Context<'_> {
         span: Span,
     ) -> Result<(), Diagnostic> {
         let from = self.ty(value);
-        if self.p.types.underlying_id(from) == self.p.types.underlying_id(to) {
+        if behavior == mir::CastBehavior::ReinterpretBits
+            || self.p.types.underlying_id(from) == self.p.types.underlying_id(to)
+        {
             self.load_first(value, layout::words(&self.p.types, to));
             return Ok(());
         }

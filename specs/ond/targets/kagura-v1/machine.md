@@ -40,6 +40,8 @@ heapは`heap_base`から`STACK_BOTTOM`までの領域をallocationへ提供す�
 allocationの共通保証は[言語のメモリ管理](../../language/v1/execution.md#メモリ管理)、回収とmetadataは[GC](./gc.md)に従う。
 
 allocationは[言語の停止条件](../../language/v1/execution.md#メモリ管理)を満たす。\
+bufferの要求サイズ`n > 4294967284`はサイズ超過とする。\
+範囲内の要求で必要な領域を確保できない場合はheap確保の失敗とする。\
 zero-sizeの型でも、物理storageを要する場合は[ゼロサイズの境界](#32-ゼロサイズとaggregate-access)に従う。
 
 allocationに用いるaddressの選択、探索順、header、block分割・結合、heap cursorの更新方式は実装裁量とする。
@@ -103,6 +105,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
 | `string` | 12 | 4 |
 | slice `[]T` | 16 | 4 |
 | map `map[K]V` | 4 | 4 |
+| `buffer` | 4 | 4 |
 | interface | 12 | 4 |
 
 - guest type の最大 alignment は 4 byte とする
@@ -120,6 +123,7 @@ mainから戻った際の制御経路は[link.exit](../../build/packages.md#comp
   - `&s[i]`は同じbaseと実効addressまでのbyte offsetを保持し、slice headerのcopyやgrowthの後も対象backing blockを指す
 - map値は1個のlittle-endian `u32`で格納する。nilは`0`、非nilは当該mapのmanaged heap storageのpayload先頭addressとする
 - 関数値はcode addressとenvironment baseをこの順のlittle-endian `u32`で格納する。nil値は両wordを`0`とする。[関数値のABI](./abi.md#9-function-value)を適用する
+- `buffer`は1個のlittle-endian `u32`で格納する。zero valueは`0`、確保した値は共有状態を保持するmanaged descriptorの先頭アドレスとする
 - `string`はbacking storageのbase address、start byte index、lengthをこの順のlittle-endian `u32`で格納する。zero valueは3 wordすべてを`0`とする。backing storageは先頭からbyte列を保持し、byte読み取りの実効addressは`base + start + i`とする
 - interface値はreceiverのmanaged storageのbase address、storage先頭からreceiverまでのbyte offset、[interface table](./abi.md#interface-dispatch)の絶対addressをこの順に`u32`で格納する
   - nil interfaceは3 wordすべて0とする
@@ -171,6 +175,28 @@ Kagura v1では、`u8`、`i8`、`u16`、`i16`、`u32`、`i32`のbuiltin剰余`a 
 
 sectionとheap_baseの配置は[配置契約](../../artifacts.md#配置容量と出力範囲)に従い、heapが割り当てに使う範囲は[heap allocator](#31-heap-allocator)の規則で定まる。
 
+## 非公開mapの反復値の再利用
+<!-- ond-spec-id: targets/kagura-v1/private-map-iteration-value-reuse -->
+
+Kagura v1では、同じ関数で生成した非公開の`map[u32]u32`について、[`for ... in`の反復](../../language/v1/statements.md#collection-iteration)が現在のentryから読んだvalueを、反復本体の[map読取り](../../language/v1/builtins.md#map操作)に再利用できる。\
+非公開mapは、mapの実体とその参照が関数内に留まり、関数外の処理やアドレス経由のアクセスから実体を参照・変更できないと証明できるmapとする。
+
+対象の読取りに到達する各経路について、次の条件をすべて証明する。
+
+- 現在の反復で、保持したmapからentryのkeyとvalueを既に正常に読み取っている
+- map operandはその反復が保持したmapと同じ実体を参照する
+- key operandは現在のentryから得たkeyのsnapshotと同じ値であり、そのkeyは[組み込みの照合](../../language/v1/types.md#keyの型と照合)で自らに一致する
+- 反復でentryを読み取ってから対象の読取りまでにmapの内容を更新せず、同じentryが照合で見つかる
+
+この条件下ではmap読取りの第1結果を反復時のvalueのcopyとし、2結果形式の第2結果を`true`とする実装が許される。\
+置換は元のoperand評価の回数と順序、反復状態の初期化と次のentryへの進行、反復時のkeyとvalueの読取り、値のcopy、[GCによる生存期間](./gc.md#回収とsafepoint)、および[stack容量検査](./abi.md#7-stack-overflow)の成否を維持する。\
+省略できる観測は、元のoperandの評価完了後に、非公開mapの読取りの内部で再度entryを照合しそのvalueを読み取るためだけに行うRAM accessと、そのaccess固有のfaultに限る。\
+一時値の配置は[非公開ローカル集約値](#34-非公開ローカル集約値)の規則に従う。\
+その他の観測可能なaccessとfaultの成立条件・種別・順序、対応するsource位置とdebug上の意味分類、および停止前に完了した副作用を保持し、実際にfaultした命令は[Faultと観測結果](#faultと観測結果)に従う。
+
+置換の前後では、対応するsource評価が入力とするstorageの内容と、対応するaccessへのbus応答条件をそろえて比較する。\
+各成果物のsectionとheap_baseは[配置契約](../../artifacts.md#配置容量と出力範囲)に従い、heapの確保範囲は[heap allocator](#31-heap-allocator)の規則で定まる。
+
 ## 7. Project Configuration
 <!-- ond-spec-id: targets/kagura-v1/project-configuration -->
 
@@ -186,9 +212,12 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 
 | Ondの条件・観測操作 | Kagura CPU fault | debug operation |
 | --- | --- | --- |
-| builtin配列、sliceまたは文字列のbounds check失敗 | INVALID_INSTRUCTION | BoundsCheck |
+| builtin配列、slice、文字列またはbufferのbounds check失敗 | INVALID_INSTRUCTION | BoundsCheck |
 | runtime整数または固定小数点の除数zero | INVALID_INSTRUCTION | DivisionByZero |
 | runtime signed minInt/-1 | INVALID_INSTRUCTION | SignedDivisionOverflow |
+| [zero bufferのraw pointerへの変換](../../language/v1/builtins.md#buffer操作) | INVALID_INSTRUCTION | InvalidConversion |
+| [解放済みbufferの操作](../../language/v1/builtins.md#buffer操作) | INVALID_INSTRUCTION | ExplicitTrap |
+| [bufferの確保サイズ超過またはheap確保の失敗](../../language/v1/builtins.md#buffer操作) | INVALID_INSTRUCTION | ExplicitTrap |
 | runtimeの数値変換不成立 | INVALID_INSTRUCTION | InvalidConversion |
 | runtimeの固定小数点算術の範囲外 | INVALID_INSTRUCTION | FixedPointOverflow |
 | [stack確保時の容量不足/underflow](./abi.md#7-stack-overflow) | INVALID_INSTRUCTION | StackOverflow |
@@ -199,6 +228,9 @@ debug metadataは次の意味分類を加え、CPU fault codeを変更しない�
 | raw load/storeのalignment違反 | UNALIGNED_ACCESS | MemoryRead/MemoryWrite |
 | fetch/indirect jumpのPC alignment違反 | UNALIGNED_PC | 対応rangeがあればそのoperation |
 | fetch/load/storeでbusがaccessを拒否 | BUS_FAULT | load/storeはMemoryRead/MemoryWrite、fetchは対応rangeのoperation |
+
+解放済みbufferの操作によるtrapはアクセス式、代入、変換式または組み込み呼出しのsource spanに対応し、debug messageは`buffer has been freed`とする。\
+bufferの確保サイズ超過とheap確保失敗のdebug messageは、それぞれ`managed allocation size overflow`と`managed allocation failed`とする。
 
 interfaceがnilである場合のtrapは、直接呼出しではcall式、[method値](../../language/v1/types.md#method値)の呼出しではreceiverを束縛したselector式のsource spanに対応する。debug messageは`nil interface method call`とする。\
 nil関数値のtrapは元のcall式のsource spanに対応し、debug messageを`nil function call`とする。\

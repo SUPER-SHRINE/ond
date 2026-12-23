@@ -103,7 +103,7 @@ fn lambda_capture_bindings_are_read_only_and_unsafe_is_lexical() {
         ("_=func()->u32 {}", "missing return in lambda"),
         (
             "unsafe { var f=func(){}; asm(r1<-f) {} }",
-            "asm binding requires a single-word ABI value",
+            "asm binding requires an underlying type",
         ),
     ] {
         let source = format!("package main\nfunc main(){{{body}}}\n");

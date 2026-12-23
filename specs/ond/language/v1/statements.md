@@ -82,9 +82,10 @@
 ### `defer`
 <!-- ond-spec-id: statements/defer -->
 
-`defer call`は、現在の関数呼出しの正常終了時に行うcallを登録する。operandは関数値、トップレベル関数、methodまたは関数literalをcalleeとするcall式である。`defer { ... }`は構文エラーとなる。
+`defer call`は、現在の関数呼出しの正常終了時に行うcallを登録する。operandは関数値、トップレベル関数、methodまたは関数literalをcalleeとするcall式、もしくは[`free(b)`](./builtins.md#buffer操作)である。`defer { ... }`は構文エラーとなる。
 
 - 文へ到達するたび、通常の[callの評価と引数の準備](./runtime-behavior.md#関数呼出し)を行い、calleeまたは調整後のreceiverと受渡しに使うargumentsを保持する。登録する外側のcallはこの段階では起動しない。operand評価が途中で停止した場合は、登録を完了しない。
+- `defer free(b)`では登録時に評価した`b`の値を保持する。解放とその検査は登録したcallの実行時に行う。
 - 同じ文への到達ごとに個別に登録する。loop bodyを反復する場合もこの規則を適用する。
 - その関数本体の末尾への到達または[`return`](#return)による正常終了時に、各登録を逆順で一度ずつ実行する。
 - 保存したcalleeまたはreceiverとargumentsで呼び出し、callの戻り値を破棄する。nil検査などcallの起動に伴う検査は実行時に行う。保持中の値と確定済みの戻り値には[メモリ生存規則](./execution.md#メモリ管理)を適用する。

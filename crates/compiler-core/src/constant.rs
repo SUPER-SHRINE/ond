@@ -82,6 +82,9 @@ fn aggregate_key(values: &[(u32, Expr)]) -> Option<EqualityKey> {
 
 /// Eligibility is checked structurally, including short-circuited operands.
 pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
+    if types.underlying_id(expr.ty) == Some(TypeId::BUFFER) {
+        return false;
+    }
     match &expr.kind {
         ExprKind::Zero
         | ExprKind::Integer(_)
@@ -110,11 +113,13 @@ pub(crate) fn is_constant(expr: &Expr, types: &TypeTable) -> bool {
         }
         ExprKind::Unary { operand, .. } => is_constant(operand, types),
         ExprKind::Binary { lhs, rhs, .. } => is_constant(lhs, types) && is_constant(rhs, types),
+        ExprKind::BitCast { value } => is_constant(value, types),
         ExprKind::Cast { value } => {
-            !matches!(
-                types.underlying_kind(expr.ty),
-                Some(TypeKind::Pointer(_) | TypeKind::RawPointer(_))
-            ) && !types.is_raw_pointer(value.ty)
+            // A constant managed reference is nil and remains nil under this cast.
+            (!matches!(types.underlying_kind(expr.ty), Some(TypeKind::Pointer(_)))
+                || types.underlying_id(expr.ty) == types.underlying_id(value.ty))
+                && !types.is_raw_pointer(expr.ty)
+                && !types.is_raw_pointer(value.ty)
                 && is_constant(value, types)
         }
         _ => false,
@@ -307,6 +312,7 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
             }
             (U::Not, Value::Bool(value)) => Value::Bool(!value),
             (U::BitNot, Value::Int(value)) => Value::Int(project_integer(!value, types, expr.ty)?),
+            (U::BitNot, Value::Fixed(value)) => Value::Fixed(!value),
             _ => return Err("invalid constant unary operand".into()),
         },
         ExprKind::Binary { op, lhs, rhs } => {
@@ -423,6 +429,12 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                 (Value::Fixed(a), Value::Fixed(b)) => {
                     fixed_binary(*op, a, b, types.fixed_fraction(lhs.ty).unwrap())?
                 }
+                (Value::Fixed(a), Value::Int(b)) => Value::Fixed(fixed_bitwise(
+                    *op,
+                    a,
+                    b,
+                    types.fixed_fraction(lhs.ty).unwrap(),
+                )?),
                 (Value::Aggregate(a), Value::Aggregate(b)) if matches!(op, B::Eq | B::Ne) => {
                     let left = aggregate_key(&a);
                     let equal = left.is_some_and(|key| Some(key) == aggregate_key(&b));
@@ -431,6 +443,23 @@ fn eval_inner(expr: &Expr, types: &TypeTable) -> Result<Value, String> {
                 _ => return Err("constant operand type mismatch".into()),
             }
         }
+        ExprKind::BitCast { value } => match eval(value, types)? {
+            Value::Int(bits) => {
+                let (min, max) = integer_range(types, value.ty)
+                    .ok_or("bit reinterpretation requires an integer operand")?;
+                if bits < BigInt::from(min) || bits > BigInt::from(max) {
+                    return Err("bit reinterpretation operand is out of range".into());
+                }
+                let signed = if types.fixed_fraction(expr.ty) == Some(16) {
+                    TypeId::I32
+                } else {
+                    TypeId::I64
+                };
+                Value::Fixed(project_integer(bits, types, signed)?.to_i128().unwrap())
+            }
+            Value::Fixed(raw) => Value::Int(project_integer(BigInt::from(raw), types, expr.ty)?),
+            _ => return Err("invalid constant operand for bit reinterpretation".into()),
+        },
         ExprKind::Cast { value } => {
             let source_ty = value.ty;
             let value = eval(value, types)?;
@@ -561,6 +590,43 @@ pub(crate) fn fixed_bits(raw: i128, fraction: u32) -> Result<u64, &'static str> 
 fn checked_fixed(raw: i128, fraction: u32) -> Result<Value, &'static str> {
     fixed_bits(raw, fraction)?;
     Ok(Value::Fixed(raw))
+}
+
+fn fixed_bitwise(op: B, left: i128, right: BigInt, fraction: u32) -> Result<i128, &'static str> {
+    let width = 2 * fraction;
+    let raw = match op {
+        B::ShiftLeft | B::ShiftRight => {
+            let count = right
+                .to_u32()
+                .ok_or("constant shift count is out of range for u32")?
+                % width;
+            if op == B::ShiftLeft {
+                left << count
+            } else {
+                left >> count
+            }
+        }
+        B::BitAnd | B::BitOr | B::BitXor | B::BitAndNot => {
+            let mask = right
+                .to_u64()
+                .filter(|mask| width == 64 || u32::try_from(*mask).is_ok())
+                .ok_or("constant fixed-point mask is out of range")?;
+            let mask = i128::from(mask);
+            match op {
+                B::BitAnd => left & mask,
+                B::BitOr => left | mask,
+                B::BitXor => left ^ mask,
+                B::BitAndNot => left & !mask,
+                _ => unreachable!(),
+            }
+        }
+        _ => return Err("invalid fixed-point constant operator"),
+    };
+    Ok(if width == 32 {
+        raw as i32 as i128
+    } else {
+        raw as i64 as i128
+    })
 }
 
 fn float_to_fixed(value: f64, fraction: u32) -> Result<Value, &'static str> {

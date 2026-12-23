@@ -97,21 +97,26 @@ func main() {
 
 ## グローバル変数の初期化
 
-パッケージレベルの`var`は、初期値を省略すると型のゼロ値で初期化されます。\
-初期値を指定する場合は、コンパイル時定数を使います。\
-実行時の関数呼び出しは初期値に使えません。
+パッケージレベルの`var`の初期値には、定数、配列・構造体・スライス・マップのリテラル、定数引数の`make`や`alloc`、グローバル変数や配列・構造体リテラルのアドレスを使えます。\
+下の例では`selected`が、後で宣言する配列`table`の2番目の要素を指します。
 
 ```ond title="main.ond"
 package main
 
-var initial:   u32 = 5
-var zeroValue: u32
+type Settings struct { Limit: u32 }
+
+var selected = &table[1]
+var table = [2]u32{5, 8}
+var settings = &Settings{Limit: 10}
+var samples = []u32{1, 2, 3}
+var scratch = make([]u32, 2, 4)
+var counts = map[u32]u32{0: 1}
 
 func main() {
-    _ = initial + zeroValue
+    counts[*selected] = settings.Limit + samples[0] + scratch[0]
 }
 ```
 
-この例では`initial`が`5`、初期値を省略した`zeroValue`がゼロ値の`0`です。\
-グローバル変数は`main`より前に初期化され、依存先のパッケージが先に初期化されます。\
-詳しくは[初期化とエントリの仕様](../../../../specs/ond/language/v1/execution.md#初期化とエントリ)を参照してください。
+初期値を省略したグローバル変数は型のゼロ値を持ちます。\
+グローバル変数の値を読んだり、通常の関数を呼び出したりする処理は、`main`などの関数に書いてください。\
+詳しくは[パッケージレベルの変数の初期値](../../../../specs/ond/language/v1/execution.md#パッケージレベルの変数の初期値)を参照してください。

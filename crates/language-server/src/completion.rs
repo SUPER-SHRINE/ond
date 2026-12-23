@@ -226,6 +226,7 @@ pub fn append_builtin_type_completion_items(items: &mut Vec<Value>) {
         ),
         ("bool", "boolean"),
         ("string", "immutable byte sequence"),
+        ("buffer", "explicitly managed mutable bytes"),
     ]
     .into_iter()
     .for_each(|(name, description)| {
@@ -248,8 +249,8 @@ pub(crate) struct BuiltinInfo {
 pub(crate) const BUILTINS: &[BuiltinInfo] = &[
     BuiltinInfo {
         name: "len",
-        signature: "len(value: [N]T, []T, string, or map[K]V) -> u32",
-        description: "get the length of an array, slice, string, or map",
+        signature: "len(value: [N]T, []T, string, map[K]V, or buffer) -> u32",
+        description: "get the length of an array, slice, string, map, or buffer",
     },
     BuiltinInfo {
         name: "cap",
@@ -270,6 +271,16 @@ pub(crate) const BUILTINS: &[BuiltinInfo] = &[
         name: "delete",
         signature: "delete(map[K]V, key: K)",
         description: "remove an entry from a map",
+    },
+    BuiltinInfo {
+        name: "alloc",
+        signature: "alloc(size: u32) -> buffer",
+        description: "allocate zero-initialized bytes",
+    },
+    BuiltinInfo {
+        name: "free",
+        signature: "free(value: buffer)",
+        description: "release buffer bytes and invalidate all handles to them",
     },
     BuiltinInfo {
         name: "here",
@@ -376,49 +387,46 @@ pub fn completion_text_with_placeholder(
         .find(['\r', '\n'])
         .map(|relative| marker_end + relative)
         .unwrap_or(completed.len());
-    let suffix = completed[marker_end..line_end].trim();
-    let next_token = completed[line_end..]
-        .char_indices()
-        .find(|(_, ch)| !ch.is_whitespace());
-    if suffix.is_empty()
-        && let Some((block_offset, '{')) = next_token
-    {
+    let suffix = &completed[marker_end..line_end];
+    let masked = mask_block_comments(suffix);
+    let suffix = masked.as_deref().unwrap_or(suffix).trim();
+    let code_start = completion_code_start(&completed, marker_end);
+    let rest = &completed[code_start..];
+    if code_start >= line_end || rest.starts_with('}') {
         let mut baseline = completed.clone();
         baseline.insert_str(marker_end, "()");
         if parse_completion_selector(&baseline) {
-            completed = baseline;
-        } else {
-            let block_start = line_end + block_offset;
-            let mut candidate = completed.clone();
-            candidate.replace_range(line_end..block_start, " ");
-            completed = if parse_completion_selector(&candidate) {
-                candidate
-            } else {
-                baseline
-            };
+            return Some((baseline, COMPLETION_FIELD_MARKER));
         }
-    } else if suffix.starts_with('}')
-        || (suffix.is_empty() && next_token.is_none_or(|(_, ch)| ch == '}'))
-    {
-        let mut baseline = completed.clone();
-        baseline.insert_str(marker_end, "()");
-        if parse_completion_selector(&baseline) {
-            completed = baseline;
+        if code_start >= line_end && rest.starts_with('{') {
+            completed.replace_range(marker_end..code_start, " ");
         } else {
-            let mut candidate = completed.clone();
-            candidate.insert_str(marker_end, "() {}");
-            completed = if parse_completion_selector(&candidate) {
-                candidate
-            } else {
-                baseline
-            };
+            completed.insert_str(marker_end, "() {}");
         }
-    } else if suffix.is_empty() || suffix.starts_with('}') {
-        completed.insert_str(marker_end, "()");
+        if !parse_completion_selector(&completed) {
+            completed = baseline;
+        }
     } else if incomplete_assignment_operator(suffix) {
         completed.insert_str(line_end, " 0");
     }
     Some((completed, COMPLETION_FIELD_MARKER))
+}
+
+fn completion_code_start(text: &str, marker_end: usize) -> usize {
+    let mut rest = &text[marker_end..];
+    loop {
+        rest = rest.trim_start();
+        if let Some(comment) = rest.strip_prefix("//") {
+            rest = comment.split_once('\n').map_or("", |(_, after)| after);
+        } else if let Some(comment) = rest.strip_prefix("/*")
+            && let Some((_, after)) = comment.split_once("*/")
+        {
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    text.len() - rest.len()
 }
 
 fn parse_completion_selector(text: &str) -> bool {
@@ -730,9 +738,9 @@ fn find_completion_selector_in_expr<'a>(
         ast::Expr::MakeSlice { args, .. } => args
             .iter()
             .find_map(|arg| find_completion_selector_in_expr(arg, marker, function)),
-        ast::Expr::Cast { expr, .. } | ast::Expr::Spread(expr, _) => {
-            find_completion_selector_in_expr(expr, marker, function)
-        }
+        ast::Expr::Cast { expr, .. }
+        | ast::Expr::BitCast { expr, .. }
+        | ast::Expr::Spread(expr, _) => find_completion_selector_in_expr(expr, marker, function),
         ast::Expr::Composite { elements, .. } => elements.iter().find_map(|element| {
             element
                 .key
@@ -761,7 +769,7 @@ pub fn resolve_project_completion_struct_fields(
     base: &ast::Expr,
 ) -> Option<Vec<ast::Field>> {
     let ty = resolve_project_completion_expr_type(project, package, file, function, base)?;
-    let (fields, _, _, external) = resolve_project_completion_struct_type(project, ty, 0, 0)?;
+    let (fields, _, _, external, _) = resolve_project_completion_struct_type(project, ty, 0, 0)?;
     Some(
         fields
             .into_iter()
@@ -1005,11 +1013,11 @@ pub fn project_completion_base_has_known_type(
 }
 
 #[derive(Clone)]
-struct ProjectCompletionType<'a> {
-    ty: ast::Type,
-    package: &'a ast::Package,
-    file: &'a ast::File,
-    external: bool,
+pub(crate) struct ProjectCompletionType<'a> {
+    pub(crate) ty: ast::Type,
+    pub(crate) package: &'a ast::Package,
+    pub(crate) file: &'a ast::File,
+    pub(crate) external: bool,
 }
 
 type ProjectLocalTypes<'a> = BTreeMap<String, ProjectLocalBinding<'a>>;
@@ -1151,12 +1159,42 @@ pub(crate) fn project_value_type_for_name(
             .as_ref()
             .map(|alias| alias.name.clone())
             .or_else(|| logical_path.rsplit('/').next().map(str::to_string))
-    })?;
+    });
+    let label =
+        alias.or_else(|| transitive_type_label(project, file, &resolved).map(str::to_owned))?;
     Some(qualify_project_value_type(
         resolved.ty,
-        &alias,
+        &label,
         resolved.package,
     ))
+}
+
+fn transitive_type_label<'a>(
+    project: &ast::Project,
+    file: &ast::File,
+    resolved: &ProjectCompletionType<'a>,
+) -> Option<&'a str> {
+    let ast::Type::Named(path) = &resolved.ty else {
+        return None;
+    };
+    let [name] = path.segments.as_slice() else {
+        return None;
+    };
+    completion_type_spec(resolved.package, &name.name)?;
+    let label = resolved.file.package.name.as_str();
+    let alias_conflict = file.imports.iter().any(|import| {
+        if let Some(alias) = &import.alias {
+            alias.name == label
+        } else {
+            compiler::decode_import_path(&import.path)
+                .is_ok_and(|path| path.rsplit('/').next() == Some(label))
+        }
+    });
+    let package_conflict = project.packages.iter().any(|package| {
+        package.logical_path != resolved.package.logical_path
+            && package.files.iter().any(|file| file.package.name == label)
+    });
+    (!alias_conflict && !package_conflict).then_some(label)
 }
 
 fn qualify_project_value_type(
@@ -1297,7 +1335,7 @@ fn resolve_project_completion_expr_type_with<'a>(
                     }
                 };
             for segment in fields {
-                let (fields, field_package, field_file, external) =
+                let (fields, field_package, field_file, external, _) =
                     resolve_project_completion_struct_type(project, resolved, 0, 0)?;
                 let field = fields
                     .into_iter()
@@ -1321,7 +1359,7 @@ fn resolve_project_completion_expr_type_with<'a>(
             }
             let base =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
-            let (fields, field_package, field_file, external) =
+            let (fields, field_package, field_file, external, _) =
                 resolve_project_completion_struct_type(project, base, 0, 0)?;
             let field = fields
                 .into_iter()
@@ -1334,6 +1372,7 @@ fn resolve_project_completion_expr_type_with<'a>(
             })
         }
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(typed(ty.clone())),
         ast::Expr::SliceRange { base, .. } => {
@@ -1375,13 +1414,16 @@ fn resolve_project_completion_expr_type_with<'a>(
             Some(resolved)
         }
         ast::Expr::Unary { .. } | ast::Expr::Binary { .. } => {
-            expression::operator_type(expr, |operand| {
+            let result = expression::operator_type(project, expr, |operand| {
                 resolve_project_completion_expr_type_with(project, package, file, lookup, operand)
-                    .map(|resolved| resolved.ty)
-            })
-            .map(typed)
+            })?;
+            if expression::scalar_name(&result.ty).is_some() {
+                Some(typed(result.ty))
+            } else {
+                Some(result)
+            }
         }
-        ast::Expr::Index { base, .. } => {
+        ast::Expr::Index { base, span, .. } => {
             let mut resolved =
                 resolve_project_completion_expr_type_with(project, package, file, lookup, base)?;
             resolved.ty = match resolved.ty {
@@ -1393,12 +1435,23 @@ fn resolve_project_completion_expr_type_with<'a>(
                     ast::Type::Array { element, .. } => *element,
                     _ => return None,
                 },
-                ast::Type::Named(_) => {
+                ast::Type::Named(ref path) => {
+                    if let Some(element) = buffer_index_type(path, *span) {
+                        return Some(typed(element));
+                    }
                     for _ in 0..16 {
                         resolved = project_completion_named_underlying(project, &resolved)?;
-                        if let ast::Type::Map { value, .. } = resolved.ty {
-                            resolved.ty = *value;
-                            return Some(resolved);
+                        match resolved.ty {
+                            ast::Type::Map { value, .. } => {
+                                resolved.ty = *value;
+                                return Some(resolved);
+                            }
+                            ast::Type::Named(ref path) => {
+                                if let Some(element) = buffer_index_type(path, *span) {
+                                    return Some(typed(element));
+                                }
+                            }
+                            _ => return None,
                         }
                     }
                     return None;
@@ -1411,7 +1464,7 @@ fn resolve_project_completion_expr_type_with<'a>(
     }
 }
 
-fn project_completion_type_for_name<'a>(
+pub(crate) fn project_completion_type_for_name<'a>(
     project: &'a ast::Project,
     package: &'a ast::Package,
     file: &'a ast::File,
@@ -1838,6 +1891,20 @@ fn primitive_type(name: &str, span: Span) -> ast::Type {
     })
 }
 
+pub(crate) fn builtin_result_type(name: &ast::Ident) -> Option<ast::Type> {
+    let result = match name.name.as_str() {
+        "here" => "string",
+        "alloc" => "buffer",
+        _ => return None,
+    };
+    Some(primitive_type(result, name.span))
+}
+
+pub(crate) fn buffer_index_type(path: &ast::Path, span: Span) -> Option<ast::Type> {
+    matches!(path.segments.as_slice(), [name] if name.name == "buffer")
+        .then(|| primitive_type("u8", span))
+}
+
 fn project_completion_call_result<'a>(
     project: &'a ast::Project,
     package: &'a ast::Package,
@@ -1881,6 +1948,14 @@ fn project_completion_call_result<'a>(
     };
     match path.segments.as_slice() {
         [name] if lookup.value(project, package, file, name).is_none() => {
+            if name.name == "alloc" {
+                return Some(ProjectCompletionType {
+                    ty: builtin_result_type(name)?,
+                    package,
+                    file,
+                    external: false,
+                });
+            }
             let (function, declaring_file) = project_completion_function(package, &name.name)?;
             Some(ProjectCompletionType {
                 ty: function.signature.results.first().cloned()?,
@@ -2038,12 +2113,18 @@ fn project_completion_named_underlying<'a>(
     })
 }
 
-fn resolve_project_completion_struct_type<'a>(
+pub(crate) fn resolve_project_completion_struct_type<'a>(
     project: &'a ast::Project,
     resolved: ProjectCompletionType<'a>,
     depth: usize,
     pointer_depth: usize,
-) -> Option<(Vec<ast::Field>, &'a ast::Package, &'a ast::File, bool)> {
+) -> Option<(
+    Vec<ast::Field>,
+    &'a ast::Package,
+    &'a ast::File,
+    bool,
+    usize,
+)> {
     if depth > 16 || pointer_depth > 1 {
         return None;
     }
@@ -2057,9 +2138,13 @@ fn resolve_project_completion_struct_type<'a>(
             depth + 1,
             pointer_depth + 1,
         ),
-        ast::Type::Struct { fields, .. } => {
-            Some((fields, resolved.package, resolved.file, resolved.external))
-        }
+        ast::Type::Struct { fields, .. } => Some((
+            fields,
+            resolved.package,
+            resolved.file,
+            resolved.external,
+            pointer_depth,
+        )),
         ast::Type::Named(_) => resolve_project_completion_struct_type(
             project,
             project_completion_named_underlying(project, &resolved)?,
@@ -2221,6 +2306,7 @@ fn resolve_completion_expr_type(
                 .map(|field| field.ty)
         }
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
@@ -2401,6 +2487,7 @@ fn completion_type_from_known_expr(
 ) -> Option<ast::Type> {
     match expr {
         ast::Expr::Cast { ty, .. }
+        | ast::Expr::BitCast { ty, .. }
         | ast::Expr::Composite { ty, .. }
         | ast::Expr::MakeSlice { ty, .. } => Some(ty.clone()),
         ast::Expr::Unary {
@@ -2925,14 +3012,22 @@ mod tests {
     }
 
     #[test]
-    fn here_includes_its_signature_in_completion() {
+    fn builtins_include_their_types_and_signatures_in_completion() {
         let mut items = Vec::new();
         append_builtin_function_completion_items(&mut items);
-        let item = items
-            .iter()
-            .find(|item| item["label"] == "here")
-            .unwrap_or_else(|| panic!("missing here: {items:?}"));
-        assert_eq!(item["detail"], "here() -> string");
+        super::append_builtin_type_completion_items(&mut items);
+        for (label, detail) in [
+            ("here", "here() -> string"),
+            ("alloc", "alloc(size: u32) -> buffer"),
+            ("free", "free(value: buffer)"),
+            ("buffer", "built-in type"),
+        ] {
+            let item = items
+                .iter()
+                .find(|item| item["label"] == label)
+                .unwrap_or_else(|| panic!("missing {label}: {items:?}"));
+            assert_eq!(item["detail"], detail);
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ use crate::source::{SourceDb, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::{TypePackage, resolve_type_in_scope};
+mod buffer;
 mod calls;
 mod closures;
 mod composites;
@@ -88,6 +89,7 @@ pub(super) fn lower_typed_body(
 
 pub(super) struct BodyLowerer<'a> {
     defer_value_evaluation: bool,
+    discarded_constant_input: bool,
     package_id: PackageId,
     universe: &'a [TypePackage],
     types: &'a mut crate::semantic::TypeTable,
@@ -108,6 +110,7 @@ pub(super) struct BodyLowerer<'a> {
     source_values: Vec<hir::Stmt>,
     non_addressable_locals: BTreeSet<hir::LocalId>,
     constant_depth: usize,
+    in_array_length: bool,
     pub(super) failure: Option<Diagnostic>,
     recovered_diagnostics: Diagnostics,
     value_context: Option<String>,
@@ -199,12 +202,14 @@ impl<'a> BodyLowerer<'a> {
             source_values: Vec::new(),
             non_addressable_locals: BTreeSet::new(),
             constant_depth: 0,
+            in_array_length: false,
             failure: None,
             recovered_diagnostics: Diagnostics::new(),
             value_context: None,
             poisoned_names: BTreeSet::new(),
             suppressed_failure: false,
             defer_value_evaluation: false,
+            discarded_constant_input: false,
             sources: None,
             write_target: None,
         }

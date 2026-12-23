@@ -68,10 +68,11 @@ impl BodyLowerer<'_> {
         source: &ast::Type,
         args: &[ast::Expr],
         span: Span,
+        lower_size: fn(&mut Self, &ast::Expr, Option<TypeId>) -> Option<hir::Expr>,
     ) -> Option<hir::Expr> {
         let ty = self.resolve_type(source)?;
         if self.map_types(ty).is_some() {
-            return self.lower_map_make(ty, args, span);
+            return self.lower_map_make(ty, args, span, lower_size);
         }
         let [length, remaining @ ..] = args else {
             return self.fail(
@@ -86,9 +87,9 @@ impl BodyLowerer<'_> {
             );
         }
         let element = self.slice_element(ty, span)?;
-        let length = self.lower_value(length, Some(TypeId::U32))?;
+        let length = lower_size(self, length, Some(TypeId::U32))?;
         let capacity = match remaining {
-            [capacity] => Some(self.lower_value(capacity, Some(TypeId::U32))?),
+            [capacity] => Some(lower_size(self, capacity, Some(TypeId::U32))?),
             _ => None,
         };
         let known_capacity = integer(capacity.as_ref().unwrap_or(&length));
@@ -145,25 +146,6 @@ impl BodyLowerer<'_> {
             },
             span,
         })
-    }
-
-    pub(super) fn lower_slice_literal(
-        &mut self,
-        ty: TypeId,
-        element: TypeId,
-        elements: &[ast::CompositeElement],
-        span: Span,
-    ) -> Option<hir::Expr> {
-        let values = elements
-            .iter()
-            .map(|item| {
-                if item.key.is_some() {
-                    return self.fail(item.span, "slice literals require positional elements");
-                }
-                self.lower_value(&item.value, Some(element))
-            })
-            .collect::<Option<_>>()?;
-        self.pack_slice(ty, element, values, span)
     }
 
     pub(super) fn pack_slice(

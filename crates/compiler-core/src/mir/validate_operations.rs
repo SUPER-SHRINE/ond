@@ -97,7 +97,7 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     UnaryOp::Negate => types.is_integer(ty) || types.is_float(ty),
                     UnaryOp::FixedNegate => types.fixed_fraction(ty).is_some(),
                     UnaryOp::FloatPlus => types.is_float(ty),
-                    UnaryOp::BitNot => types.is_integer(ty),
+                    UnaryOp::BitNot => types.is_integer(ty) || types.fixed_fraction(ty).is_some(),
                     UnaryOp::LogicalNot => {
                         matches!(types.underlying_kind(ty), Some(TypeKind::Bool))
                     }
@@ -110,7 +110,7 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     u32_value(*base)
                         && matches!(result.and_then(|ty| types.kind(ty)), Some(TypeKind::Pointer(_)))
                 }
-                InstructionKind::Binary { op, lhs, rhs, .. } => ty(*lhs).is_some_and(|ty| match op {
+                InstructionKind::Binary { op, lhs, rhs, overflow } => ty(*lhs).is_some_and(|ty| match op {
                     BinaryOp::FloatAdd
                     | BinaryOp::FloatSubtract
                     | BinaryOp::FloatMultiply
@@ -139,7 +139,8 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     | BinaryOp::GreaterEqualSigned => {
                         types.is_signed_integer(ty) || types.fixed_fraction(ty).is_some()
                     }
-                    BinaryOp::ShiftRightArithmetic => types.is_signed_integer(ty),
+                    BinaryOp::ShiftRightArithmetic => types.is_signed_integer(ty)
+                        || (types.fixed_fraction(ty).is_some() && *overflow == OverflowBehavior::Wrap),
                     BinaryOp::LessUnsigned
                     | BinaryOp::LessEqualUnsigned
                     | BinaryOp::GreaterUnsigned
@@ -154,17 +155,38 @@ pub(super) fn function(types: &TypeTable, f: &Function) -> Vec<ValidationError> 
                     | BinaryOp::Remainder => {
                         types.is_integer(ty) || types.fixed_fraction(ty).is_some()
                     }
-                    _ => types.is_integer(ty),
+                    BinaryOp::BitAnd
+                    | BinaryOp::BitOr
+                    | BinaryOp::BitXor
+                    | BinaryOp::BitAndNot
+                    | BinaryOp::ShiftLeft => types.is_integer(ty)
+                        || (types.fixed_fraction(ty).is_some() && *overflow == OverflowBehavior::Wrap),
                 }),
                 InstructionKind::Cast {
                     value,
                     to,
                     behavior,
                 } => ty(*value).is_some_and(|from| {
-                    cast_valid(types, from, *to)
+                    if *behavior == CastBehavior::ReinterpretBits {
+                        types.allows_fixed_bit_cast(from, *to)
+                    } else {
+                        cast_valid(types, from, *to)
                         && (cast_behavior(types, from, *to) != CastBehavior::Checked
                             || *behavior == CastBehavior::Checked)
+                    }
                 }),
+                InstructionKind::BufferAlloc { size } => {
+                    u32_value(*size) && result == Some(TypeId::BUFFER)
+                }
+                InstructionKind::BufferFree { handle } => ty(*handle) == Some(TypeId::BUFFER),
+                InstructionKind::BufferLen { handle } => {
+                    ty(*handle).and_then(|ty| types.underlying_id(ty)) == Some(TypeId::BUFFER)
+                        && result == Some(TypeId::U32)
+                }
+                InstructionKind::BufferRaw { handle } => {
+                    ty(*handle).and_then(|ty| types.underlying_id(ty)) == Some(TypeId::BUFFER)
+                        && matches!(result.and_then(|ty| types.kind(ty)), Some(TypeKind::RawPointer(TypeId::U8)))
+                }
                 InstructionKind::MapMake { hint } => {
                     result.and_then(map_types).is_some() && hint.is_none_or(u32_value)
                 }

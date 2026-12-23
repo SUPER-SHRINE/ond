@@ -320,7 +320,11 @@ fn validate_entry(inputs: Inputs, owner: &str) -> Entry {
         let mir = crate::pipeline::lower_to_mir(&hir, false)?;
         // Package validation has external function/global references;
         // whole-project linkage checks belong to compile_loaded_project.
-        for function in mir.packages.iter().flat_map(|package| &package.functions) {
+        for function in mir
+            .packages
+            .iter()
+            .flat_map(|package| package.functions.iter().chain(package.initializer.iter()))
+        {
             crate::mir::validate_function(&mir.types, function).map_err(|errors| {
                 FrontendError::new(
                     errors

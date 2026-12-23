@@ -66,7 +66,7 @@ fn asm_r03_invalid_output_type() {
         "package main\nfunc main(){var x:[1]u32;unsafe { asm(r1->x){ADD r1,r0,r0,0} }}\n",
         "r1->x",
         Some("x"),
-        &[&["single-word abi value"]],
+        &[&["asm binding requires an underlying type"]],
     );
 }
 
@@ -183,6 +183,42 @@ fn asm_r11_noreturn_output_binding() {
         "r1->x",
         None,
         &[&["noreturn"], &["output"]],
+    );
+}
+
+#[test]
+fn asm_r12_map_input() {
+    reject(
+        "ASM-R12.map-input",
+        "ASM-02",
+        "package main\nfunc main(){var table:map[u32]u32;unsafe{asm(r1<-table){}}}\n",
+        "r1<-table",
+        Some("table"),
+        &[&["asm binding requires an underlying type"]],
+    );
+}
+
+#[test]
+fn asm_r13_map_output() {
+    reject(
+        "ASM-R13.map-output",
+        "ASM-02",
+        "package main\nfunc main(){var table:map[u32]u32;unsafe{asm(r1->table){ADD r1,r0,r0,0}}}\n",
+        "r1->table",
+        Some("table"),
+        &[&["asm binding requires an underlying type"]],
+    );
+}
+
+#[test]
+fn asm_r14_defined_map_inout() {
+    reject(
+        "ASM-R14.defined-map-inout",
+        "ASM-02",
+        "package main\ntype Table map[u32]u32\nfunc main(){var table:Table;unsafe{asm(r1<->table){ADD r1,r1,r0,0}}}\n",
+        "r1<->table",
+        Some("table"),
+        &[&["asm binding requires an underlying type"]],
     );
 }
 

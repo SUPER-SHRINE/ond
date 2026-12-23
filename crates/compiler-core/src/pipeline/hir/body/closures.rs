@@ -140,7 +140,9 @@ impl BodyLowerer<'_> {
         };
         let statics = child.take_statics();
         let body = child.finish_body(block);
-        self.statics.extend(statics);
+        for item in statics {
+            self.add_static(item);
+        }
         parameters.insert(0, environment_parameter(span));
         self.add_generated_function(
             symbol.clone(),

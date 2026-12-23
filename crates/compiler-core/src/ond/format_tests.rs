@@ -21,6 +21,31 @@ fn formats_collection_iteration_headers() {
 }
 
 #[test]
+fn formats_map_literals_and_keeps_map_indexing_in_control_headers() {
+    check(
+        "package main\ntype Table map[u32]u32\nfunc main(){map:=[1]u32{1};i:=0;j:=1;switch map[i]*j{case 1: return}; for k,v in Table{1:2}{_=k;_=v}; _=map[string]u32{\"one\":1}}",
+        concat!(
+            "package main\n",
+            "type Table map[u32]u32\n",
+            "func main() {\n",
+            "    map := [1]u32{1}\n",
+            "    i := 0\n",
+            "    j := 1\n",
+            "    switch map[i] * j {\n",
+            "        case 1:\n",
+            "            return\n",
+            "    }\n",
+            "    for k, v in Table{1: 2} {\n",
+            "        _ = k\n",
+            "        _ = v\n",
+            "    }\n",
+            "    _ = map[string]u32{\"one\": 1}\n",
+            "}\n",
+        ),
+    );
+}
+
+#[test]
 fn formats_named_result_types_with_the_binding_colon() {
     check(
         "package main\nfunc plain()->(value:u32){return value}\n",

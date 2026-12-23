@@ -22,6 +22,7 @@ impl TypeId {
     pub const Q16: Self = Self(11);
     pub const Q32: Self = Self(12);
     pub const STRING: Self = Self(13);
+    pub const BUFFER: Self = Self(14);
 }
 
 impl fmt::Display for TypeId {
@@ -87,6 +88,7 @@ impl TypeTable {
             ("q16", TypeKind::Q16),
             ("q32", TypeKind::Q32),
             ("string", TypeKind::String),
+            ("buffer", TypeKind::Buffer),
         ] {
             table.push(Some(name.to_string()), kind, Span::synthetic());
         }
@@ -183,6 +185,25 @@ impl TypeTable {
 
     pub fn underlying_kind(&self, id: TypeId) -> Option<&TypeKind> {
         self.kind(self.underlying_id(id)?)
+    }
+
+    pub(crate) fn fixed_bitwise_mask(&self, id: TypeId) -> Option<TypeId> {
+        match self.underlying_kind(id) {
+            Some(TypeKind::Q16) => Some(TypeId::U32),
+            Some(TypeKind::Q32) => Some(TypeId::U64),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn allows_fixed_bit_cast(&self, from: TypeId, to: TypeId) -> bool {
+        use TypeKind::*;
+        matches!(
+            (self.underlying_kind(from), self.underlying_kind(to)),
+            (Some(Q16), Some(U32 | I32))
+                | (Some(U32 | I32), Some(Q16))
+                | (Some(Q32), Some(U64 | I64))
+                | (Some(U64 | I64), Some(Q32))
+        )
     }
 
     pub fn is_integer(&self, id: TypeId) -> bool {
@@ -321,7 +342,7 @@ impl TypeTable {
                     | TypeKind::Function(_),
                 ) => Ok((8, 4)),
                 Some(TypeKind::Slice(_)) => Ok((16, 4)),
-                Some(TypeKind::Map { .. }) => Ok((4, 4)),
+                Some(TypeKind::Map { .. } | TypeKind::Buffer) => Ok((4, 4)),
                 Some(TypeKind::String) => Ok((12, 4)),
                 Some(TypeKind::Interface(_)) => Ok((12, 4)),
                 Some(TypeKind::Array { length, element }) => {
@@ -400,6 +421,7 @@ pub enum TypeKind {
     Slice(TypeId),
     Map { key: TypeId, value: TypeId },
     String,
+    Buffer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -503,6 +525,7 @@ impl fmt::Display for TypeDisplay<'_> {
             TypeKind::Q16 => f.write_str("q16"),
             TypeKind::Q32 => f.write_str("q32"),
             TypeKind::String => f.write_str("string"),
+            TypeKind::Buffer => f.write_str("buffer"),
             TypeKind::Pointer(inner) => write!(f, "*{}", self.table.display(*inner)),
             TypeKind::RawPointer(inner) => write!(f, "raw *{}", self.table.display(*inner)),
             TypeKind::Function(signature) => {

@@ -33,6 +33,8 @@ enum LoweringVariant {
     NoReturnRelay,
     #[cfg(test)]
     KeepDiscardedCallResults,
+    #[cfg(test)]
+    NoMapIterationReuse,
 }
 
 impl LoweringVariant {
@@ -67,6 +69,14 @@ impl LoweringVariant {
             _ => true,
         }
     }
+
+    fn reuse_map_iteration_value(&self) -> bool {
+        match self {
+            #[cfg(test)]
+            Self::NoMapIterationReuse => false,
+            _ => true,
+        }
+    }
 }
 
 pub(super) fn lower(
@@ -89,6 +99,21 @@ pub(super) fn lower_without_quotient_reuse(
         e,
         &quotient_reuse::Plan::new(),
         LoweringVariant::Standard,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn lower_without_map_iteration_reuse(
+    p: &mir::Project,
+    f: &mir::Function,
+    e: &mut Emitter,
+) -> Result<PendingFunctionDebug, Diagnostic> {
+    lower_body_using(
+        p,
+        f,
+        e,
+        &quotient_reuse::plan(f),
+        LoweringVariant::NoMapIterationReuse,
     )
 }
 
@@ -166,11 +191,24 @@ fn lower_body_using(
     let mut aggregates = super::local_aggregate::LocalAggregates::new(&p.types, f, &abi);
     // Keep the existing small-aggregate optimization and its original frame.
     let private_copies = if variant.forward() && aggregates.is_none() {
-        private_array_copy::Plan::new(&p.types, f, &abi)
+        private_array_copy::Plan::new(p, f, &abi)
     } else {
         private_array_copy::Plan::default()
     };
-    let frame = Frame::new(f, &p.types, &abi, &private_copies, &e.noescape)?;
+    let package_initializer = p.packages.iter().any(|package| {
+        package
+            .initializer
+            .as_ref()
+            .is_some_and(|initializer| initializer.name == f.name)
+    });
+    let frame = Frame::new(
+        f,
+        &p.types,
+        &abi,
+        &private_copies,
+        &e.noescape,
+        package_initializer,
+    )?;
     let gc_roots = gc::Liveness::new(&p.types, f, &frame)?;
     let function_start = e.offset(f.span)?;
     let mut unwind = vec![PendingUnwindRow {
@@ -273,12 +311,13 @@ fn lower_body_using(
                 Some(mir::TypeKind::Array { .. })
             )
         })
-        && private_array_copy::private_places(&p.types, f, &abi, |_| {});
+        && private_array_copy::private_places(p, f, &abi);
     // The test baseline emits the original transfers for the same candidate
     // and records matching operation/source information for those transfers.
     let return_relay = return_relay::Plan::new(p, f, &abi);
     let discarded_call_results = discarded_call_results::Plan::new(p, f, &abi);
     let fixed_constants = fixed::Constants::new(&p.types, f);
+    let direct_adapters = composition::direct_adapters(f);
     let mut cx = Context {
         p,
         f,
@@ -298,29 +337,59 @@ fn lower_body_using(
         discarded_call_results: discarded_call_results.as_ref(),
         omit_discarded_call_results: variant.omit_discarded_call_results(),
         fixed_constants,
+        direct_adapters: &direct_adapters,
     };
     let proven_bounds = super::bounds::proven_checks(&p.types, f);
+    let map_iteration = if variant.reuse_map_iteration_value() {
+        map_iteration_reuse::plan(&p.types, f)
+    } else {
+        map_iteration_reuse::Plan::new()
+    };
     for b in &f.blocks {
         cx.e.bind(cx.labels[b.id.0 as usize]);
         cx.retained = None;
+        let mut initializer_base = None;
+        let in_place = super::slices::in_place_appends(&p.types, f, b);
         for i in &b.instructions {
             if proven_bounds.contains(&i.id) {
                 continue;
             }
+            if let mir::InstructionKind::Constant(_) = i.kind
+                && cx.frame.initializer.inlined(i.results[0])
+            {
+                continue;
+            }
             cx.previous = cx.retained.take();
-            if private_copies.eliminated_stores.contains(&i.id) {
+            if private_copies.eliminated_instructions.contains(&i.id) {
                 continue;
             }
             let start = cx.e.offset(i.span)?;
-            if let Some(&value) = private_copies.copies.get(&i.id) {
-                let mir::InstructionKind::AggregateCopy { destination, .. } = &i.kind else {
-                    unreachable!("planned aggregate copy");
+            if let Some(store) = cx.frame.initializer.stores.get(&i.id) {
+                let mir::InstructionKind::Store { place, .. } = &i.kind else {
+                    unreachable!("planned initializer store");
                 };
-                // The ValueId already captures the RHS. Keep the destination
-                // access and source range at the original copy.
-                cx.store(destination, value, i.span)?;
-            } else if !aggregates.as_mut().is_some_and(|a| a.emit(&mut cx, i)) {
-                cx.instruction(i, quotients.get(&i.id).copied())?;
+                store.emit(
+                    &p.types,
+                    &cx.frame,
+                    cx.e,
+                    place,
+                    &mut initializer_base,
+                    i.span,
+                )?;
+            } else {
+                initializer_base = None;
+                if let Some(&value) = private_copies.copies.get(&i.id) {
+                    let mir::InstructionKind::AggregateCopy { destination, .. } = &i.kind else {
+                        unreachable!("planned aggregate copy");
+                    };
+                    // The ValueId already captures the RHS. Keep the destination
+                    // access and source range at the original copy.
+                    cx.store(destination, value, i.span)?;
+                } else if let Some(&value) = map_iteration.get(&i.id) {
+                    cx.reuse_iterated_map_value(i, value);
+                } else if !aggregates.as_mut().is_some_and(|a| a.emit(&mut cx, i)) {
+                    cx.instruction(i, quotients.get(&i.id).copied(), in_place.contains(&i.id))?;
+                }
             }
             let end = cx.e.offset(i.span)?;
             let operation = instruction_operation(i, cx.e.has_call_since(start), f, &p.types);
@@ -330,6 +399,7 @@ fn lower_body_using(
                     layout::copy_by_leaves(&p.types, place.ty)
                 }
                 mir::InstructionKind::AggregateCopy { .. } => true,
+                mir::InstructionKind::SliceAppend { .. } => in_place.contains(&i.id),
                 _ => false,
             };
             if aggregate_transfer {
@@ -379,6 +449,7 @@ pub(super) struct Context<'a> {
     pub(super) discarded_call_results: Option<&'a discarded_call_results::Plan>,
     pub(super) omit_discarded_call_results: bool,
     pub(super) fixed_constants: fixed::Constants,
+    pub(super) direct_adapters: &'a std::collections::BTreeMap<mir::ValueId, String>,
 }
 impl Context<'_> {
     pub(super) fn record_aggregate_accesses(
@@ -481,6 +552,7 @@ impl Context<'_> {
         &mut self,
         i: &mir::Instruction,
         quotient: Option<mir::ValueId>,
+        append_in_place: bool,
     ) -> Result<(), Diagnostic> {
         use mir::InstructionKind as I;
         match &i.kind {
@@ -535,6 +607,10 @@ impl Context<'_> {
             I::StringConvert { value } => return self.string_convert(i, *value),
             I::StringIndex { base, index } => self.string_index(i, *base, *index)?,
             I::StringEqual { lhs, rhs } => self.string_equal(i, *lhs, *rhs),
+            I::BufferAlloc { size } => self.buffer_alloc(i, *size)?,
+            I::BufferFree { handle } => return self.buffer_free(*handle, i.span),
+            I::BufferLen { handle } => self.buffer_len(*handle, i.span)?,
+            I::BufferRaw { handle } => self.buffer_raw(*handle, i.span)?,
             I::MapMake { .. } => return self.map_make(i),
             I::MapLen { map } => self.map_len(i, *map),
             I::MapNext {
@@ -549,7 +625,7 @@ impl Context<'_> {
                 slice,
                 values,
                 spread,
-            } => return self.slice_append(i, *slice, values, *spread),
+            } => return self.slice_append(i, *slice, values, *spread, append_in_place),
             I::SliceRange { slice, lo, hi } => return self.slice_range(i, *slice, *lo, *hi),
             I::SliceMeasure { slice, capacity } => {
                 self.load_word(*slice, if *capacity { 3 } else { 2 }, 1)
@@ -574,7 +650,15 @@ impl Context<'_> {
                 self.load_word(*value, 0, 1);
                 self.load_word(*value, 1, 2);
             }
-            I::InterfaceLookup { value, key } => self.interface_lookup(i, *value, key)?,
+            I::InterfaceLookup { value, key } => {
+                let result = i.results[0];
+                if self.direct_adapters.contains_key(&result) {
+                    // Liveness still describes the indirect callee's environment root.
+                    self.e.store(0, self.frame.value(result) + 4);
+                    return Ok(());
+                }
+                self.interface_lookup(i, *value, key)?;
+            }
             I::AddressOf(p) => {
                 self.reference(p, i.span)?;
             }
@@ -587,8 +671,11 @@ impl Context<'_> {
                 self.place(place, i.span)?;
                 if layout::copy_by_leaves(&self.p.types, place.ty) {
                     memory::address(self.e, 5, self.frame.value(i.results[0]));
-                    self.copy_aggregate(place.ty, i.span)?;
-                    return Ok(());
+                    return if matches!(place.base, mir::PlaceBase::Local(_)) {
+                        self.copy_aggregate(place.ty, i.span)
+                    } else {
+                        memory::copy(self.e, &self.p.types, place.ty, i.span)
+                    };
                 }
                 memory::read(
                     self.e,
@@ -628,8 +715,8 @@ impl Context<'_> {
                 self.load_first(*operand, layout::words(&self.p.types, ty));
                 if *op == mir::UnaryOp::FloatPlus {
                     self.float_positive(ty, i.span);
-                } else if let Some(fraction) = self.p.types.fixed_fraction(ty) {
-                    fixed::negate_loaded(self.e, fraction, i.span);
+                } else if *op == mir::UnaryOp::FixedNegate {
+                    fixed::negate_loaded(self.e, self.p.types.fixed_fraction(ty).unwrap(), i.span);
                 } else if self.p.types.underlying_id(ty) == Some(mir::TypeId::F64) {
                     self.e.call(&runtime::Helper::Neg64.symbol(), i.span)?;
                 } else if self.float(ty) {

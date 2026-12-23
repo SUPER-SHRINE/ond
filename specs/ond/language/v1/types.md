@@ -42,7 +42,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 - 浮動小数点型 `f32`、`f64`
 - `bool`
 - managed reference `*T`、raw pointer `raw *T`
-- `string`
+- `string`、`buffer`
 - `func(T1, T2) -> R`
 - `[N]T`
 - `[]T`
@@ -82,7 +82,7 @@ Aの範囲は-2^(N-1)から2^(N-1)-1までであり、最小刻みは2^-Fとな�
 宣言、代入、引数、戻り値、または演算の要求型が数値型なら、型が未確定の整数リテラルをその型で評価する。\
 型が未確定の浮動小数点リテラルには、同じ文脈が与える浮動小数点型または固定小数点型を使う。
 
-明示変換の直接のoperandが未確定の数値リテラルで、変換先が浮動小数点型または固定小数点型なら、その型をリテラルの文脈とする。\
+`value as T`の直接のoperandが未確定の数値リテラルで、変換先が浮動小数点型または固定小数点型なら、その型をリテラルの文脈とする。\
 リテラルだけを囲む括弧にも同じ文脈が届く。\
 固定小数点型の文脈では、リテラルだけを括弧で囲むか単項`+`、`-`で修飾する式を、符号を反映した正確なリテラル値として一度量子化する。\
 例えば `(-32768.0) as q16` はq16の最小値になり、`-32768.0 as q16` はpostfixの変換が先にかかるため正の32768で範囲外となる。\
@@ -125,6 +125,24 @@ raw pointer型が関わる変換には[unsafeと変換の条件](./static-checki
 
 Kagura target における型のサイズ、alignment、zero value は [Ond for Kagura Machine Profile v1](../../targets/kagura-v1/machine.md) に従う。
 
+### 格納bitsの再解釈
+<!-- ond-spec-id: type-system/fixed-point-bit-reinterpretation -->
+
+`value as bits T`では、変換元と変換先の最外層のdefined typeを型同一性の節と同様に辿り、次のいずれかの組に対応することを要求する。\
+各組は双方向に適用でき、組に対応しない変換はcompile errorとなる。
+
+| 固定小数点型 | 整数型 |
+| --- | --- |
+| `q16` | `u32`、`i32` |
+| `q32` | `u64`、`i64` |
+
+operandの型は通常のリテラルの既定型を含む元の式の型規則で定める。\
+変換先の型はoperandの型文脈を与えない。\
+operandを一度評価し、[整数定数の範囲検査](./static-checking.md#integer-constant-arithmetic)を含むoperandの値の成立条件を適用する。\
+得た値の格納bitsを`T`の[固定小数点表現](#型)または[整数表現](./runtime-behavior.md#integer-arithmetic)で解釈し、`T`型の結果を返す。\
+再解釈は結果の範囲検査や丸めを伴わず、`unsafe`の内外で成立する。\
+定数式でも同じ規則を適用し、短絡時の名前解決、型検査と値評価は[静的評価条件](./static-checking.md#式の静的評価条件)に従う。
+
 ### 狭い整数とf32の実行時往復変換
 <!-- ond-spec-id: type-system/narrow-f32-roundtrip -->
 
@@ -147,7 +165,7 @@ Ond Language v1とKagura v1の組み合わせで、[`ond compile`](../../build/c
 `string`は`u8`の並びを保持する値である。byte列は変更できず、zero valueは空列とする。論理長を超える終端byteを付加しない。格納表現は[targetのdata layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
 
 - `s[i]`は`i: u32`について`i < len(s)`を成立条件とし、位置`i`のbyteを`u8`値として返す。結果への代入またはaddress取得はcompile errorとなる。
-- `s[lo:hi]`では両境界を明示し、その型を`u32`とする。`lo <= hi <= len(s)`を成立条件とし、元のstorageを共有し、`s`と同じ型の値を生成する。結果の開始位置は元の開始位置に`lo`を加えた位置、長さは`hi - lo`とする。
+- [式文法の`Slice`規則](./syntax.md#式)に従う`s[lo:hi]`の境界式の型は`u32`とする。`lo <= hi <= len(s)`を成立条件とし、元のstorageを共有し、`s`と同じ型の値を生成する。結果の開始位置は元の開始位置に`lo`を加えた位置、長さは`hi - lo`とする。
 - indexと範囲境界は数学的整数で検査する。不成立が静的に決まる場合はcompile error、実行時に初めて決まる場合は[bounds fault](./execution.md#メモリ管理)となる。
 - 連結と比較のoperandは、同じ`string`型または同じ`string`をunderlyingとするdefined typeで揃える。
 - `==`は両値の長さと各位置のbyteがすべて一致すれば`true`を返す。`!=`はその否定とする。
@@ -174,6 +192,17 @@ raw pointerの操作と変換は[静的成立条件](./static-checking.md#型)�
 managed referenceの操作の[成立条件](./static-checking.md#式の型条件)と[実行時動作](./runtime-behavior.md#managed-reference)を適用する。\
 Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/machine.md#5-data-layout)に従う。
 
+## Buffer
+<!-- ond-spec-id: type-system/buffers -->
+
+`buffer`は、固定長で連続した書き込み可能なバイト領域を参照する値である。\
+zero valueは領域を持たず、正の長さで確保した値は使用中と解放済みの状態を持つ。\
+値コピーは同じ領域と状態を共有し、書き込みと解放はすべてのコピーから観測できる。
+
+生成、解放、長さ、バイトアクセス、raw pointer変換は[Buffer操作](./builtins.md#buffer操作)で定める。\
+値を保持する変数やfieldのアドレスは[managed reference](./runtime-behavior.md#managed-reference)の規則で取得する。\
+到達可能性とバイト領域の生存期間は[メモリ管理](./execution.md#メモリ管理)に従う。
+
 ## Slice
 <!-- ond-spec-id: type-system/slices -->
 
@@ -187,7 +216,7 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 - slice literalの要素はkeyを持たない形式に限る
 - slice literalから得た要素addressはそのliteralが生成したbacking storageを指し、slice値の後続更新で別のstorageへ移っても保持される
 - slice値にnil値はなく、sliceの等値演算は定義しない
-- `s[lo:hi]`はslice `s`のviewを作る。省略した`lo`は0、省略した`hi`は`len(s)`とする
+- [式文法の`Slice`規則](./syntax.md#式)に従う`s[lo:hi]`はslice `s`のviewを作る
 - slicingでは`0 <= lo <= hi <= len(s)`を要求し、結果のbaseは`s`と同じ、startは`s.start + lo`、lenとcapは`hi - lo`とする
 - sliceのindexとslicingはviewの範囲規則に従う
 - `s[i]`は`0 <= i < len(s)`を満たす要素へのaddressable accessとする
@@ -201,7 +230,24 @@ Kaguraで使う値の表現は[targetのData Layout](../../targets/kagura-v1/mac
 `map[K]V`は型`K`のkeyと型`V`のvalueを対応づける。\
 mapの値copyは同じ対応関係を参照する。copyのいずれかを使った登録・更新・削除は、残りのcopyからも観測できる。\
 map型が持つ比較は、同じ型を文脈とする`nil` literalとの`==`、`!=`およびそれらの逆順である。`==`はmap値が`nil`の場合にtrueを返し、`!=`はその否定を返す。\
-mapの生成、読取り、更新、削除、要素数は[Map操作](./builtins.md#map操作)に従う。
+mapのリテラルは[Mapリテラル](#mapリテラル)、組み込みの生成、読取り、更新、削除、要素数は[Map操作](./builtins.md#map操作)に従う。
+
+### Mapリテラル
+<!-- ond-spec-id: type-system/map-literals -->
+
+underlying型が`map[K]V`である型`M`を[CompositeLit](./syntax.md#式)の型に指定すると、型`M`のmap値を生成する。\
+要素を持つ場合は各要素を`key: value`で記述し、各式に[mapの書込み](./builtins.md#map操作)と同じ型文脈と型の同一性条件を適用する。\
+入れ子のリテラルも、各リテラルの型を明示する。
+
+2つのkey式がともに[定数式](./declarations.md#宣言)であり、型`K`の値として[キー照合](#keyの型と照合)で一致する場合はcompile errorとする。\
+要素の他のkey式やvalue式が実行時に値を生じる場合にも、この条件を適用する。\
+mapリテラル自体の値は、[定数値](./declarations.md#宣言)の成立条件を満たさない。
+
+要素数を`N`とし、`N`が`u32`で表現できない場合はcompile errorとする。\
+各評価では[make(M, N)](./builtins.md#map操作)と同じ規則で独立した空の非nil mapを生成する。\
+次に要素をsource順に処理し、各要素のkey、valueをこの順に一度ずつ評価した直後、そのmapに[書込み](./builtins.md#map操作)を行う。\
+実行時に複数のkeyが一致する場合も各評価と書込みを行うため、最後に書き込まれた値が残る。\
+全要素の処理が完了すると生成したmapを返し、確保と書込みの失敗には参照先のtrap規則を適用する。
 
 ### Keyの型と照合
 <!-- ond-spec-id: type-system/map-key-matching -->

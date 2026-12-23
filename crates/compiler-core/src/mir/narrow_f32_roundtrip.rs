@@ -116,6 +116,10 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
     fn place_operands(place: &mut Place, visit: &mut impl FnMut(&mut ValueId)) {
         match &mut place.base {
             PlaceBase::Pointer(value) => visit(value),
+            PlaceBase::BufferElement { handle, index } => {
+                visit(handle);
+                visit(index);
+            }
             PlaceBase::SliceElement { slice, index } => {
                 visit(slice);
                 visit(index);
@@ -148,6 +152,10 @@ fn visit_instruction_operands(kind: &mut InstructionKind, visit: &mut impl FnMut
             visit(lhs);
             visit(rhs);
         }
+        InstructionKind::BufferAlloc { size } => visit(size),
+        InstructionKind::BufferFree { handle }
+        | InstructionKind::BufferLen { handle }
+        | InstructionKind::BufferRaw { handle } => visit(handle),
         InstructionKind::MapMake { hint } => {
             if let Some(hint) = hint {
                 visit(hint);

@@ -267,6 +267,24 @@ fn map_type_formats_in_declarations_and_casts() {
 }
 
 #[test]
+fn fixed_bits_formats_with_contextual_bits_identifier() {
+    let file = crate::source::FileId(0);
+    let source = r#"package main
+import bits "test/shared"
+func convert(bits:u32)->u32 { return bits as bits q16 as bits u32 }
+func main() { _ = convert(1) as bits.Word * 2 }
+"#;
+    let formatted = crate::ond::format_source(file, source).unwrap();
+    assert!(formatted.contains("bits as bits q16 as bits u32"));
+    assert!(formatted.contains("convert(1) as bits.Word * 2"));
+    assert_eq!(
+        crate::ond::format_source(file, &formatted).unwrap(),
+        formatted
+    );
+    compile(&formatted, Some("package shared\ntype Word u32\n")).unwrap();
+}
+
+#[test]
 fn delimiters_empty_statements_and_trailing_call_comma_are_supported() {
     assert_eq!(
         result(

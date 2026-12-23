@@ -127,6 +127,16 @@ relocationは、`Text`のoffset 4から`M`、`Rodata`のoffset 4から`K`、`Rod
 | LINK-01.interface-adapter | Rodataのoffset 8のtargetを`main.main`に変更 | 対応するlocal adapter以外への参照でlink error |
 | LINK-01.interface-selector | Rodataのoffset 4のtargetを`P + "selector.6a."`に変更 | 非公開名にownerを指定せずlink error |
 
+次のcaseではJのTextを36 byteに延長し、offset 12からlittle-endianのu32列`[0xcf000000, 0xc0000004, 0, 0, 0, 0]`を置く。\
+`Text`のoffset 12からAへのaddend 0の`CallSlot`を追加したObjectをCとする。
+
+| Case ID | 入力変更 | 期待 |
+| --- | --- | --- |
+| LINK-01.interface-adapter-call | C | link成功。Textのoffset 12はu32=`0xcf00fffe`。Rodataはaddress 4132からu32列`[1, 4144, 4104, 0, 0]` |
+| LINK-01.interface-adapter-call-addend | Cの追加relocationのaddendを4に変更 | adapterへの`CallSlot`のaddend違反でlink error |
+| LINK-01.interface-adapter-call-kind | Cの追加relocationのkindを`Call16`に変更 | table外からのadapter参照のkind違反でlink error |
+| LINK-01.interface-adapter-call-unlisted | Cの追加relocationのtargetを`P + "adapter.example.1"`に変更し、Aと同じ属性・配置でその名前を持つLocal symbolを追加 | tableの組に含まれないadapterの参照でlink error |
+
 ## Git lock v2
 <!-- ond-spec-id: conformance/artifact-contracts/git-lock -->
 

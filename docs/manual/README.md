@@ -1,6 +1,6 @@
 # ユーザー向けドキュメント
 
-インストール手順ではOnd 0.7.1の配布物を例にしています。
+インストール手順ではOnd 0.8.0の配布物を例にしています。
 
 仕様の一般規則は[Specs](../../specs/README.md)を参照してください。
 
@@ -13,7 +13,7 @@
 
 ## 言語ツアー
 
-言語ツアーは Ond 0.7.1 を対象にしています。
+言語ツアーは Ond 0.8.0 を対象にしています。
 
 - [main関数](language-tour/main-function.md)
 - [コメント](language-tour/source/comments.md)
@@ -28,6 +28,7 @@
     - [固定小数点数](language-tour/types/builtins/fixed-point.md)
     - [真偽値（bool）](language-tour/types/builtins/booleans.md)
     - [文字列（string）](language-tour/types/builtins/strings.md)
+    - [バイトバッファ（buffer）](language-tour/types/builtins/buffer.md)
   - [定義型](language-tour/types/defined-types.md)
   - [型変換](language-tour/types/conversions.md)
   - [構造体](language-tour/types/structs.md)

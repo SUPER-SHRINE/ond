@@ -95,12 +95,12 @@ fn size(p: &mir::Project, name: &str) -> u32 {
         returns: f.returns.clone(),
     };
     let abi = layout::abi(&p.types, &signature, f.span).unwrap();
-    let copies = private_array_copy::Plan::new(&p.types, f, &abi);
+    let copies = private_array_copy::Plan::new(p, f, &abi);
     assert!(
         copies.copies.is_empty(),
         "the fixture uses only scalar locals"
     );
-    Frame::new(f, &p.types, &abi, &copies, &Default::default())
+    Frame::new(f, &p.types, &abi, &copies, &Default::default(), false)
         .unwrap()
         .size
 }

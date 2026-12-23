@@ -26,3 +26,5 @@ func main() {
 ```
 
 小数リテラルの書式は[字句仕様](../../../../../specs/ond/language/v1/lexical.md#source形式)、固定小数点型の範囲は[型仕様](../../../../../specs/ond/language/v1/types.md#型)、演算時の丸めは[固定小数点演算](../../../../../specs/ond/language/v1/runtime-behavior.md#fixed-point-arithmetic)で定義されています。
+
+格納ビットを扱う例は[型変換](../conversions.md#固定小数点の格納ビットを再解釈する)と[bit演算子](../../operators/bitwise-operators.md#固定小数点の小数部を取り出す)を参照してください。

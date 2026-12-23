@@ -7,6 +7,9 @@ mod bounds;
 mod bounds_tests;
 #[cfg(test)]
 mod branch_tests;
+mod buffer;
+#[cfg(test)]
+mod buffer_tests;
 mod calls;
 mod composition;
 #[cfg(test)]
@@ -32,11 +35,15 @@ mod global_tests;
 mod globals;
 #[cfg(test)]
 mod heap_tests;
+mod initialization;
 mod inline_asm;
 pub mod layout;
 mod local_aggregate;
 #[cfg(test)]
 mod local_aggregate_tests;
+mod map_iteration_reuse;
+#[cfg(test)]
+mod map_iteration_reuse_tests;
 mod maps;
 #[cfg(test)]
 mod maps_tests;
@@ -169,12 +176,12 @@ pub fn local_storage_placements(
                 let aggregates =
                     local_aggregate::LocalAggregates::new(&project.types, function, &abi);
                 let copies = if aggregates.is_none() {
-                    private_array_copy::Plan::new(&project.types, function, &abi)
+                    private_array_copy::Plan::new(project, function, &abi)
                 } else {
                     private_array_copy::Plan::default()
                 };
                 let Ok(frame) =
-                    frame::Frame::new(function, &project.types, &abi, &copies, &noescape)
+                    frame::Frame::new(function, &project.types, &abi, &copies, &noescape, false)
                 else {
                     continue;
                 };

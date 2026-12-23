@@ -110,6 +110,15 @@ impl FunctionBuilder<'_> {
             }
             hir::ExprKind::Index { base, index } => {
                 let (mut place, length) = match self.types.underlying_kind(base.ty)? {
+                    TypeKind::Buffer => {
+                        let handle = self.lower_expr(base)?;
+                        let index = self.lower_expr(index)?;
+                        return Some(Place {
+                            base: PlaceBase::BufferElement { handle, index },
+                            projections: Vec::new(),
+                            ty: TypeId::U8,
+                        });
+                    }
                     TypeKind::Slice(_) => {
                         let slice = self.lower_expr(base)?;
                         let index_value = self.lower_expr(index)?;
@@ -212,7 +221,13 @@ impl FunctionBuilder<'_> {
     pub(super) fn lower_memory_expr(&mut self, expr: &hir::Expr) -> Option<ValueId> {
         let kind = match &expr.kind {
             hir::ExprKind::AddressOf(value) => {
-                let place = self.lower_place(value)?;
+                let place = if self.package_initializer
+                    && matches!(value.kind, hir::ExprKind::Composite(_))
+                {
+                    self.lower_literal_referent(value)?
+                } else {
+                    self.lower_place(value)?
+                };
                 if let PlaceBase::Local(id) = place.base {
                     self.locals[id.0 as usize].address_taken = true;
                 }
@@ -238,28 +253,7 @@ impl FunctionBuilder<'_> {
                 self.store_value(place.clone(), zero, expr.span);
                 for (index, value) in elements {
                     let evaluated = self.lower_expr(value)?;
-                    let mut destination = place.clone();
-                    destination
-                        .projections
-                        .push(match self.types.underlying_kind(expr.ty)? {
-                            TypeKind::Array { .. } => Projection::Index {
-                                index: self.emit_value(
-                                    TypeId::U32,
-                                    InstructionKind::Constant(Constant::Integer {
-                                        bits: u64::from(*index),
-                                        ty: TypeId::U32,
-                                    }),
-                                    value.span,
-                                ),
-                                element: value.ty,
-                            },
-                            TypeKind::Struct(_) => Projection::Field {
-                                index: *index,
-                                ty: value.ty,
-                            },
-                            _ => return None,
-                        });
-                    destination.ty = value.ty;
+                    let destination = self.composite_element(place.clone(), *index, value)?;
                     self.store_value(destination, evaluated, value.span);
                 }
                 InstructionKind::Load {
@@ -270,5 +264,35 @@ impl FunctionBuilder<'_> {
             _ => return None,
         };
         Some(self.emit_value(expr.ty, kind, expr.span))
+    }
+
+    pub(super) fn composite_element(
+        &mut self,
+        mut destination: Place,
+        index: u32,
+        value: &hir::Expr,
+    ) -> Option<Place> {
+        destination
+            .projections
+            .push(match self.types.underlying_kind(destination.ty)? {
+                TypeKind::Array { .. } => Projection::Index {
+                    index: self.emit_value(
+                        TypeId::U32,
+                        InstructionKind::Constant(Constant::Integer {
+                            bits: u64::from(index),
+                            ty: TypeId::U32,
+                        }),
+                        value.span,
+                    ),
+                    element: value.ty,
+                },
+                TypeKind::Struct(_) => Projection::Field {
+                    index,
+                    ty: value.ty,
+                },
+                _ => return None,
+            });
+        destination.ty = value.ty;
+        Some(destination)
     }
 }

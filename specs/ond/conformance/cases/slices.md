@@ -44,6 +44,27 @@ func main() {
 }
 ```
 
+## Slice式の境界
+<!-- ond-spec-id: conformance/slices/bound-syntax -->
+
+式の構文は[式文法の`Slice`規則](../../language/v1/syntax.md#式)に従う。\
+各caseは次のsource templateの`SLICE_EXPR`を表の式に置換した全文を`main.ond`として、[case共通契約](./README.md#入力と期待結果の読み方)の指定phaseで検査する。
+
+```ond
+package main
+func main() {
+    var s = []u32{1}
+    _ = SLICE_EXPR
+}
+```
+
+| Case ID | `SLICE_EXPR`の置換式 | Phase | 期待結果と原因位置 |
+| --- | --- | --- | --- |
+| SLICE-01.missing-lower-bound | `s[:1]` | Parse | reject。`main.ond`のslice式で下限の式が欠けている |
+| SLICE-01.missing-upper-bound | `s[0:]` | Parse | reject。`main.ond`のslice式で上限の式が欠けている |
+| SLICE-01.missing-both-bounds | `s[:]` | Parse | reject。`main.ond`のslice式で両境界の式が欠けている |
+| SLICE-01.explicit-bounds | `s[0:len(s)]` | Core | accept |
+
 ## Core拒否
 <!-- ond-spec-id: conformance/slices/static-rejections -->
 

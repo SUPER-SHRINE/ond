@@ -54,13 +54,13 @@ fn instructions(f: &mut Function) -> impl Iterator<Item = &mut Instruction> {
 #[test]
 fn ordinary_names_can_be_declared_and_called() {
     project(
-        "package main\nfunc new() -> u32 { return 7 }\nfunc sizeof(value: u32) -> u32 { return value }\nfunc alignof(value: u32) -> u32 { return sizeof(value) }\nfunc main() { var alloc = [1]u32{new()}; var free = alloc[0]; _ = alignof(free) }",
+        "package main\nfunc new() -> u32 { return 7 }\nfunc sizeof(value: u32) -> u32 { return value }\nfunc alignof(value: u32) -> u32 { return sizeof(value) }\nfunc main() { var slots = [1]u32{new()}; var result = slots[0]; _ = alignof(result) }",
     );
 }
 
 #[test]
 fn builtin_names_cannot_be_shadowed() {
-    for name in ["len", "trap", "here"] {
+    for name in ["len", "trap", "here", "alloc", "free"] {
         let source = format!("package main\nfunc {name}() {{}}\nfunc main() {{}}\n");
         let error = compile(&source, None).unwrap_err();
         assert!(
@@ -247,6 +247,50 @@ fn validator_rejects_wrong_operation_and_direct_target() {
         }
     }
     rejects(&p, "unknown function");
+}
+
+#[test]
+fn validator_enforces_fixed_bits_cast_pairs_and_mask_types() {
+    for (from, to) in [
+        ("q16", "i64"),
+        ("q32", "u32"),
+        ("q16", "f32"),
+        ("i32", "u32"),
+    ] {
+        let mut bad = project(&format!(
+            "package main\nfunc main() {{ _ = convert }}\nfunc convert(a: {from}) -> {to} {{ return a as {to} }}\n"
+        ));
+        let cast = instructions(&mut bad.packages[0].functions[1])
+            .find_map(|i| match &mut i.kind {
+                InstructionKind::Cast { behavior, .. } => Some(behavior),
+                _ => None,
+            })
+            .unwrap();
+        *cast = CastBehavior::ReinterpretBits;
+        rejects(&bad, "operand/type/effect");
+    }
+
+    let source = "package main\nfunc main() { _ = mask; _ = shift }\nfunc mask(a: q16, b: u32) -> q16 { return a & b }\nfunc shift(a: q32, b: u32) -> q32 { return a >> b }\n";
+    let mut bad = project(source);
+    let binary = instructions(&mut bad.packages[0].functions[1])
+        .find_map(|i| match &mut i.kind {
+            InstructionKind::Binary { lhs, rhs, .. } => Some((*lhs, rhs)),
+            _ => None,
+        })
+        .unwrap();
+    *binary.1 = binary.0;
+    rejects(&bad, "binary right operand has type");
+
+    let mut bad = project(source);
+    let shift = instructions(&mut bad.packages[0].functions[2])
+        .find_map(|i| match &mut i.kind {
+            InstructionKind::Binary { op, .. } => Some(op),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(*shift, BinaryOp::ShiftRightArithmetic);
+    *shift = BinaryOp::ShiftRightLogical;
+    rejects(&bad, "operand/type/effect");
 }
 
 #[test]

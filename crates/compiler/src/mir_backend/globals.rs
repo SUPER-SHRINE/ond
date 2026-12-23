@@ -118,17 +118,29 @@ fn initialize_value(
         }
     };
     if bits != 0 {
-        let scalar = layout::scalar(types, value.ty, span)?;
-        emitter.immediate(1, bits as u32);
-        if scalar.size == 8 {
-            // Preserve the global base across compound initializer elements.
-            emitter.emit(0, 4, 2, 0, 0);
-            emitter.immediate(2, (bits >> 32) as u32);
-            memory::write(emitter, 1, 4, offset, scalar);
-            emitter.emit(0, 2, 4, 0, 0);
-        } else {
-            memory::write(emitter, 1, 2, offset, scalar);
-        }
+        write_bits(types, value.ty, bits, offset, span, emitter)?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_bits(
+    types: &mir::TypeTable,
+    ty: mir::TypeId,
+    bits: u64,
+    offset: u32,
+    span: Span,
+    emitter: &mut emit::Emitter,
+) -> Result<(), Diagnostic> {
+    let scalar = layout::scalar(types, ty, span)?;
+    emitter.immediate(1, bits as u32);
+    if scalar.size == 8 {
+        // Preserve the destination base across compound initializer elements.
+        emitter.emit(0, 4, 2, 0, 0);
+        emitter.immediate(2, (bits >> 32) as u32);
+        memory::write(emitter, 1, 4, offset, scalar);
+        emitter.emit(0, 2, 4, 0, 0);
+    } else {
+        memory::write(emitter, 1, 2, offset, scalar);
     }
     Ok(())
 }
