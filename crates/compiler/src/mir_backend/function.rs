@@ -292,6 +292,7 @@ fn lower_body_using(
     let return_relay = return_relay::Plan::new(p, f, &abi);
     let discarded_call_results = discarded_call_results::Plan::new(p, f, &abi);
     let fixed_constants = fixed::Constants::new(&p.types, f);
+    let direct_adapters = composition::direct_adapters(f);
     let mut cx = Context {
         p,
         f,
@@ -311,6 +312,7 @@ fn lower_body_using(
         discarded_call_results: discarded_call_results.as_ref(),
         omit_discarded_call_results: variant.omit_discarded_call_results(),
         fixed_constants,
+        direct_adapters: &direct_adapters,
     };
     let proven_bounds = super::bounds::proven_checks(&p.types, f);
     for b in &f.blocks {
@@ -415,6 +417,7 @@ pub(super) struct Context<'a> {
     pub(super) discarded_call_results: Option<&'a discarded_call_results::Plan>,
     pub(super) omit_discarded_call_results: bool,
     pub(super) fixed_constants: fixed::Constants,
+    pub(super) direct_adapters: &'a std::collections::BTreeMap<mir::ValueId, String>,
 }
 impl Context<'_> {
     pub(super) fn record_aggregate_accesses(
@@ -615,7 +618,15 @@ impl Context<'_> {
                 self.load_word(*value, 0, 1);
                 self.load_word(*value, 1, 2);
             }
-            I::InterfaceLookup { value, key } => self.interface_lookup(i, *value, key)?,
+            I::InterfaceLookup { value, key } => {
+                let result = i.results[0];
+                if self.direct_adapters.contains_key(&result) {
+                    // Liveness still describes the indirect callee's environment root.
+                    self.e.store(0, self.frame.value(result) + 4);
+                    return Ok(());
+                }
+                self.interface_lookup(i, *value, key)?;
+            }
             I::AddressOf(p) => {
                 self.reference(p, i.span)?;
             }
