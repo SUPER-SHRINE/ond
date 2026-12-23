@@ -175,6 +175,28 @@ Kagura v1では、`u8`、`i8`、`u16`、`i16`、`u32`、`i32`のbuiltin剰余`a 
 
 sectionとheap_baseの配置は[配置契約](../../artifacts.md#配置容量と出力範囲)に従い、heapが割り当てに使う範囲は[heap allocator](#31-heap-allocator)の規則で定まる。
 
+## 非公開mapの反復値の再利用
+<!-- ond-spec-id: targets/kagura-v1/private-map-iteration-value-reuse -->
+
+Kagura v1では、同じ関数で生成した非公開の`map[u32]u32`について、[`for ... in`の反復](../../language/v1/statements.md#collection-iteration)が現在のentryから読んだvalueを、反復本体の[map読取り](../../language/v1/builtins.md#map操作)に再利用できる。\
+非公開mapは、mapの実体とその参照が関数内に留まり、関数外の処理やアドレス経由のアクセスから実体を参照・変更できないと証明できるmapとする。
+
+対象の読取りに到達する各経路について、次の条件をすべて証明する。
+
+- 現在の反復で、保持したmapからentryのkeyとvalueを既に正常に読み取っている
+- map operandはその反復が保持したmapと同じ実体を参照する
+- key operandは現在のentryから得たkeyのsnapshotと同じ値であり、そのkeyは[組み込みの照合](../../language/v1/types.md#keyの型と照合)で自らに一致する
+- 反復でentryを読み取ってから対象の読取りまでにmapの内容を更新せず、同じentryが照合で見つかる
+
+この条件下ではmap読取りの第1結果を反復時のvalueのcopyとし、2結果形式の第2結果を`true`とする実装が許される。\
+置換は元のoperand評価の回数と順序、反復状態の初期化と次のentryへの進行、反復時のkeyとvalueの読取り、値のcopy、[GCによる生存期間](./gc.md#回収とsafepoint)、および[stack容量検査](./abi.md#7-stack-overflow)の成否を維持する。\
+省略できる観測は、元のoperandの評価完了後に、非公開mapの読取りの内部で再度entryを照合しそのvalueを読み取るためだけに行うRAM accessと、そのaccess固有のfaultに限る。\
+一時値の配置は[非公開ローカル集約値](#34-非公開ローカル集約値)の規則に従う。\
+その他の観測可能なaccessとfaultの成立条件・種別・順序、対応するsource位置とdebug上の意味分類、および停止前に完了した副作用を保持し、実際にfaultした命令は[Faultと観測結果](#faultと観測結果)に従う。
+
+置換の前後では、対応するsource評価が入力とするstorageの内容と、対応するaccessへのbus応答条件をそろえて比較する。\
+各成果物のsectionとheap_baseは[配置契約](../../artifacts.md#配置容量と出力範囲)に従い、heapの確保範囲は[heap allocator](#31-heap-allocator)の規則で定まる。
+
 ## 7. Project Configuration
 <!-- ond-spec-id: targets/kagura-v1/project-configuration -->
 

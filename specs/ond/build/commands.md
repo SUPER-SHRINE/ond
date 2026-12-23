@@ -74,7 +74,7 @@ package `.ondpkg`の保存先はcompile.cache-dirとする。\
 相対引数pathは呼出時current directory基準、設定の相対pathはond.tomlの親directory基準である。\
 source入力はprojectのfile集合、成果物schemaは[artifact契約](../artifacts.md#packageartifactとcompilationmanifest)に従う。
 
-Kagura v1の通常のcompileには、[非公開ローカル集約値のRAM access省略](../targets/kagura-v1/machine.md#34-非公開ローカル集約値)、[整数剰余計算での商の再利用](../targets/kagura-v1/machine.md#整数剰余計算での商の再利用)を適用できる。
+Kagura v1の通常のcompileには、[非公開ローカル集約値のRAM access省略](../targets/kagura-v1/machine.md#34-非公開ローカル集約値)、[整数剰余計算での商の再利用](../targets/kagura-v1/machine.md#整数剰余計算での商の再利用)、[非公開mapの反復値の再利用](../targets/kagura-v1/machine.md#非公開mapの反復値の再利用)を適用できる。
 
 ### ond link
 <!-- ond-spec-id: build/link-command -->

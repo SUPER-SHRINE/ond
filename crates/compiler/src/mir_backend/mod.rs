@@ -41,6 +41,9 @@ pub mod layout;
 mod local_aggregate;
 #[cfg(test)]
 mod local_aggregate_tests;
+mod map_iteration_reuse;
+#[cfg(test)]
+mod map_iteration_reuse_tests;
 mod maps;
 #[cfg(test)]
 mod maps_tests;

@@ -33,6 +33,8 @@ enum LoweringVariant {
     NoReturnRelay,
     #[cfg(test)]
     KeepDiscardedCallResults,
+    #[cfg(test)]
+    NoMapIterationReuse,
 }
 
 impl LoweringVariant {
@@ -67,6 +69,14 @@ impl LoweringVariant {
             _ => true,
         }
     }
+
+    fn reuse_map_iteration_value(&self) -> bool {
+        match self {
+            #[cfg(test)]
+            Self::NoMapIterationReuse => false,
+            _ => true,
+        }
+    }
 }
 
 pub(super) fn lower(
@@ -89,6 +99,21 @@ pub(super) fn lower_without_quotient_reuse(
         e,
         &quotient_reuse::Plan::new(),
         LoweringVariant::Standard,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn lower_without_map_iteration_reuse(
+    p: &mir::Project,
+    f: &mir::Function,
+    e: &mut Emitter,
+) -> Result<PendingFunctionDebug, Diagnostic> {
+    lower_body_using(
+        p,
+        f,
+        e,
+        &quotient_reuse::plan(f),
+        LoweringVariant::NoMapIterationReuse,
     )
 }
 
@@ -315,6 +340,11 @@ fn lower_body_using(
         direct_adapters: &direct_adapters,
     };
     let proven_bounds = super::bounds::proven_checks(&p.types, f);
+    let map_iteration = if variant.reuse_map_iteration_value() {
+        map_iteration_reuse::plan(&p.types, f)
+    } else {
+        map_iteration_reuse::Plan::new()
+    };
     for b in &f.blocks {
         cx.e.bind(cx.labels[b.id.0 as usize]);
         cx.retained = None;
@@ -355,6 +385,8 @@ fn lower_body_using(
                     // The ValueId already captures the RHS. Keep the destination
                     // access and source range at the original copy.
                     cx.store(destination, value, i.span)?;
+                } else if let Some(&value) = map_iteration.get(&i.id) {
+                    cx.reuse_iterated_map_value(i, value);
                 } else if !aggregates.as_mut().is_some_and(|a| a.emit(&mut cx, i)) {
                     cx.instruction(i, quotients.get(&i.id).copied(), in_place.contains(&i.id))?;
                 }
